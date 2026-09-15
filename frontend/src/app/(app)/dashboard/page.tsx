@@ -19,7 +19,6 @@ import { cn } from '../../../lib/utils';
 import { seriesColors, statusColors, chartInk } from '../../../lib/charts';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../../../components/ui/card';
 import { Button } from '../../../components/ui/button';
-import { Badge } from '../../../components/ui/badge';
 import { Skeleton } from '../../../components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table';
 import StatusChip from '../../../components/status-chip';
@@ -664,6 +663,18 @@ export default function DashboardPage() {
 
   const { from, to, label } = useMemo(() => periodRange(gran, anchor), [gran, anchor]);
 
+  /*
+   * Whether the period on screen is the one still being written to. It is the
+   * difference between "these numbers will move again today" and "this is
+   * closed history", which is the single most useful thing the header can say
+   * about a date, so the chip says it rather than leaving the reader to
+   * compare the label against today's date themselves.
+   */
+  const isCurrentPeriod = useMemo(() => {
+    const today = todayIso();
+    return today >= from && today <= to;
+  }, [from, to]);
+
   const { data, validating, refresh } = useLocalFirstData(
     `dashboard?from=${from}&to=${to}`,
     () => api.get('/reports/dashboard', { params: { from, to } }).then((r) => r.data),
@@ -831,9 +842,32 @@ export default function DashboardPage() {
               <h1 className="text-xl font-bold tracking-tight text-foreground md:text-2xl">
                 {t('dashboard.title')}
               </h1>
-              <Badge variant="outline" className="text-[11px] font-medium bg-muted/40 text-muted-foreground border-border/60">
+              {/*
+                The period every figure below is scoped to, stated beside the
+                title instead of left to be inferred from the picker. The
+                current period is the one worth marking — a live dot says the
+                numbers are still moving — and any other period is settled, so
+                it reads as quiet metadata behind a calendar glyph.
+              */}
+              <span
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-full border py-1 pe-2.5 ps-2 text-[11px] font-semibold leading-none',
+                  isCurrentPeriod
+                    ? 'border-primary/25 bg-primary/10 text-primary'
+                    : 'border-border bg-muted/60 text-muted-foreground',
+                )}
+                title={isCurrentPeriod ? t('dashboard.currentPeriod') : undefined}
+              >
+                {isCurrentPeriod ? (
+                  <span className="relative flex h-1.5 w-1.5 shrink-0">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-60 motion-reduce:hidden" />
+                    <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-primary" />
+                  </span>
+                ) : (
+                  <CalendarDays className="h-3 w-3 shrink-0 opacity-70" />
+                )}
                 {label}
-              </Badge>
+              </span>
             </div>
             <p className="text-xs text-muted-foreground mt-0.5">
               {t('subtitles.dashboard')}
