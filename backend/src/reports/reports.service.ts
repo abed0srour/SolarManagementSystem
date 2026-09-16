@@ -21,7 +21,18 @@ export class ReportsService {
 
     // One parallel burst — every sequential query here costs a full round-trip
     // to the remote database.
-    const completedRefunds = { deletedAt: null, status: 'COMPLETED' as const, createdAt: period };
+    //
+    // Refunds against a cancelled invoice are left out. That invoice contributes
+    // no revenue above and its order no profit below, so subtracting its refund
+    // as well would take the same sale off twice and read as a loss that never
+    // happened. This is the ordinary end state, not an edge case: refunding an
+    // order in full cancels it, which voids its invoices.
+    const completedRefunds = {
+      deletedAt: null,
+      status: 'COMPLETED' as const,
+      createdAt: period,
+      invoice: { status: { not: 'CANCELLED' as const } },
+    };
     const [
       salesAgg,
       receivables,
@@ -337,7 +348,15 @@ export class ReportsService {
   /** Sales and profit per product over a period. */
   async profitByProduct(from?: string, to?: string) {
     const period = this.range(from, to);
-    const completedRefunds = { deletedAt: null, status: 'COMPLETED' as const, createdAt: period };
+    // Cancelled invoices are already out of `soldLines`, so their refunds have
+    // to come out too — otherwise a fully refunded order, which the refund flow
+    // cancels, subtracts quantity and revenue that was never counted.
+    const completedRefunds = {
+      deletedAt: null,
+      status: 'COMPLETED' as const,
+      createdAt: period,
+      invoice: { status: { not: 'CANCELLED' as const } },
+    };
     const [soldLines, returns] = await Promise.all([
       this.prisma.invoiceItem.findMany({
         relationLoadStrategy: 'join',

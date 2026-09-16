@@ -343,6 +343,7 @@
     "CONFIRMED": "Confirmed",
     "PARTIALLY_DELIVERED": "Partially delivered",
     "DELIVERED": "Delivered",
+    "REFUNDED": "Refunded",
     "PARTIALLY_RECEIVED": "Partially received",
     "RECEIVED": "Received",
     "CLOSED": "Closed",

@@ -1,20 +1,24 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { NumberingService } from '../common/numbering.service';
 import { StockService } from '../inventory/stock.service';
 import { InvoicesService } from '../invoices/invoices.service';
+import { SalesOrdersService } from '../sales-orders/sales-orders.service';
 import { round2 } from '../common/calc';
 
 @Injectable()
 export class RefundsService {
+  private readonly logger = new Logger(RefundsService.name);
+
   constructor(
     private prisma: PrismaService,
     private audit: AuditService,
     private numbering: NumberingService,
     private stock: StockService,
     private invoices: InvoicesService,
+    private salesOrders: SalesOrdersService,
   ) {}
 
   /**
@@ -226,7 +230,33 @@ export class RefundsService {
       await tx.refund.update({ where: { id }, data: { status: 'COMPLETED' } });
     });
     await this.audit.log(userId, 'COMPLETE', 'Refund', id, { number: r.number, method: r.method });
+    await this.closeOutOrder(userId, r.invoiceId, r.number);
     return this.findOne(id);
+  }
+
+  /**
+   * Cancel the sales order behind this refund once nothing is left of the sale.
+   *
+   * Run after the refund's own transaction commits, and deliberately kept off
+   * its failure path: the goods have already gone back on the shelf and cannot
+   * be un-restocked from here, so an order that refuses to cancel must not take
+   * a completed refund down with it. Such an order simply stays open and can be
+   * cancelled by hand — which a full refund has already made permissible.
+   */
+  private async closeOutOrder(userId: string, invoiceId: string, number: string) {
+    try {
+      const invoice = await this.prisma.invoice.findUnique({
+        where: { id: invoiceId },
+        select: { salesOrderId: true },
+      });
+      if (!invoice?.salesOrderId) return;
+      await this.salesOrders.cancelIfFullyRefunded(userId, invoice.salesOrderId);
+    } catch (err) {
+      this.logger.error(
+        `Refund ${number} completed but its order could not be closed out — cancel it by hand: ` +
+          (err instanceof Error ? err.message : String(err)),
+      );
+    }
   }
 
   async remove(userId: string, id: string) {
