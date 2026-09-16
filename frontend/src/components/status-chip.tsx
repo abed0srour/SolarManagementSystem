@@ -12,6 +12,7 @@ const VARIANTS: Record<string, 'default' | 'success' | 'warning' | 'destructive'
   CONFIRMED: 'default',
   PARTIALLY_DELIVERED: 'info',
   DELIVERED: 'success',
+  REFUNDED: 'warning',
   PARTIALLY_RECEIVED: 'info',
   RECEIVED: 'success',
   CLOSED: 'muted',

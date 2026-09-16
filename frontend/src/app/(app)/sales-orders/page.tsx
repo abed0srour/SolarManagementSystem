@@ -71,6 +71,20 @@ export default function SalesOrdersPage() {
     }
   };
 
+  /**
+   * An order whose refunds have given back everything it charged for.
+   *
+   * There is nothing left to do with such an order but close it out: the goods
+   * are back on the shelf and the money has gone home, so delivering, paying,
+   * refunding again or sending the invoice would all act on a sale that no
+   * longer exists. The row hides those actions and reads REFUNDED instead of
+   * the status the order is frozen on (usually DELIVERED, which now misleads).
+   *
+   * Once it is cancelled the order goes back to reading CANCELLED, so the
+   * archive's own delete and restore actions are unaffected.
+   */
+  const settledByRefund = (r: any) => r.fullyRefunded && r.status !== 'CANCELLED';
+
   // Legacy entry point: /sales-orders?clientId=… now redirects to the client's
   // own new-order page, which is where that flow lives.
   useEffect(() => {
@@ -177,7 +191,22 @@ export default function SalesOrdersPage() {
             render: (r) => <EntityLink href={linkTo.client(r.clientId)}>{r.client?.name}</EntityLink>,
           },
           { key: 'orderDate', label: t('common.date'), className: 'w-24 whitespace-nowrap', render: (r) => fmtDate(r.orderDate) },
-          { key: 'total', label: t('common.total'), className: 'w-28 text-end', render: (r) => <span className="tabular-nums font-medium">{fmtMoney(r.total)}</span> },
+          {
+            // What the order is worth now, not what it originally charged: a
+            // refund gives part of the sale back, and paid and remaining beside
+            // it are already measured against the smaller figure. The original
+            // stays on the row, struck through, so a total that dropped has a
+            // visible reason rather than looking like an edit.
+            key: 'total', label: t('common.total'), className: 'w-28 text-end',
+            render: (r) => (
+              <div className="flex flex-col items-end leading-tight">
+                <span className="tabular-nums font-medium">{fmtMoney(r.netTotal ?? r.total)}</span>
+                {Number(r.refundedTotal) > 0 && (
+                  <span className="text-xs tabular-nums text-muted-foreground line-through">{fmtMoney(r.total)}</span>
+                )}
+              </div>
+            ),
+          },
           {
             key: 'paidAmount', label: t('orders.paid'), className: 'w-28 text-end',
             render: (r) => <span className="tabular-nums text-green-600 dark:text-green-400">{fmtMoney(r.paidAmount ?? 0)}</span>,
@@ -190,79 +219,85 @@ export default function SalesOrdersPage() {
               </span>
             ),
           },
-          { key: 'status', label: t('common.status'), className: 'w-32', render: (r) => <StatusChip status={r.status} /> },
+          { key: 'status', label: t('common.status'), className: 'w-32', render: (r) => <StatusChip status={settledByRefund(r) ? 'REFUNDED' : r.status} /> },
           {
             key: 'actions', label: '',
             render: (r) => (
               <div className="flex justify-end gap-1">
-                {r.status === 'PENDING' && (
-                  <Button variant="ghost" size="icon" className="h-8 w-8" title={t('common.edit')} onClick={(e) => { e.stopPropagation(); router.push(`/sales-orders/${r.id}/edit`); }}>
-                    <Pencil />
-                  </Button>
-                )}
-                {r.status === 'PENDING' && (
-                  <Button variant="ghost" size="icon" className="h-8 w-8 text-primary" title={t('orders.confirmOrder')} onClick={(e) => { e.stopPropagation(); openConfirm(r); }}>
-                    <CheckCircle2 />
-                  </Button>
-                )}
-                {['CONFIRMED', 'PARTIALLY_DELIVERED'].includes(r.status) && (
-                  <Button variant="ghost" size="icon" className="h-8 w-8 text-primary" title={t('orders.deliver')} onClick={(e) => { e.stopPropagation(); openDeliver(r); }}>
-                    <Truck />
-                  </Button>
-                )}
-                {r.status !== 'CANCELLED' && Number(r.outstanding) > 0 && (
-                  <Button variant="ghost" size="icon" className="h-8 w-8 text-green-600 dark:text-green-400" title={t('orders.pay')} onClick={(e) => { e.stopPropagation(); openPay(r); }}>
-                    <Banknote />
-                  </Button>
-                )}
-                <Button
-                  variant="ghost" size="icon" className="h-8 w-8" title={t('orders.viewPayments')}
-                  onClick={(e) => { e.stopPropagation(); router.push(`/payments?salesOrderId=${r.id}&orderNumber=${encodeURIComponent(r.number)}`); }}
-                >
-                  <CreditCard />
-                </Button>
-                {['CONFIRMED', 'PARTIALLY_DELIVERED', 'DELIVERED'].includes(r.status) && (
-                  <Button variant="ghost" size="icon" className="h-8 w-8 text-amber-600" title={t('refunds.newRefund')} onClick={(e) => { e.stopPropagation(); router.push(`/sales-orders/${r.id}/refund`); }}>
-                    <Undo2 />
-                  </Button>
-                )}
-                {r.status !== 'CANCELLED' && (
-                  <Button
-                    variant="ghost" size="icon" className="h-8 w-8 text-blue-600 dark:text-blue-400" title={t('orders.invoicePdf')}
-                    onClick={async (e) => {
-                      e.stopPropagation();
-                      try {
-                        await downloadFile(`/sales-orders/${r.id}/invoice-pdf`, `invoice-${r.number}.pdf`);
-                        setRefreshKey((k) => k + 1);
-                      } catch (err) {
-                        toast.error(errMsg(err));
-                      }
-                    }}
-                  >
-                    <FileDown />
-                  </Button>
-                )}
-                {r.status !== 'CANCELLED' && (
-                  <Button
-                    variant="ghost" size="icon" className="h-8 w-8 text-green-600 dark:text-green-400" title={t('orders.shareInvoice')}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      const balance = Number(r.outstanding ?? 0);
-                      const text = t('orders.waInvoiceMessage', {
-                        number: r.number,
-                        total: waMoney(r.total),
-                        balance: waMoney(balance),
-                        // Under a cent is settled — the note says so rather than
-                        // leaving the customer to read "$0.00" and wonder.
-                        paidInFull: balance < 0.01 ? 'yes' : 'no',
-                      });
-                      // The chat opens with the greeting typed; the invoice PDF
-                      // is attached there by hand — wa.me cannot carry a file.
-                      if (!openWhatsApp(r.client?.phone, text)) toast.warning(t('common.waNoNumber'));
-                    }}
-                  >
-                    <MessageCircle />
-                  </Button>
+                {!settledByRefund(r) && (
+                  <>
+                    {r.status === 'PENDING' && (
+                      <Button variant="ghost" size="icon" className="h-8 w-8" title={t('common.edit')} onClick={(e) => { e.stopPropagation(); router.push(`/sales-orders/${r.id}/edit`); }}>
+                        <Pencil />
+                      </Button>
+                    )}
+                    {r.status === 'PENDING' && (
+                      <Button variant="ghost" size="icon" className="h-8 w-8 text-primary" title={t('orders.confirmOrder')} onClick={(e) => { e.stopPropagation(); openConfirm(r); }}>
+                        <CheckCircle2 />
+                      </Button>
+                    )}
+                    {['CONFIRMED', 'PARTIALLY_DELIVERED'].includes(r.status) && (
+                      <Button variant="ghost" size="icon" className="h-8 w-8 text-primary" title={t('orders.deliver')} onClick={(e) => { e.stopPropagation(); openDeliver(r); }}>
+                        <Truck />
+                      </Button>
+                    )}
+                    {r.status !== 'CANCELLED' && Number(r.outstanding) > 0 && (
+                      <Button variant="ghost" size="icon" className="h-8 w-8 text-green-600 dark:text-green-400" title={t('orders.pay')} onClick={(e) => { e.stopPropagation(); openPay(r); }}>
+                        <Banknote />
+                      </Button>
+                    )}
+                    <Button
+                      variant="ghost" size="icon" className="h-8 w-8" title={t('orders.viewPayments')}
+                      onClick={(e) => { e.stopPropagation(); router.push(`/payments?salesOrderId=${r.id}&orderNumber=${encodeURIComponent(r.number)}`); }}
+                    >
+                      <CreditCard />
+                    </Button>
+                    {['CONFIRMED', 'PARTIALLY_DELIVERED', 'DELIVERED'].includes(r.status) && (
+                      <Button variant="ghost" size="icon" className="h-8 w-8 text-amber-600" title={t('refunds.newRefund')} onClick={(e) => { e.stopPropagation(); router.push(`/sales-orders/${r.id}/refund`); }}>
+                        <Undo2 />
+                      </Button>
+                    )}
+                    {r.status !== 'CANCELLED' && (
+                      <Button
+                        variant="ghost" size="icon" className="h-8 w-8 text-blue-600 dark:text-blue-400" title={t('orders.invoicePdf')}
+                        onClick={async (e) => {
+                          e.stopPropagation();
+                          try {
+                            await downloadFile(`/sales-orders/${r.id}/invoice-pdf`, `invoice-${r.number}.pdf`);
+                            setRefreshKey((k) => k + 1);
+                          } catch (err) {
+                            toast.error(errMsg(err));
+                          }
+                        }}
+                      >
+                        <FileDown />
+                      </Button>
+                    )}
+                    {r.status !== 'CANCELLED' && (
+                      <Button
+                        variant="ghost" size="icon" className="h-8 w-8 text-green-600 dark:text-green-400" title={t('orders.shareInvoice')}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const balance = Number(r.outstanding ?? 0);
+                          const text = t('orders.waInvoiceMessage', {
+                            number: r.number,
+                            // The refunded total, so the customer is quoted the
+                            // bill the balance beneath it was worked out from.
+                            total: waMoney(r.netTotal ?? r.total),
+                            balance: waMoney(balance),
+                            // Under a cent is settled — the note says so rather than
+                            // leaving the customer to read "$0.00" and wonder.
+                            paidInFull: balance < 0.01 ? 'yes' : 'no',
+                          });
+                          // The chat opens with the greeting typed; the invoice PDF
+                          // is attached there by hand — wa.me cannot carry a file.
+                          if (!openWhatsApp(r.client?.phone, text)) toast.warning(t('common.waNoNumber'));
+                        }}
+                      >
+                        <MessageCircle />
+                      </Button>
+                    )}
+                  </>
                 )}
                 {r.cancellable && (
                   <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive" title={t('orders.cancelOrder')} onClick={(e) => { e.stopPropagation(); setCancelTarget(r); }}>
@@ -412,7 +447,7 @@ export default function SalesOrdersPage() {
           <DialogHeader><DialogTitle>{t('orders.pay')} — {payFor?.number}</DialogTitle></DialogHeader>
           <div className="space-y-3">
             <div className="flex justify-between rounded-md bg-muted p-3 text-sm">
-              <span>{t('common.total')}: <b className="tabular-nums">{fmtMoney(payFor?.total ?? 0)}</b></span>
+              <span>{t('common.total')}: <b className="tabular-nums">{fmtMoney(payFor?.netTotal ?? payFor?.total ?? 0)}</b></span>
               <span>{t('orders.paid')}: <b className="tabular-nums">{fmtMoney(payFor?.paidAmount ?? 0)}</b></span>
               <span>{t('orders.remaining')}: <b className="tabular-nums">{fmtMoney(payFor?.outstanding ?? 0)}</b></span>
             </div>

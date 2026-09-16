@@ -180,8 +180,11 @@ export default function SalesOrderDetailPage() {
       {/* Header + actions */}
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="text-2xl font-bold">{so.number}</h1>
-        <StatusChip status={so.status} />
-        {so.status !== 'CANCELLED' && <StatusChip status={so.paymentStatus ?? 'UNPAID'} />}
+        {/* Refunds live on the invoice, so a fully refunded order is frozen on
+            whatever status it reached — usually DELIVERED, which by then
+            describes a sale that has been given back. The chip says so. */}
+        <StatusChip status={so.fullyRefunded && so.status !== 'CANCELLED' ? 'REFUNDED' : so.status} />
+        {so.status !== 'CANCELLED' && !so.fullyRefunded && <StatusChip status={so.paymentStatus ?? 'UNPAID'} />}
         <div className="ms-auto flex flex-wrap gap-2 w-full sm:w-auto">
           {so.status === 'PENDING' && (
             <Button size="sm" onClick={() => { setSerialInputs({}); setConfirmOpen(true); }}>
@@ -278,7 +281,9 @@ export default function SalesOrderDetailPage() {
         </div>
         <div className="rounded-md border bg-card p-3 text-sm">
           <div className="text-muted-foreground">{t('common.total')}</div>
-          <div className="text-lg font-bold tabular-nums">{fmtMoney(so.total)}</div>
+          {/* Net of refunds, like the two tiles beside it. The original and what
+              came off it are itemised in the totals block further down. */}
+          <div className="text-lg font-bold tabular-nums">{fmtMoney(so.netTotal ?? so.total)}</div>
         </div>
         <div className="rounded-md border bg-card p-3 text-sm">
           <div className="text-muted-foreground">{t('orders.paid')}</div>
@@ -371,7 +376,7 @@ export default function SalesOrderDetailPage() {
               {Number(so.refundedTotal) > 0 && (
                 <>
                   <div className="flex justify-between text-amber-600 dark:text-amber-400"><span>{t('refunds.refunded')}</span><span className="tabular-nums">−{fmtMoney(so.refundedTotal)}</span></div>
-                  <div className="flex justify-between font-semibold"><span>{t('refunds.netAfterRefunds')}</span><span className="tabular-nums">{fmtMoney(Number(so.total) - Number(so.refundedTotal))}</span></div>
+                  <div className="flex justify-between font-semibold"><span>{t('refunds.netAfterRefunds')}</span><span className="tabular-nums">{fmtMoney(so.netTotal ?? Number(so.total) - Number(so.refundedTotal))}</span></div>
                 </>
               )}
               <div className="flex justify-between"><span className="text-muted-foreground">{t('orders.paid')}</span><span className="tabular-nums">{fmtMoney(so.paidAmount ?? 0)}</span></div>
@@ -642,7 +647,7 @@ export default function SalesOrderDetailPage() {
           <DialogHeader><DialogTitle>{t('orders.pay')} — {so.number}</DialogTitle></DialogHeader>
           <div className="space-y-3">
             <div className="flex justify-between rounded-md bg-muted p-3 text-sm">
-              <span>{t('common.total')}: <b className="tabular-nums">{fmtMoney(so.total)}</b></span>
+              <span>{t('common.total')}: <b className="tabular-nums">{fmtMoney(so.netTotal ?? so.total)}</b></span>
               <span>{t('orders.paid')}: <b className="tabular-nums">{fmtMoney(so.paidAmount ?? 0)}</b></span>
               <span>{t('orders.remaining')}: <b className="tabular-nums">{fmtMoney(so.outstanding ?? 0)}</b></span>
             </div>

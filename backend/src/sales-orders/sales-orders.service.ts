@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { createHmac, randomInt, timingSafeEqual } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -34,6 +34,8 @@ function invoiceAgreement(order: { total: any; invoices?: { status: string; tota
 
 @Injectable()
 export class SalesOrdersService {
+  private readonly logger = new Logger(SalesOrdersService.name);
+
   constructor(
     private prisma: PrismaService,
     private audit: AuditService,
@@ -55,17 +57,25 @@ export class SalesOrdersService {
    *  - DELIVERED — same, via the delivery flow; a refund is the correct route.
    *  - HAS_PAYMENTS — money was taken, so it has to be refunded first.
    *
+   * A fully refunded order is the exception to all three: the goods came back
+   * and the money went home, so there is nothing left to protect and cancelling
+   * is the only way to close the order out.
+   *
    * Computed here rather than in the UI so the button and the endpoint can never
    * disagree about what is allowed. `cancel()` re-checks all of it server-side.
    */
-  private cancelInfo(order: {
-    status: string;
-    claimedAt?: Date | null;
-    invoices?: { status: string; paidAmount: any; deletedAt?: Date | null }[];
-  }): { cancellable: boolean; cancelBlockedReason: string | null } {
+  private cancelInfo(
+    order: {
+      status: string;
+      claimedAt?: Date | null;
+      invoices?: { status: string; paidAmount: any; deletedAt?: Date | null }[];
+    },
+    fullyRefunded = false,
+  ): { cancellable: boolean; cancelBlockedReason: string | null } {
     const active = (order.invoices ?? []).filter((i) => i.status !== 'CANCELLED' && !i.deletedAt);
     const reason =
       order.status === 'CANCELLED' ? 'ALREADY_CANCELLED'
+      : fullyRefunded ? null
       : order.status === 'DELIVERED' ? 'DELIVERED'
       : order.claimedAt ? 'COLLECTED'
       : active.some((i) => Number(i.paidAmount) > 0) ? 'HAS_PAYMENTS'
@@ -73,15 +83,82 @@ export class SalesOrdersService {
     return { cancellable: reason === null, cancelBlockedReason: reason };
   }
 
-  /** Paid / outstanding derived from the order's non-cancelled invoices. */
-  private paymentInfo(order: { total: any; invoices?: { status: string; total: any; paidAmount: any }[] }) {
+  /**
+   * Whether refunds have given back everything the order charged for.
+   *
+   * Refunds hang off invoices rather than the order, so nothing in the order's
+   * own status says a sale was undone — a fully refunded order still reads
+   * DELIVERED. Deriving the flag here, next to the other derived figures, keeps
+   * the list, the detail page and `cancel()` reading one rule.
+   *
+   * Compared on money, not quantities: a refund can give back part of a line's
+   * value (a restocking deduction, a discounted return), and what decides
+   * whether the sale still stands is whether any of it is still owed.
+   */
+  private refundInfo(total: any, refundedTotal: number) {
+    const charged = Number(total);
+    return { refundedTotal, fullyRefunded: charged > 0 && refundedTotal >= charged - 0.01 };
+  }
+
+  /**
+   * Refunded money per order id, for a page of orders.
+   *
+   * One grouped query for the whole page rather than one per row: refunds are
+   * keyed by invoice, so the sums are folded back through each order's own
+   * invoice list. Rejected and deleted refunds are left out — neither moved
+   * goods or money.
+   */
+  private async refundedByOrder(orders: { id: string; invoices?: { id: string }[] }[]) {
+    const invoiceIds = orders.flatMap((o) => (o.invoices ?? []).map((i) => i.id));
+    if (!invoiceIds.length) return {} as Record<string, number>;
+    const grouped = await this.prisma.refund.groupBy({
+      by: ['invoiceId'],
+      where: { invoiceId: { in: invoiceIds }, deletedAt: null, status: { not: 'REJECTED' } },
+      _sum: { totalAmount: true },
+    });
+    const byInvoice = new Map(grouped.map((g) => [g.invoiceId, Number(g._sum.totalAmount ?? 0)]));
+    return Object.fromEntries(
+      orders.map((o) => [
+        o.id,
+        round2((o.invoices ?? []).reduce((sum, i) => sum + (byInvoice.get(i.id) ?? 0), 0)),
+      ]),
+    ) as Record<string, number>;
+  }
+
+  /**
+   * What the order is worth and what is still owed on it, once refunds are
+   * taken off.
+   *
+   * A refund gives part of the sale back, so the order stops being worth what it
+   * charged. `netTotal` is what the customer is finally being asked for, and it
+   * is the yardstick the other two figures are measured against: paid is capped
+   * at it, because money that went back out with the goods is no longer held
+   * against this sale. Without the cap a refunded order reads as having paid
+   * more than it owes and the three figures on the row stop adding up; without
+   * the net total, an order refunded before it was ever paid still shows the
+   * whole original bill as due.
+   *
+   * A cancelled order owes nothing whatever its history — its invoices are
+   * voided, so there is no bill left to settle.
+   *
+   * All derived, never written back onto the invoice. An invoice records what
+   * was billed at the time, and the ledger built on it already accounts for
+   * refunds its own way — revenue subtracts them, the cash-flow report counts
+   * the money leaving the till — so amending it here would take every refund
+   * off twice.
+   */
+  private moneyInfo(
+    order: { status: string; total: any; invoices?: { status: string; total: any; paidAmount: any }[] },
+    refundedTotal: number,
+  ) {
     const active = (order.invoices ?? []).filter((i) => i.status !== 'CANCELLED');
-    const paidAmount = round2(active.reduce((s, i) => s + Number(i.paidAmount), 0));
-    const total = Number(order.total);
-    const outstanding = round2(Math.max(0, total - paidAmount));
+    const received = round2(active.reduce((s, i) => s + Number(i.paidAmount), 0));
+    const netTotal = round2(Math.max(0, Number(order.total) - refundedTotal));
+    const paidAmount = round2(Math.min(received, netTotal));
+    const outstanding = order.status === 'CANCELLED' ? 0 : round2(Math.max(0, netTotal - paidAmount));
     const paymentStatus =
-      total > 0 && paidAmount >= total - 0.01 ? 'PAID' : paidAmount > 0 ? 'PARTIALLY_PAID' : 'UNPAID';
-    return { paidAmount, outstanding, paymentStatus };
+      netTotal > 0 && paidAmount >= netTotal - 0.01 ? 'PAID' : paidAmount > 0 ? 'PARTIALLY_PAID' : 'UNPAID';
+    return { netTotal, paidAmount, outstanding, paymentStatus };
   }
 
   findAll(query: { search?: string; status?: string; paymentStatus?: string; clientId?: string; page?: number; pageSize?: number; archived?: string }) {
@@ -90,7 +167,7 @@ export class SalesOrdersService {
       query.archived === 'true' ? { deletedAt: { not: null } } : { deletedAt: null };
     if (query.status) where.status = query.status as any;
     // paymentStatus is derived from the sum of paidAmount across this order's
-    // non-cancelled invoices (see paymentInfo), not a stored column. UNPAID
+    // non-cancelled invoices (see moneyInfo), not a stored column. UNPAID
     // means that sum is zero, i.e. every invoice is either cancelled or has
     // paid nothing — expressible as a relation filter without raw SQL.
     if (query.paymentStatus === 'UNPAID') {
@@ -118,12 +195,23 @@ export class SalesOrdersService {
         skip: (page - 1) * pageSize,
         take: pageSize,
       })
-      .then(async (items) => ({
-        items: items.map((o) => ({ ...o, ...this.paymentInfo(o), ...this.cancelInfo(o) })),
-        total: await totalPromise,
-        page,
-        pageSize,
-      }));
+      .then(async (items) => {
+        const refunded = await this.refundedByOrder(items);
+        return {
+          items: items.map((o) => {
+            const refundState = this.refundInfo(o.total, refunded[o.id] ?? 0);
+            return {
+              ...o,
+              ...this.moneyInfo(o, refundState.refundedTotal),
+              ...this.cancelInfo(o, refundState.fullyRefunded),
+              ...refundState,
+            };
+          }),
+          total: await totalPromise,
+          page,
+          pageSize,
+        };
+      });
   }
 
   async findOne(id: string) {
@@ -177,12 +265,14 @@ export class SalesOrdersService {
       (serialsByProduct[unit.productId] ??= []).push(unit.serialNumber);
     }
 
+    const refundState = this.refundInfo(so.total, round2(Number(refundsAgg._sum.totalAmount ?? 0)));
+
     return {
       ...so,
-      ...this.paymentInfo(so),
-      ...this.cancelInfo(so),
+      ...this.moneyInfo(so, refundState.refundedTotal),
+      ...this.cancelInfo(so, refundState.fullyRefunded),
       refundedByProduct: Object.fromEntries(returnedItems.map((r) => [r.productId, r._sum.quantity ?? 0])),
-      refundedTotal: Number(refundsAgg._sum.totalAmount ?? 0),
+      ...refundState,
       profit: calcOrderProfit(so),
       serialsByProduct,
       // An invoice is a snapshot, so it can end up describing a sale the order
@@ -710,7 +800,48 @@ export class SalesOrdersService {
       await tx.salesOrder.update({ where: { id }, data: { status: 'CONFIRMED' } });
     });
     await this.audit.log(userId, 'CONFIRM', 'SalesOrder', id, { number: so.number });
+    await this.autoInvoice(userId, id, so.number);
     return this.findOne(id);
+  }
+
+  /**
+   * Raise the order's invoice at confirmation.
+   *
+   * Invoices are this app's ledger. A client's balance, paid and remaining, the
+   * dashboard's receivables and the credit-limit check above are every one of
+   * them summed from invoices, and a sales order on its own contributes to none
+   * of it. Without this, a customer could be confirmed, picked and delivered
+   * while every screen still showed them owing nothing, and the balance would
+   * only appear when someone took a payment — because `pay()` generates the
+   * missing invoice on its way past. Confirming is the moment the sale becomes
+   * real: the stock has just left the shelf, so that is where the ledger entry
+   * belongs.
+   *
+   * Only when the order has no invoice of its own yet. An order already
+   * deposit-invoiced while it was PENDING has a ledger entry, and billing the
+   * full amount on top of that deposit would charge the customer twice; those
+   * are still finished off through the explicit "create invoice" route.
+   *
+   * Raised after the confirm transaction commits, since the invoice is written
+   * through its own service and its own transaction, and deliberately kept off
+   * the confirm's failure path: the stock has already moved and cannot be
+   * un-moved from here, so a refused invoice must not take the confirmation
+   * down with it. The order simply reads as uninvoiced and can be invoiced by
+   * hand — which is exactly where every order stood before this existed.
+   */
+  private async autoInvoice(userId: string, id: string, number: string) {
+    try {
+      const existing = await this.prisma.invoice.count({
+        where: { salesOrderId: id, deletedAt: null, status: { not: 'CANCELLED' } },
+      });
+      if (existing > 0) return;
+      await this.invoices.fromSalesOrder(userId, id, {});
+    } catch (err) {
+      this.logger.error(
+        `Order ${number} was confirmed but its invoice could not be raised — invoice it by hand: ` +
+          (err instanceof Error ? err.message : String(err)),
+      );
+    }
   }
 
   async deliver(userId: string, id: string, deliveries: { itemId: string; quantity: number }[]) {
@@ -762,7 +893,10 @@ export class SalesOrdersService {
     if (!so) throw new NotFoundException('Sales order not found');
     if (so.status === 'CANCELLED') throw new BadRequestException('Cannot pay a cancelled order');
 
-    const { outstanding } = this.paymentInfo(so);
+    // Measured against the refunded total too: a customer who sent half the
+    // order back owes the smaller bill, and must not be taken for the original.
+    const refunded = await this.refundedByOrder([so]);
+    const { outstanding } = this.moneyInfo(so, refunded[so.id] ?? 0);
     if (dto.amount > outstanding + 0.01)
       throw new BadRequestException(`Payment exceeds outstanding balance (${outstanding.toFixed(2)})`);
 
@@ -817,6 +951,32 @@ export class SalesOrdersService {
     return inv.id;
   }
 
+  /**
+   * Close the order out when refunds have given back the last of it.
+   *
+   * Called once a refund completes. A fully refunded order is finished — the
+   * goods are back on the shelf and the money has gone home — but nothing in its
+   * own status says so, so it would otherwise sit in the list reading DELIVERED
+   * for a sale that no longer exists, still offering to be delivered, paid and
+   * refunded again. Cancelling is what actually closes it: `cancel()` voids the
+   * invoices and, seeing the order is fully refunded, leaves the stock and the
+   * serial units exactly where the refund put them.
+   *
+   * Does nothing and says nothing when the order is not fully refunded, so the
+   * refund flow can call it on every completion without first working out
+   * whether this was the last one.
+   */
+  async cancelIfFullyRefunded(userId: string, id: string) {
+    const so = await this.prisma.salesOrder.findFirst({
+      where: { id, deletedAt: null },
+      select: { id: true, status: true, total: true, invoices: { select: { id: true } } },
+    });
+    if (!so || so.status === 'CANCELLED') return null;
+    const refunded = await this.refundedByOrder([so]);
+    if (!this.refundInfo(so.total, refunded[so.id] ?? 0).fullyRefunded) return null;
+    return this.cancel(userId, id);
+  }
+
   async cancel(userId: string, id: string) {
     const so = await this.prisma.salesOrder.findFirst({ relationLoadStrategy: 'join',
       where: { id },
@@ -824,27 +984,38 @@ export class SalesOrdersService {
     });
     if (!so) throw new NotFoundException('Sales order not found');
     if (so.status === 'CANCELLED') throw new BadRequestException('Order already cancelled');
-    if (so.status === 'DELIVERED')
-      throw new BadRequestException('Delivered orders cannot be cancelled — create a refund instead');
-    // Collected via the pickup QR: the goods are physically gone even though the
-    // status is still CONFIRMED, so restoring stock here would invent inventory.
-    if (so.claimedAt)
-      throw new BadRequestException('Order was already collected — create a refund instead');
     const activeInvoices = so.invoices.filter((inv) => inv.status !== 'CANCELLED' && !inv.deletedAt);
-    if (activeInvoices.some((inv) => Number(inv.paidAmount) > 0))
-      throw new BadRequestException('Order has paid invoices — refund the payments first');
+    const refunded = await this.refundedByOrder([so]);
+    const { fullyRefunded } = this.refundInfo(so.total, refunded[so.id] ?? 0);
+    // A fully refunded order has already been unwound by the refund flow, which
+    // is exactly what the three guards below would otherwise send the operator
+    // off to do. All that is left is to close the order out.
+    if (!fullyRefunded) {
+      if (so.status === 'DELIVERED')
+        throw new BadRequestException('Delivered orders cannot be cancelled — create a refund instead');
+      // Collected via the pickup QR: the goods are physically gone even though the
+      // status is still CONFIRMED, so restoring stock here would invent inventory.
+      if (so.claimedAt)
+        throw new BadRequestException('Order was already collected — create a refund instead');
+      if (activeInvoices.some((inv) => Number(inv.paidAmount) > 0))
+        throw new BadRequestException('Order has paid invoices — refund the payments first');
+    }
 
-    const wasStockDeducted = so.status !== 'PENDING';
+    // The refund already put the goods back and settled every unit it listed,
+    // so a fully refunded order restores nothing here — doing it twice would
+    // invent a second copy of the stock and revive units written off as damaged.
+    const restoreStock = so.status !== 'PENDING' && !fullyRefunded;
     await this.prisma.$transaction(async (tx) => {
       // Unpaid invoices are cancelled along with the order
       for (const inv of activeInvoices) {
         await tx.invoice.update({ where: { id: inv.id }, data: { status: 'CANCELLED' } });
+        if (fullyRefunded) continue;
         await tx.productUnit.updateMany({
           where: { invoiceId: inv.id },
           data: { invoiceId: null, status: 'IN_STOCK', salesOrderId: null, warrantyStartDate: null, warrantyEndDate: null, performanceWarrantyEndDate: null },
         });
       }
-      if (wasStockDeducted) {
+      if (restoreStock) {
         for (const item of so.items) {
           // Mirrors confirm(): bundle components moved stock, headers did not.
           if (!item.productId || item.isComposite) continue;
@@ -861,14 +1032,18 @@ export class SalesOrdersService {
           });
         }
       }
-      // Release any serial units assigned to this order but not yet invoiced
-      await tx.productUnit.updateMany({
-        where: { salesOrderId: so.id, invoiceId: null, status: 'SOLD' },
-        data: { status: 'IN_STOCK', salesOrderId: null },
-      });
+      // Release any serial units assigned to this order but not yet invoiced —
+      // again, not on a refunded order, where the refund already said where
+      // each unit ended up.
+      if (!fullyRefunded) {
+        await tx.productUnit.updateMany({
+          where: { salesOrderId: so.id, invoiceId: null, status: 'SOLD' },
+          data: { status: 'IN_STOCK', salesOrderId: null },
+        });
+      }
       await tx.salesOrder.update({ where: { id }, data: { status: 'CANCELLED' } });
     });
-    await this.audit.log(userId, 'CANCEL', 'SalesOrder', id, { number: so.number, stockRestored: wasStockDeducted });
+    await this.audit.log(userId, 'CANCEL', 'SalesOrder', id, { number: so.number, stockRestored: restoreStock, fullyRefunded });
     return this.findOne(id);
   }
 

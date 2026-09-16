@@ -343,6 +343,7 @@
     "CONFIRMED": "مؤكد",
     "PARTIALLY_DELIVERED": "مسلّم جزئيًا",
     "DELIVERED": "مسلّم",
+    "REFUNDED": "مسترجع بالكامل",
     "PARTIALLY_RECEIVED": "مستلم جزئيًا",
     "RECEIVED": "مستلم",
     "CLOSED": "مغلق",
