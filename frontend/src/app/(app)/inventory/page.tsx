@@ -94,9 +94,15 @@ export default function InventoryPage() {
   const woLevel = stockedLevels(writeOffFor).find((l: any) => l.warehouseId === woWarehouseId);
   const woMax = woLevel ? Number(woLevel.quantity) : 0;
   const woQtyNum = Number(woQuantity) || 0;
+  // Quantity on the books with no unit behind it — a slot left by a plain
+  // positive adjustment, or by a flow that moved quantity without moving
+  // serials. There is no serial to name for these, so the dialog must not ask
+  // for one: that is what made drift like this impossible to clear.
+  const woUnbacked = Number(woLevel?.unbackedQty ?? 0);
+  const woSerialsNeeded = Math.max(0, woQtyNum - woUnbacked);
   const woCanSave =
     !!writeOffFor && !!woWarehouseId && woQtyNum > 0 && woQtyNum <= woMax && woReason.trim().length > 0 &&
-    (!writeOffFor?.trackSerials || woSerials.length === woQtyNum);
+    (!writeOffFor?.trackSerials || (woSerials.length >= woSerialsNeeded && woSerials.length <= woQtyNum));
 
   const doWriteOff = async () => {
     try {
@@ -333,12 +339,17 @@ export default function InventoryPage() {
                   disabled={!woWarehouseId}
                 />
               </Field>
-              {writeOffFor.trackSerials && woWarehouseId && woQtyNum > 0 && (
+              {writeOffFor.trackSerials && woWarehouseId && woUnbacked > 0 && (
+                <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-600 dark:text-amber-400">
+                  {t('inventory.unbackedQtyHint', { quantity: woUnbacked })}
+                </p>
+              )}
+              {writeOffFor.trackSerials && woWarehouseId && woQtyNum > 0 && woSerialsNeeded > 0 && (
                 <div>
-                  <div className="mb-1.5 text-sm font-medium">{t('inventory.selectSerialsToRemove', { count: woQtyNum })}</div>
+                  <div className="mb-1.5 text-sm font-medium">{t('inventory.selectSerialsToRemove', { count: woSerialsNeeded })}</div>
                   <SerialSelector
                     productId={writeOffFor.id}
-                    required={woQtyNum}
+                    required={woSerialsNeeded}
                     value={woSerials}
                     onChange={setWoSerials}
                     params={{ warehouseId: woWarehouseId }}

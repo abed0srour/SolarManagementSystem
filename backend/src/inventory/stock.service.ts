@@ -93,10 +93,30 @@ export class StockService {
       },
       orderBy: { name: 'asc' },
     });
+    // How many serials each level actually holds, so a quantity standing on no
+    // recorded unit is visible to the caller rather than only discoverable by
+    // failing a write-off. One grouped query for the whole page; meaningless
+    // for products that do not track serials, hence the filter.
+    const serialCounts = await this.prisma.productUnit.groupBy({
+      by: ['productId', 'warehouseId'],
+      where: {
+        status: 'IN_STOCK',
+        product: { isActive: true, trackSerials: true },
+        ...(query.warehouseId ? { warehouseId: query.warehouseId } : {}),
+      },
+      _count: { _all: true },
+    });
+    const serialsAt = new Map(serialCounts.map((c) => [`${c.productId}:${c.warehouseId ?? ''}`, c._count._all]));
+
     const rows = products.map((p) => {
       const totalQty = p.stockLevels.reduce((s, l) => s + Number(l.quantity), 0);
       const reserved = p.stockLevels.reduce((s, l) => s + l.reserved, 0);
-      return { ...p, totalQty, reserved, isLow: totalQty <= p.lowStockThreshold };
+      const stockLevels = p.stockLevels.map((l) => {
+        if (!p.trackSerials) return { ...l, serialsInStock: null, unbackedQty: 0 };
+        const serialsInStock = serialsAt.get(`${p.id}:${l.warehouseId}`) ?? 0;
+        return { ...l, serialsInStock, unbackedQty: Math.max(0, Number(l.quantity) - serialsInStock) };
+      });
+      return { ...p, stockLevels, totalQty, reserved, isLow: totalQty <= p.lowStockThreshold };
     });
     // isLow depends on the summed stock levels, so filter/paginate in memory
     const filtered = query.lowOnly === 'true' ? rows.filter((r) => r.isLow) : rows;
@@ -177,11 +197,19 @@ export class StockService {
    * adjustment that can re-cost the average), so this refuses to double as a
    * general two-way adjustment.
    *
-   * For a serial-tracked product the caller must name exactly which units are
-   * gone, not just how many — otherwise the quantity would move while the
-   * serial container stays full, which is precisely the drift `serialDrift()`
-   * exists to catch. The named units are marked DAMAGED rather than deleted,
-   * so their warranty/sale history (if any) stays intact.
+   * For a serial-tracked product the caller must name which units are gone, not
+   * just how many — otherwise the quantity would move while the serial
+   * container stays full, which is precisely the drift `serialDrift()` exists
+   * to catch. The named units are marked DAMAGED rather than deleted, so their
+   * warranty/sale history (if any) stays intact.
+   *
+   * The exception is a quantity with no unit behind it at all: a slot left by a
+   * plain positive adjustment, or by a flow that moved quantity without moving
+   * serials. Demanding a serial for those is demanding one that does not exist,
+   * which left the only screen that can clear the drift unable to clear exactly
+   * the case it was built for. So the caller must still name every *real* unit
+   * it is removing, and the remainder may come out of the empty slots — never
+   * more of them than the container actually has.
    */
   async writeOff(
     userId: string,
@@ -194,10 +222,11 @@ export class StockService {
     if (!product) throw new NotFoundException('Product not found');
 
     let units: { id: string; serialNumber: string }[] = [];
+    let unbacked = 0;
     if (product.trackSerials) {
       const serials = normaliseSerials(dto.serialNumbers ?? [], await this.settings.getSerialFormat());
-      if (serials.length !== dto.quantity)
-        throw new BadRequestException(`Select exactly ${dto.quantity} serial number${dto.quantity === 1 ? '' : 's'} to write off`);
+      if (serials.length > dto.quantity)
+        throw new BadRequestException(`Select at most ${dto.quantity} serial number${dto.quantity === 1 ? '' : 's'} to write off`);
       units = await this.prisma.productUnit.findMany({
         where: { serialNumber: { in: serials }, productId: dto.productId, warehouseId: dto.warehouseId, status: 'IN_STOCK' },
         select: { id: true, serialNumber: true },
@@ -206,6 +235,17 @@ export class StockService {
         const found = new Set(units.map((u) => u.serialNumber));
         const missing = serials.filter((s) => !found.has(s));
         throw new BadRequestException(`Not in stock in that warehouse: ${missing.join(', ')}`);
+      }
+
+      const empty = await this.emptySlots(dto.productId, dto.warehouseId);
+      unbacked = dto.quantity - serials.length;
+      if (unbacked > empty) {
+        const nameable = dto.quantity - empty;
+        throw new BadRequestException(
+          empty === 0
+            ? `Select exactly ${dto.quantity} serial number${dto.quantity === 1 ? '' : 's'} to write off`
+            : `Select ${nameable} serial number${nameable === 1 ? '' : 's'} to write off — only ${empty} of this quantity has no serial recorded against it`,
+        );
       }
     }
 
@@ -231,8 +271,30 @@ export class StockService {
       quantity: dto.quantity,
       reason: dto.reason,
       serialNumbers: units.map((u) => u.serialNumber),
+      // Worth its own field: a write-off that names no serial is the one that
+      // clears drift rather than recording a physical loss.
+      unbackedQty: unbacked,
     });
     return { success: true };
+  }
+
+  /**
+   * Slots in one container that no in-stock unit fills.
+   *
+   * The gap between "the quantity says 3" and "three serials are recorded" —
+   * stock that exists only on the books. Clamped at zero because the container
+   * can also be over-filled, and that is a different fault with a different
+   * fix (adding the missing quantity, or removing the surplus serial).
+   */
+  private async emptySlots(productId: string, warehouseId: string) {
+    const [level, inStock] = await Promise.all([
+      this.prisma.stockLevel.findUnique({
+        where: { productId_warehouseId: { productId, warehouseId } },
+        select: { quantity: true },
+      }),
+      this.prisma.productUnit.count({ where: { productId, warehouseId, status: 'IN_STOCK' } }),
+    ]);
+    return Math.max(0, Number(level?.quantity ?? 0) - inStock);
   }
 
   async transfer(
