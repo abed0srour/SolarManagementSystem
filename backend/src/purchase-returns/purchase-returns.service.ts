@@ -166,6 +166,18 @@ export class PurchaseReturnsService {
 
     const method = dto.refundMethod ?? 'CASH';
 
+    // Units from this PO still sitting in stock, so a serial-tracked line can be
+    // held to naming them. A line that takes quantity out without taking the
+    // matching units out leaves the serial container holding hardware that has
+    // already gone back to the supplier — drift someone else has to find and
+    // clear by hand later.
+    const stillInStock = await this.prisma.productUnit.groupBy({
+      by: ['productId'],
+      where: { purchaseOrderId: po.id, status: 'IN_STOCK' },
+      _count: { _all: true },
+    });
+    const inStockByProduct = new Map(stillInStock.map((u) => [u.productId, u._count._all]));
+
     // ---- Validate every line before touching anything ----
     const seen = new Set<string>();
     const lines = dto.items.map((line) => {
@@ -185,10 +197,23 @@ export class PurchaseReturnsService {
       }
 
       const serials = line.serialNumbers ?? [];
-      if (serials.length && serials.length !== line.quantity) {
+      if (serials.length > line.quantity) {
         throw new BadRequestException(
           `"${item.product.name}": ${serials.length} serials selected for ${line.quantity} units`,
         );
+      }
+      if (item.product.trackSerials && !item.product.isService) {
+        // Every unit this line removes that still exists has to be named. Only
+        // the remainder may go unnamed — quantity received before serials were
+        // captured, or left behind by an earlier correction, which has no
+        // serial to give and would otherwise make the return unfileable.
+        const mustName = Math.min(line.quantity, inStockByProduct.get(line.productId) ?? 0);
+        if (serials.length < mustName) {
+          throw new BadRequestException(
+            `"${item.product.name}": select ${mustName} serial number${mustName === 1 ? '' : 's'} to return — ` +
+              `that many units from ${po.number} are still in stock`,
+          );
+        }
       }
 
       const unitCost = line.unitCost ?? Number(item.unitCost);

@@ -536,7 +536,8 @@
     "writeOffHint": "Correct the count down when what's on the shelf doesn't match the system — shrinkage, breakage, a miscount. This can only remove stock; to add stock, receive a purchase order or use Adjust stock.",
     "quantityToRemove": "Quantity to remove",
     "available": "{quantity} available",
-    "selectSerialsToRemove": "Select which serial number{count, plural, one {} other {s}} to write off"
+    "selectSerialsToRemove": "Select which serial number{count, plural, one {} other {s}} to write off",
+    "unbackedQtyHint": "{quantity} of this quantity has no serial number recorded against it, so there is nothing to pick for that part — it is written off on its own."
   },
   "quotations": {
     "title": "Quotations",
