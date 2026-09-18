@@ -1561,6 +1561,7 @@
     "thisYear": "This year",
     "custom": "Custom",
     "pickDates": "Pick dates",
-    "inPeriod": "In this period"
+    "inPeriod": "In this period",
+    "windowed": "of {available} total — narrow the dates to reach the rest"
   }
 }

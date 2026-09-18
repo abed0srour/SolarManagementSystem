@@ -17,6 +17,7 @@ import { Button } from '../../../../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../../components/ui/card';
 import { Skeleton } from '../../../../components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../../components/ui/tabs';
+import { Pager, usePaged } from '../../../../components/ui/pager';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../../components/ui/table';
 
 /**
@@ -88,6 +89,8 @@ export default function ClientDetailPage() {
   const payments: any[] = client.payments ?? [];
   const quotations: any[] = client.quotations ?? [];
   const claims: any[] = client.warrantyClaims ?? [];
+  /** True counts behind each list; the arrays above stop at the server's window. */
+  const totals = client.totals ?? {};
 
   return (
     <div className="space-y-4">
@@ -184,17 +187,21 @@ export default function ClientDetailPage() {
           <CardContent className="p-4">
             <Tabs defaultValue="orders">
               <TabsList>
-                <TabsTrigger value="orders">{t('nav.salesOrders')} ({orders.length})</TabsTrigger>
-                <TabsTrigger value="invoices">{t('nav.invoices')} ({invoices.length})</TabsTrigger>
-                <TabsTrigger value="payments">{t('nav.payments')} ({payments.length})</TabsTrigger>
-                <TabsTrigger value="quotations">{t('nav.quotations')} ({quotations.length})</TabsTrigger>
-                <TabsTrigger value="warranty">{t('nav.warranty')} ({claims.length})</TabsTrigger>
+                {/* True totals, not the length of what was sent — a tab
+                    reading "(200)" on a client with 1,200 invoices is a lie
+                    the pager underneath would then contradict. */}
+                <TabsTrigger value="orders">{t('nav.salesOrders')} ({totals.salesOrders ?? orders.length})</TabsTrigger>
+                <TabsTrigger value="invoices">{t('nav.invoices')} ({totals.invoices ?? invoices.length})</TabsTrigger>
+                <TabsTrigger value="payments">{t('nav.payments')} ({totals.payments ?? payments.length})</TabsTrigger>
+                <TabsTrigger value="quotations">{t('nav.quotations')} ({totals.quotations ?? quotations.length})</TabsTrigger>
+                <TabsTrigger value="warranty">{t('nav.warranty')} ({totals.warrantyClaims ?? claims.length})</TabsTrigger>
               </TabsList>
 
               <TabsContent value="orders">
                 <MiniTable
                   cols={[t('quotations.number'), t('common.date'), t('common.status'), t('common.total')]}
                   rows={orders}
+                  available={totals.salesOrders}
                   empty={t('common.noRecords')}
                   render={(o) => [
                     <EntityLink key="n" href={linkTo.salesOrder(o.id)} mono>{o.number}</EntityLink>,
@@ -209,6 +216,7 @@ export default function ClientDetailPage() {
                 <MiniTable
                   cols={[t('quotations.number'), t('common.date'), t('common.status'), t('common.total')]}
                   rows={invoices}
+                  available={totals.invoices}
                   empty={t('common.noRecords')}
                   render={(i) => [
                     <EntityLink key="n" href={linkTo.invoice(i.id)} mono>{i.number}</EntityLink>,
@@ -223,6 +231,7 @@ export default function ClientDetailPage() {
                 <MiniTable
                   cols={[t('quotations.number'), t('common.date'), t('common.method'), t('common.amount')]}
                   rows={payments}
+                  available={totals.payments}
                   empty={t('common.noRecords')}
                   render={(p) => [
                     <span key="n" className="font-mono text-xs">{p.number}</span>,
@@ -237,6 +246,7 @@ export default function ClientDetailPage() {
                 <MiniTable
                   cols={[t('quotations.number'), t('common.date'), t('common.status'), t('common.total')]}
                   rows={quotations}
+                  available={totals.quotations}
                   empty={t('common.noRecords')}
                   render={(q) => [
                     <span key="n" className="font-mono text-xs">{q.number}</span>,
@@ -251,6 +261,7 @@ export default function ClientDetailPage() {
                 <MiniTable
                   cols={[t('quotations.number'), t('common.date'), t('common.status'), '']}
                   rows={claims}
+                  available={totals.warrantyClaims}
                   empty={t('common.noRecords')}
                   render={(c) => [
                     <span key="n" className="font-mono text-xs">{c.number}</span>,
@@ -274,27 +285,35 @@ export default function ClientDetailPage() {
   );
 }
 
-/** Compact table for the document lists on this page. */
+/** Compact, paged table for the document lists on this page. */
 function MiniTable({
-  cols, rows, render, empty,
+  cols, rows, render, empty, available,
 }: {
   cols: string[]; rows: any[]; render: (row: any) => React.ReactNode[]; empty: string;
+  /** True count behind `rows`, when the server sent only a window of them. */
+  available?: number;
 }) {
+  const { page, setPage, slice, pageSize, total } = usePaged(rows, 10);
   if (rows.length === 0) return <p className="py-8 text-center text-sm text-muted-foreground">{empty}</p>;
   return (
-    <Table>
-      <TableHeader>
-        <TableRow>{cols.map((c, i) => <TableHead key={i} className={i === cols.length - 1 ? 'text-end' : ''}>{c}</TableHead>)}</TableRow>
-      </TableHeader>
-      <TableBody>
-        {rows.map((r, i) => (
-          <TableRow key={r.id ?? i}>
-            {render(r).map((cell, j) => (
-              <TableCell key={j} className={j === cols.length - 1 ? 'text-end' : ''}>{cell}</TableCell>
+    <div>
+      <div className="overflow-x-auto">
+        <Table>
+          <TableHeader>
+            <TableRow>{cols.map((c, i) => <TableHead key={i} className={i === cols.length - 1 ? 'text-end' : ''}>{c}</TableHead>)}</TableRow>
+          </TableHeader>
+          <TableBody>
+            {slice.map((r, i) => (
+              <TableRow key={r.id ?? i}>
+                {render(r).map((cell, j) => (
+                  <TableCell key={j} className={j === cols.length - 1 ? 'text-end' : ''}>{cell}</TableCell>
+                ))}
+              </TableRow>
             ))}
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+          </TableBody>
+        </Table>
+      </div>
+      <Pager page={page} pageSize={pageSize} total={total} available={available} onPageChange={setPage} />
+    </div>
   );
 }

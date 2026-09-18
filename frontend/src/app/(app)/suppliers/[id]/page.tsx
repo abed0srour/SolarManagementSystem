@@ -18,6 +18,7 @@ import { Button } from '../../../../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../../components/ui/card';
 import { Skeleton } from '../../../../components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../../components/ui/tabs';
+import { Pager, usePaged } from '../../../../components/ui/pager';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../../components/ui/table';
 
 /**
@@ -59,6 +60,8 @@ export default function SupplierDetailPage() {
   const returns: any[] = supplier?.supplierReturns ?? [];
   const priceList: any[] = supplier?.products ?? [];
   const activity: any[] = supplier?.activity ?? [];
+  /** True counts behind each list; the arrays above stop at the server's window. */
+  const totals = supplier?.totals ?? {};
 
   if (missing) {
     return (
@@ -206,23 +209,27 @@ export default function SupplierDetailPage() {
         <Card className="lg:col-span-2">
           <CardContent className="p-4">
             <Tabs defaultValue="activity">
+              {/* Counts are the true totals, not the length of what was sent —
+                  a tab reading "(200)" on a supplier with 1,200 payments is a
+                  lie the pager underneath would then contradict. */}
               <TabsList className="flex-wrap">
-                <TabsTrigger value="activity">{t('suppliers.activity')} ({activity.length})</TabsTrigger>
-                <TabsTrigger value="orders">{t('nav.purchaseOrders')} ({purchaseOrders.length})</TabsTrigger>
-                <TabsTrigger value="payments">{t('nav.payments')} ({payments.length})</TabsTrigger>
-                <TabsTrigger value="returns">{t('suppliers.returns')} ({returns.length})</TabsTrigger>
-                <TabsTrigger value="invoices">{t('nav.invoices')} ({invoices.length})</TabsTrigger>
+                <TabsTrigger value="activity">{t('suppliers.activity')} ({totals.activity ?? activity.length})</TabsTrigger>
+                <TabsTrigger value="orders">{t('nav.purchaseOrders')} ({totals.purchaseOrders ?? purchaseOrders.length})</TabsTrigger>
+                <TabsTrigger value="payments">{t('nav.payments')} ({totals.payments ?? payments.length})</TabsTrigger>
+                <TabsTrigger value="returns">{t('suppliers.returns')} ({totals.supplierReturns ?? returns.length})</TabsTrigger>
+                <TabsTrigger value="invoices">{t('nav.invoices')} ({totals.invoices ?? invoices.length})</TabsTrigger>
                 <TabsTrigger value="prices">{t('suppliers.priceList')} ({priceList.length})</TabsTrigger>
               </TabsList>
 
               <TabsContent value="activity">
-                <ActivityLog entries={activity} />
+                <ActivityLog entries={activity} available={totals.activity} />
               </TabsContent>
 
               <TabsContent value="orders">
                 <MiniTable
                   cols={[t('quotations.number'), t('common.date'), t('common.status'), t('orders.paymentStatus'), t('common.total'), t('orders.remaining')]}
                   rows={purchaseOrders}
+                  available={totals.purchaseOrders}
                   empty={t('common.noRecords')}
                   render={(o) => [
                     <EntityLink key="n" href={linkTo.purchaseOrder(o.id)} mono>{o.number}</EntityLink>,
@@ -267,6 +274,7 @@ export default function SupplierDetailPage() {
                 <MiniTable
                   cols={[t('quotations.number'), t('common.date'), t('common.method'), t('common.order'), t('common.amount')]}
                   rows={payments}
+                  available={totals.payments}
                   empty={t('common.noRecords')}
                   render={(p) => [
                     <span key="n" className="font-mono text-xs">{p.number}</span>,
@@ -298,6 +306,7 @@ export default function SupplierDetailPage() {
                 <MiniTable
                   cols={[t('quotations.number'), t('common.date'), t('common.order'), t('purchaseReturns.refundMethod'), t('common.status'), t('common.amount')]}
                   rows={returns}
+                  available={totals.supplierReturns}
                   empty={t('common.noRecords')}
                   render={(r) => [
                     <span key="n" className="font-mono text-xs">{r.number}</span>,
@@ -320,6 +329,7 @@ export default function SupplierDetailPage() {
                 <MiniTable
                   cols={[t('quotations.number'), t('common.date'), t('common.status'), t('orders.paid'), t('common.total')]}
                   rows={invoices}
+                  available={totals.invoices}
                   empty={t('common.noRecords')}
                   render={(i) => [
                     <EntityLink key="n" href={linkTo.invoice(i.id)} mono>{i.number}</EntityLink>,
@@ -390,14 +400,19 @@ const ACTIVITY_STYLE: Record<string, { icon: any; className: string }> = {
  * raised, goods received, half sent back, a credit note, a payment — and
  * which no single tab can answer because the events live in four tables.
  */
-function ActivityLog({ entries }: { entries: any[] }) {
+function ActivityLog({ entries, available }: { entries: any[]; available?: number }) {
   const t = useTranslations();
+  // Twelve rather than the tables' ten: an activity row is a single line, so
+  // a page of them still fits without the card growing a scrollbar of its own.
+  const { page, setPage, slice, pageSize, total } = usePaged(entries, 12);
+
   if (entries.length === 0) {
     return <p className="py-8 text-center text-sm text-muted-foreground">{t('common.noRecords')}</p>;
   }
   return (
+    <>
     <ol className="relative space-y-1 py-2">
-      {entries.map((e) => {
+      {slice.map((e) => {
         const style = ACTIVITY_STYLE[e.type] ?? ACTIVITY_STYLE.INVOICE;
         const Icon = style.icon;
         return (
@@ -446,32 +461,40 @@ function ActivityLog({ entries }: { entries: any[] }) {
         );
       })}
     </ol>
+    <Pager page={page} pageSize={pageSize} total={total} available={available} onPageChange={setPage} />
+    </>
   );
 }
 
-/** Compact table for the document lists on this page. */
+/** Compact, paged table for the document lists on this page. */
 function MiniTable({
-  cols, rows, render, empty,
+  cols, rows, render, empty, available,
 }: {
   cols: string[]; rows: any[]; render: (row: any) => React.ReactNode[]; empty: string;
+  /** True count behind `rows`, when the server sent only a window of them. */
+  available?: number;
 }) {
+  const { page, setPage, slice, pageSize, total } = usePaged(rows, 10);
   if (rows.length === 0) return <p className="py-8 text-center text-sm text-muted-foreground">{empty}</p>;
   return (
-    <div className="overflow-x-auto">
-      <Table>
-        <TableHeader>
-          <TableRow>{cols.map((c, i) => <TableHead key={i} className={i === cols.length - 1 ? 'text-end' : ''}>{c}</TableHead>)}</TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map((r, i) => (
-            <TableRow key={r.id ?? i}>
-              {render(r).map((cell, j) => (
-                <TableCell key={j} className={j === cols.length - 1 ? 'text-end' : ''}>{cell}</TableCell>
-              ))}
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+    <div>
+      <div className="overflow-x-auto">
+        <Table>
+          <TableHeader>
+            <TableRow>{cols.map((c, i) => <TableHead key={i} className={i === cols.length - 1 ? 'text-end' : ''}>{c}</TableHead>)}</TableRow>
+          </TableHeader>
+          <TableBody>
+            {slice.map((r, i) => (
+              <TableRow key={r.id ?? i}>
+                {render(r).map((cell, j) => (
+                  <TableCell key={j} className={j === cols.length - 1 ? 'text-end' : ''}>{cell}</TableCell>
+                ))}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+      <Pager page={page} pageSize={pageSize} total={total} available={available} onPageChange={setPage} />
     </div>
   );
 }
