@@ -5,8 +5,27 @@ import { AuditService } from '../common/audit.service';
 import { NumberingService } from '../common/numbering.service';
 import { StockService } from '../inventory/stock.service';
 import { round2 } from '../common/calc';
+import { dateWhere } from '../common/date-range';
 import { applyWeightedAverageCost } from '../common/costing';
 import { isUnused, SafeDeleteResult, UsageReport, usedBy } from '../common/safe-delete';
+
+/**
+ * Money left stranded by re-pricing an order below what has been paid on it.
+ *
+ * Editing a purchase order used to ignore its payments entirely, so an order
+ * created wrong, paid, and then corrected kept the original payment against
+ * the new smaller total — `paidAmount` sitting above the bill with nothing to
+ * explain it. Nothing surfaced it either: the per-order balance clamps at
+ * zero, so the order read as simply PAID, and only the supplier's account
+ * came out short.
+ *
+ * Pure and exported so the rule can be tested without a database, and so the
+ * figure in the error message is the same one the check used.
+ */
+export function strandedByReprice(po: { paidAmount: any; returnedAmount?: any }, newTotal: number): number {
+  const bill = round2(newTotal - Number(po.returnedAmount ?? 0));
+  return Math.max(0, round2(Number(po.paidAmount) - bill));
+}
 
 @Injectable()
 export class PurchaseOrdersService {
@@ -87,6 +106,8 @@ export class PurchaseOrdersService {
     status?: string;
     paymentStatus?: string;
     supplierId?: string;
+    from?: string;
+    to?: string;
     page?: number;
     pageSize?: number;
     archived?: string;
@@ -94,6 +115,10 @@ export class PurchaseOrdersService {
     const where: Prisma.PurchaseOrderWhereInput =
       query.archived === 'true' ? { deletedAt: { not: null } } : { deletedAt: null };
     if (query.status) where.status = query.status as any;
+    // Purchase history for a date or a span of them. `createdAt` is when the
+    // order was raised; `expectedDelivery` is a promise, not a record of what
+    // happened, so it is the wrong column to slice history by.
+    Object.assign(where, dateWhere('createdAt', query.from, query.to));
     if (query.paymentStatus === 'UNPAID') where.paidAmount = { lte: 0 };
     if (query.supplierId) where.supplierId = query.supplierId;
     if (query.search) {
@@ -231,6 +256,30 @@ export class PurchaseOrdersService {
     const hasDeliveryCost = dto.hasDeliveryCost ?? existing.hasDeliveryCost;
     const deliveryCost = hasDeliveryCost ? round2(Number(dto.deliveryCost ?? existing.deliveryCost) || 0) : 0;
     const total = round2(subtotal + deliveryCost);
+
+    /*
+     * Refuse to re-price the order below what has already been paid on it.
+     *
+     * `pay()` has always refused to overpay an order; this is the same rule
+     * approached from the other side, and its absence was the way round it —
+     * pay the right amount, then shrink the order underneath the payment. The
+     * money does not disappear, it just stops being attached to anything the
+     * order can explain, and the supplier's balance quietly drops by the
+     * difference.
+     *
+     * Refused rather than adjusted, because only the operator knows which of
+     * the two figures is wrong: the payment may have been mistyped, or it may
+     * be a genuine deposit that belongs on the supplier's account instead of
+     * this order.
+     */
+    const stranded = strandedByReprice(existing, total);
+    if (stranded > 0) {
+      throw new BadRequestException(
+        `${Number(existing.paidAmount).toFixed(2)} has already been paid on ${existing.number}, so it cannot be re-priced to ` +
+          `${total.toFixed(2)} — that would leave ${stranded.toFixed(2)} paid against nothing. ` +
+          `Correct or remove the payment first, then edit the order.`,
+      );
+    }
 
     const po = await this.prisma.purchaseOrder.update({
       where: { id },

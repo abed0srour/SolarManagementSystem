@@ -135,9 +135,10 @@ export class ClientsController {
     res.end(Buffer.from(bytes));
   }
 
+  /** `from`/`to` scope the history lists; lifetime value and balance are whole. */
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.service.findOne(id);
+  findOne(@Param('id') id: string, @Query() query: any) {
+    return this.service.findOne(id, { from: query.from, to: query.to });
   }
 
   @Post()

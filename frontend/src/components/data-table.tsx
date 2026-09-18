@@ -89,6 +89,15 @@ interface Props {
    */
   archived?: boolean;
   onArchivedChange?: (archived: boolean) => void;
+  /**
+   * Called with each page of rows as it arrives.
+   *
+   * For the handful of pages whose chrome depends on what is in the list —
+   * whether to keep polling because a row is still changing, say — rather
+   * than on the row being clicked. Not a place to derive rendering from: the
+   * columns already get every row.
+   */
+  onData?: (rows: any[]) => void;
   /** Enable or disable batch delete feature. Defaults to true. */
   canBatchDelete?: boolean;
   /** Custom batch delete handler */
@@ -96,7 +105,7 @@ interface Props {
 }
 
 export default function DataTable({
-  endpoint, columns, searchable = true, extraParams, toolbar, filters, onRowClick, refreshKey, initialSearch,
+  endpoint, columns, searchable = true, extraParams, toolbar, filters, onRowClick, onData, refreshKey, initialSearch,
   archived = false, onArchivedChange, canBatchDelete = true, onBatchDelete,
 }: Props) {
   const t = useTranslations();
@@ -185,6 +194,14 @@ export default function DataTable({
   const { data, error, loading, validating, refresh } = useLocalStorageCache(cacheKey, fetcher);
   const rows = data?.rows ?? [];
   const total = data?.total ?? 0;
+
+  // In an effect rather than inline, or a parent that sets state from it would
+  // re-render this component mid-render and loop.
+  const onDataRef = useRef(onData);
+  onDataRef.current = onData;
+  useEffect(() => {
+    if (data) onDataRef.current?.(data.rows);
+  }, [data]);
 
   // Read on the client only: localStorage does not exist during the server
   // render, and seeding state from it directly would mismatch on hydration.

@@ -7,6 +7,7 @@ import { useTheme } from 'next-themes';
 import { FileDown, FileSpreadsheet } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts';
 import { api, fmtMoney, fmtDate, downloadFile } from '../../../lib/api';
+import DateRangeFilter, { EMPTY_RANGE, DateRangeValue, rangeParams } from '../../../components/date-range-filter';
 import { useLocalFirstData } from '../../../lib/use-local-storage-cache';
 import { seriesColors, chartInk } from '../../../lib/charts';
 import { Button } from '../../../components/ui/button';
@@ -16,14 +17,19 @@ import { Card, CardContent } from '../../../components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../components/ui/tabs';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table';
 
-function ExportButtons({ report }: { report: string }) {
+function ExportButtons({ report, range }: { report: string; range?: DateRangeValue }) {
   const t = useTranslations();
+  // The export has to carry the same range as the table above it, or the file
+  // someone downloads to check a figure disagrees with the figure they were
+  // checking.
+  const qs = (format: string) =>
+    new URLSearchParams({ format, ...(range ? rangeParams(range) : {}) }).toString();
   return (
     <div className="no-print flex flex-wrap gap-2">
-      <Button variant="outline" size="sm" onClick={() => downloadFile(`/reports/${report}/export?format=csv`, `${report}.csv`)}>
+      <Button variant="outline" size="sm" onClick={() => downloadFile(`/reports/${report}/export?${qs('csv')}`, `${report}.csv`)}>
         <FileDown /> {t('common.exportCsv')}
       </Button>
-      <Button variant="outline" size="sm" onClick={() => downloadFile(`/reports/${report}/export?format=xlsx`, `${report}.xlsx`)}>
+      <Button variant="outline" size="sm" onClick={() => downloadFile(`/reports/${report}/export?${qs('xlsx')}`, `${report}.xlsx`)}>
         <FileSpreadsheet /> {t('common.exportExcel')}
       </Button>
     </div>
@@ -36,9 +42,32 @@ function ExportButtons({ report }: { report: string }) {
  * figures load behind it. `null` (not `undefined`) on a cold load, to match
  * what the report components already check for.
  */
-function useReport(path: string) {
-  const { data } = useLocalFirstData<any>(`reports:${path}`, () => api.get(path).then((r) => r.data));
+function useReport(path: string, range?: DateRangeValue) {
+  const params = range ? rangeParams(range) : undefined;
+  // The range is part of the cache key, or switching period would paint the
+  // previous period's figures from cache and leave them there.
+  const key = `reports:${path}${params && Object.keys(params).length ? `?${new URLSearchParams(params)}` : ''}`;
+  const { data } = useLocalFirstData<any>(key, () => api.get(path, { params }).then((r) => r.data));
   return data ?? null;
+}
+
+/**
+ * The period filter, on the reports that have a period.
+ *
+ * Only two of the seven do. Valuation, receivables, payables, warranty and
+ * reorder all answer "what is true right now" — a date range on those would
+ * be a control that looks like it does something and does not, which is worse
+ * than not offering it. So the picker lives inside the two reports it
+ * actually scopes rather than in the page header above all of them.
+ */
+function ReportPeriod({ range, onChange }: { range: DateRangeValue; onChange: (r: DateRangeValue) => void }) {
+  const t = useTranslations();
+  return (
+    <div className="no-print flex items-center gap-2">
+      <span className="text-xs text-muted-foreground">{t('common.date')}</span>
+      <DateRangeFilter value={range} onChange={onChange} allLabel={t('dashboard.last30')} />
+    </div>
+  );
 }
 
 function ReportSkeleton() {
@@ -81,12 +110,16 @@ export default function ReportsPage() {
 
 function ProfitReport() {
   const t = useTranslations();
-  const data = useReport('/reports/profit-by-product');
-  if (!data) return <ReportSkeleton />;
+  const [range, setRange] = useState<DateRangeValue>(EMPTY_RANGE);
+  const data = useReport('/reports/profit-by-product', range);
   return (
     <Card>
       <CardContent className="space-y-3 p-4">
-        <ExportButtons report="profit-by-product" />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <ReportPeriod range={range} onChange={setRange} />
+          <ExportButtons report="profit-by-product" range={range} />
+        </div>
+        {!data ? <ReportSkeleton /> : (
         <Table>
           <TableHeader>
             <TableRow>
@@ -113,6 +146,7 @@ function ProfitReport() {
             ))}
           </TableBody>
         </Table>
+        )}
       </CardContent>
     </Card>
   );
@@ -249,18 +283,21 @@ function CashFlowReport() {
   const mode = resolvedTheme === 'dark' ? 'dark' : 'light';
   const colors = seriesColors[mode];
   const ink = chartInk[mode];
-  const data = useReport('/reports/cash-flow');
-  if (!data) return <ReportSkeleton />;
+  const [range, setRange] = useState<DateRangeValue>(EMPTY_RANGE);
+  const data = useReport('/reports/cash-flow', range);
   return (
     <Card>
       <CardContent className="space-y-3 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex gap-4 text-sm">
-            <span>{t('reports.moneyIn')}: <strong className="tabular-nums">{fmtMoney(data.totalIn)}</strong></span>
-            <span>{t('reports.moneyOut')}: <strong className="tabular-nums">{fmtMoney(data.totalOut)}</strong></span>
-            <span>{t('reports.net')}: <strong className="tabular-nums">{fmtMoney(data.net)}</strong></span>
-          </div>
-          <ExportButtons report="cash-flow" />
+          <ReportPeriod range={range} onChange={setRange} />
+          <ExportButtons report="cash-flow" range={range} />
+        </div>
+        {!data ? <ReportSkeleton /> : (
+        <>
+        <div className="flex flex-wrap gap-4 text-sm">
+          <span>{t('reports.moneyIn')}: <strong className="tabular-nums">{fmtMoney(data.totalIn)}</strong></span>
+          <span>{t('reports.moneyOut')}: <strong className="tabular-nums">{fmtMoney(data.totalOut)}</strong></span>
+          <span>{t('reports.net')}: <strong className="tabular-nums">{fmtMoney(data.net)}</strong></span>
         </div>
         <div dir="ltr">
           <ResponsiveContainer width="100%" height={280}>
@@ -275,6 +312,8 @@ function CashFlowReport() {
             </BarChart>
           </ResponsiveContainer>
         </div>
+        </>
+        )}
       </CardContent>
     </Card>
   );

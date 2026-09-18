@@ -5,11 +5,12 @@ import { useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
-import { Plus, CheckCircle2, Truck, XCircle, Undo2, Pencil, FileDown, MessageCircle, Banknote, CreditCard, Trash2, RotateCcw, ScanLine, AlertTriangle } from 'lucide-react';
+import { Plus, CheckCircle2, Truck, XCircle, Undo2, Pencil, FileDown, MessageCircle, Banknote, CreditCard, Trash2, RotateCcw, ScanLine, AlertTriangle, Receipt, Lock } from 'lucide-react';
 import { api, errMsg, fmtMoney, fmtDate, downloadFile } from '../../../lib/api';
 import { cn } from '../../../lib/utils';
 import { openWhatsApp, waMoney } from '../../../lib/whatsapp';
 import DataTable from '../../../components/data-table';
+import DateRangeFilter, { EMPTY_RANGE, DateRangeValue, rangeParams } from '../../../components/date-range-filter';
 import ConfirmDialog from '../../../components/confirm-dialog';
 import StatusChip from '../../../components/status-chip';
 import Field from '../../../components/form-field';
@@ -30,6 +31,8 @@ export default function SalesOrdersPage() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [statusFilter, setStatusFilter] = useState('');
   const [paymentStatusFilter, setPaymentStatusFilter] = useState('');
+  const [openInvoiceFilter, setOpenInvoiceFilter] = useState('');
+  const [range, setRange] = useState<DateRangeValue>(EMPTY_RANGE);
   const [confirmFor, setConfirmFor] = useState<any>(null);
   const [serialInputs, setSerialInputs] = useState<Record<string, string[]>>({});
   const [deliverFor, setDeliverFor] = useState<any>(null);
@@ -74,16 +77,54 @@ export default function SalesOrdersPage() {
   /**
    * An order whose refunds have given back everything it charged for.
    *
-   * There is nothing left to do with such an order but close it out: the goods
-   * are back on the shelf and the money has gone home, so delivering, paying,
-   * refunding again or sending the invoice would all act on a sale that no
-   * longer exists. The row hides those actions and reads REFUNDED instead of
-   * the status the order is frozen on (usually DELIVERED, which now misleads).
+   * There is nothing left to do with such an order: the goods are back on the
+   * shelf and the money has gone home, so delivering, paying, refunding again,
+   * sending the invoice — even reading its payments back — would all act on a
+   * sale that no longer exists. The row drops that whole cluster and keeps only
+   * the two actions that are about the row rather than the sale: cancel, while
+   * it is still open, and then delete or restore. Without those last two a
+   * settled order could never be cleared out of the list.
    *
-   * Once it is cancelled the order goes back to reading CANCELLED, so the
-   * archive's own delete and restore actions are unaffected.
+   * Deliberately independent of the status. Completing the last refund cancels
+   * the order, so this is normally true alongside CANCELLED — but an order
+   * whose auto-cancel did not land is just as finished, and still needs its
+   * actions gone and its cancel button offered.
    */
-  const settledByRefund = (r: any) => r.fullyRefunded && r.status !== 'CANCELLED';
+  const settledByRefund = (r: any) => !!r.fullyRefunded;
+
+  /**
+   * A tab still being added to.
+   *
+   * The server decides this — the flag stays set after confirmation as a
+   * record of how the order was raised, so reading it here would mark a
+   * delivered order as still open. `openInvoice` is the derived answer.
+   */
+  const isOpen = (r: any) => !!r.openInvoice;
+
+  /*
+   * An open tab's total moves while someone else is adding to it, so a list
+   * left on screen goes stale in a way an ordinary order list does not. It
+   * refreshes itself only while there is something live to watch, and stops
+   * the moment there is not — a poll running all day over a settled list is
+   * load nobody asked for.
+   */
+  const [hasOpenTabs, setHasOpenTabs] = useState(false);
+  useEffect(() => {
+    if (!hasOpenTabs || archived) return;
+    const timer = setInterval(() => setRefreshKey((k) => k + 1), 30_000);
+    return () => clearInterval(timer);
+  }, [hasOpenTabs, archived]);
+
+  /** Close the tab without confirming it — it becomes an ordinary pending order. */
+  const closeTab = async (row: any) => {
+    try {
+      await api.patch(`/sales-orders/${row.id}/open-invoice`, { isOpenInvoice: false });
+      toast.success(t('common.saved'));
+      setRefreshKey((k) => k + 1);
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
+  };
 
   // Legacy entry point: /sales-orders?clientId=… now redirects to the client's
   // own new-order page, which is where that flow lives.
@@ -158,8 +199,14 @@ export default function SalesOrdersPage() {
         refreshKey={refreshKey}
         archived={archived}
         onArchivedChange={setArchived}
-        extraParams={{ ...(statusFilter ? { status: statusFilter } : {}), ...(paymentStatusFilter ? { paymentStatus: paymentStatusFilter } : {}) }}
+        extraParams={{
+          ...(statusFilter ? { status: statusFilter } : {}),
+          ...(paymentStatusFilter ? { paymentStatus: paymentStatusFilter } : {}),
+          ...(openInvoiceFilter ? { openInvoice: openInvoiceFilter } : {}),
+          ...rangeParams(range),
+        }}
         onRowClick={(r) => router.push(`/sales-orders/${r.id}`)}
+        onData={(rows) => setHasOpenTabs(rows.some(isOpen))}
         filters={
           <>
             <Select className="w-44" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
@@ -172,6 +219,12 @@ export default function SalesOrdersPage() {
               <option value="">{t('orders.paymentStatus')}</option>
               <option value="UNPAID">{t('status.UNPAID')}</option>
             </Select>
+            <Select className="w-40" value={openInvoiceFilter} onChange={(e) => setOpenInvoiceFilter(e.target.value)}>
+              <option value="">{t('orders.allOrders')}</option>
+              <option value="true">{t('orders.openInvoicesOnly')}</option>
+              <option value="false">{t('orders.closedOrdersOnly')}</option>
+            </Select>
+            <DateRangeFilter value={range} onChange={setRange} />
           </>
         }
         toolbar={
@@ -185,7 +238,17 @@ export default function SalesOrdersPage() {
           </>
         }
         columns={[
-          { key: 'number', label: t('quotations.number'), mobile: 'primary', className: 'w-28', render: (r) => <span className="font-mono text-sm font-semibold">{r.number}</span> },
+          {
+            key: 'number', label: t('quotations.number'), mobile: 'primary', className: 'w-28',
+            render: (r) => (
+              <div className="flex items-center gap-1.5">
+                <span className="font-mono text-sm font-semibold">{r.number}</span>
+                {/* A tab is not a document yet, and the difference decides
+                    whether the number on it can be quoted to a customer. */}
+                {isOpen(r) && <Receipt className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />}
+              </div>
+            ),
+          },
           {
             key: 'client', label: t('common.client'),
             render: (r) => <EntityLink href={linkTo.client(r.clientId)}>{r.client?.name}</EntityLink>,
@@ -204,6 +267,13 @@ export default function SalesOrdersPage() {
                 {Number(r.refundedTotal) > 0 && (
                   <span className="text-xs tabular-nums text-muted-foreground line-through">{fmtMoney(r.total)}</span>
                 )}
+                {/* On a tab the total is a running figure, not a bill. Saying
+                    how many lines it stands on is what makes that readable. */}
+                {isOpen(r) && (
+                  <span className="text-xs tabular-nums text-amber-600 dark:text-amber-400">
+                    {t('orders.runningTotal', { count: r.itemCount ?? 0 })}
+                  </span>
+                )}
               </div>
             ),
           },
@@ -219,7 +289,22 @@ export default function SalesOrdersPage() {
               </span>
             ),
           },
-          { key: 'status', label: t('common.status'), className: 'w-32', render: (r) => <StatusChip status={settledByRefund(r) ? 'REFUNDED' : r.status} /> },
+          {
+            // A cancelled order reads CANCELLED, which is both the truth and
+            // what the archive's own actions key off. REFUNDED is only for the
+            // window before the cancel lands, where the status it is frozen on
+            // (usually DELIVERED) would otherwise describe a sale given back.
+            key: 'status', label: t('common.status'), className: 'w-32',
+            render: (r) =>
+              // OPEN beats PENDING: both are the same stored status, and which
+              // of the two it is decides whether the row wants confirming or
+              // leaving alone.
+              isOpen(r) ? (
+                <StatusChip status="OPEN" />
+              ) : (
+                <StatusChip status={settledByRefund(r) && r.status !== 'CANCELLED' ? 'REFUNDED' : r.status} />
+              ),
+          },
           {
             key: 'actions', label: '',
             render: (r) => (
@@ -231,9 +316,20 @@ export default function SalesOrdersPage() {
                         <Pencil />
                       </Button>
                     )}
+                    {/* Closing a tab is confirming it, so the two share a
+                        button — only the wording changes, because "confirm"
+                        and "close this tab and bill it" are the same act. */}
                     {r.status === 'PENDING' && (
-                      <Button variant="ghost" size="icon" className="h-8 w-8 text-primary" title={t('orders.confirmOrder')} onClick={(e) => { e.stopPropagation(); openConfirm(r); }}>
+                      <Button variant="ghost" size="icon" className="h-8 w-8 text-primary" title={isOpen(r) ? t('orders.closeAndBill') : t('orders.confirmOrder')} onClick={(e) => { e.stopPropagation(); openConfirm(r); }}>
                         <CheckCircle2 />
+                      </Button>
+                    )}
+                    {/* Take it off the tab list without billing it: the
+                        customer left it for later, and it becomes an ordinary
+                        pending order rather than something still being added to. */}
+                    {isOpen(r) && (
+                      <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground" title={t('orders.stopOpenInvoice')} onClick={(e) => { e.stopPropagation(); closeTab(r); }}>
+                        <Lock />
                       </Button>
                     )}
                     {['CONFIRMED', 'PARTIALLY_DELIVERED'].includes(r.status) && (
@@ -305,9 +401,12 @@ export default function SalesOrdersPage() {
                   </Button>
                 )}
                 {/*
-                  Only a cancelled order can be removed, so nothing else in this
-                  row needs an `archived` guard: every archived order is a
-                  cancelled one, and none of the actions above render for those.
+                  Only a cancelled order can be removed, and every archived one
+                  is cancelled — so the actions above, all of which are gated on
+                  a live status, need no `archived` guard of their own. "View
+                  payments" is the exception that does render on a cancelled
+                  row: its payment history is still worth reading back on an
+                  order that was cancelled rather than refunded away.
                 */}
                 {!archived && r.status === 'CANCELLED' && (
                   <Button variant="ghost" size="icon" className="h-8 w-8 text-red-600 dark:text-red-400" title={t('common.delete')} onClick={(e) => { e.stopPropagation(); setDeleteTarget(r); }}>

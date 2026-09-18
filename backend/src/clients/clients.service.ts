@@ -4,6 +4,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { isUnused, SafeDeleteResult, UsageReport, usedBy } from '../common/safe-delete';
 import { InvoicePdfService } from '../invoices/invoice-pdf.service';
+import { round2 } from '../common/calc';
+import { dateRange, dateWhere } from '../common/date-range';
 
 @Injectable()
 export class ClientsService {
@@ -107,16 +109,48 @@ export class ClientsService {
     };
   }
 
-  async findOne(id: string) {
+  /**
+   * One client, with their history scoped to a date or a span of them.
+   *
+   * `from`/`to` move the *lists* only. Lifetime value and the outstanding
+   * balance stay whole however the page is filtered: a balance that shrank
+   * because someone picked last month would be read as money collected, and
+   * "what does this customer owe" has exactly one right answer.
+   */
+  async findOne(id: string, query: { from?: string; to?: string } = {}) {
+    const period = dateRange(query.from, query.to);
     const client = await this.prisma.client.findUnique({ relationLoadStrategy: 'join',
       where: { id },
       include: {
         addresses: true,
-        invoices: { where: { type: 'SALE' }, orderBy: { issueDate: 'desc' }, take: 50 },
-        quotations: { orderBy: { createdAt: 'desc' }, take: 20 },
-        salesOrders: { orderBy: { createdAt: 'desc' }, take: 20 },
-        payments: { orderBy: { paymentDate: 'desc' }, take: 30 },
-        warrantyClaims: { orderBy: { openedAt: 'desc' }, take: 20 },
+        invoices: {
+          where: { type: 'SALE', ...dateWhere('issueDate', query.from, query.to) },
+          orderBy: { issueDate: 'desc' },
+          take: 200,
+        },
+        quotations: {
+          where: dateWhere('createdAt', query.from, query.to),
+          orderBy: { createdAt: 'desc' },
+          take: 100,
+        },
+        // The purchase history proper. Ordered and filtered on `orderDate`,
+        // which is the day of the sale — an order back-dated to when it
+        // actually happened belongs in that day, not in the day it was typed.
+        salesOrders: {
+          where: dateWhere('orderDate', query.from, query.to),
+          orderBy: { orderDate: 'desc' },
+          take: 200,
+        },
+        payments: {
+          where: { deletedAt: null, ...dateWhere('paymentDate', query.from, query.to) },
+          orderBy: { paymentDate: 'desc' },
+          take: 200,
+        },
+        warrantyClaims: {
+          where: dateWhere('openedAt', query.from, query.to),
+          orderBy: { openedAt: 'desc' },
+          take: 100,
+        },
       },
     });
     if (!client) throw new NotFoundException('Client not found');
@@ -128,10 +162,22 @@ export class ClientsService {
       where: { clientId: id, type: 'SALE', status: { notIn: ['CANCELLED', 'PAID'] } },
       _sum: { total: true, paidAmount: true },
     });
+
+    // What the chosen window itself came to, beside the lifetime figures, so
+    // "how much did they spend in March" has an answer on the page.
+    const billable = client.invoices.filter((i) => i.status !== 'CANCELLED' && !i.deletedAt);
     return {
       ...client,
       lifetimeValue: Number(agg._sum.total ?? 0),
       outstandingBalance: Number(outstanding._sum.total ?? 0) - Number(outstanding._sum.paidAmount ?? 0),
+      period: {
+        from: period?.gte?.toISOString() ?? null,
+        to: period?.lte?.toISOString() ?? null,
+        billed: round2(billable.reduce((s, i) => s + Number(i.total), 0)),
+        collected: round2(client.payments.reduce((s, p) => s + (p.direction === 'INCOMING' ? 1 : -1) * Number(p.amount), 0)),
+        orderCount: client.salesOrders.length,
+        invoiceCount: billable.length,
+      },
     };
   }
 
