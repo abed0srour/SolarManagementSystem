@@ -16,6 +16,7 @@
 
 import { supabaseBrowser } from './supabase/client';
 import { claimsFromToken, homeRouteFor, SessionClaims } from './claims';
+import { clearSessionStart } from './session';
 
 const REMEMBER_EMAIL_KEY = 'rememberedEmail';
 /** Keys written by the pre-Supabase session. Purged on sight. */
@@ -38,6 +39,9 @@ export async function getClaims(): Promise<SessionClaims | null> {
 
 export async function signOut(): Promise<void> {
   await supabaseBrowser().auth.signOut();
+  // Leaving the start behind would have the next sign-in inherit this
+  // session's clock until the middleware noticed the id no longer matches.
+  clearSessionStart();
   purgeLegacySession();
 }
 

@@ -10,6 +10,7 @@ import { api } from '../../lib/api';
 import { supabaseBrowser } from '../../lib/supabase/client';
 import { claimsFromToken, homeRouteFor, isSuperAdmin } from '../../lib/claims';
 import { getRememberedEmail, purgeLegacySession, setRememberedEmail } from '../../lib/auth';
+import { SESSION_EXPIRED_REASON, startSessionClock } from '../../lib/session';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
@@ -44,6 +45,7 @@ export default function LoginPage() {
     const reason = new URLSearchParams(window.location.search).get('reason');
     if (reason === 'suspended') setNotice(t('auth.storeSuspended'));
     else if (reason === 'inactive') setNotice(t('auth.storeInactive'));
+    else if (reason === SESSION_EXPIRED_REASON) setNotice(t('auth.sessionExpired'));
   }, [t]);
 
   const submit = async (e: React.FormEvent) => {
@@ -67,6 +69,15 @@ export default function LoginPage() {
       }
 
       setRememberedEmail(remember ? email : null);
+      /*
+       * Start the two-hour clock at the moment of sign-in rather than leaving
+       * the middleware to notice this session on the next navigation. It is
+       * the same cookie either way, but starting it here means the browser's
+       * own watchdog can arm its timer without a round trip, and the recorded
+       * start is the sign-in itself rather than whenever a page was first
+       * requested. See `lib/session`.
+       */
+      startSessionClock(claims.sessionId);
       // Supabase has no notion of this app's own sign-in log, so it is recorded
       // here. Failure is not worth blocking the login over.
       api.post('/auth/session').catch(() => {});

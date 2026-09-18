@@ -38,7 +38,12 @@ additional_redirect_urls = [
   "http://localhost:5173/reset-password",
   "http://localhost:5173/auth/callback",
 ]
-jwt_expiry = 3600
+# Two hours. The same figure is the app's absolute session cap
+# (SESSION_MAX_AGE_MS in frontend/src/lib/session.ts), which is what stops the
+# refresh token renewing a sign-in past this point — change one and change the
+# other. On a hosted project this lives at Authentication -> Sessions -> Access
+# token (JWT) expiry, which this file does not reach.
+jwt_expiry = 7200
 enable_refresh_token_rotation = true
 refresh_token_reuse_interval = 10
 enable_signup = true

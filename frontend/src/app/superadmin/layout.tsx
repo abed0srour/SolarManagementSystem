@@ -9,6 +9,7 @@ import { getClaims, signOut } from '../../lib/auth';
 import { SessionClaims } from '../../lib/claims';
 import { cn } from '../../lib/utils';
 import { Button } from '../../components/ui/button';
+import SessionGuard from '../../components/session-guard';
 import { Skeleton } from '../../components/ui/skeleton';
 import {
   DropdownMenu,
@@ -80,6 +81,8 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
+      {/* Renders nothing; signs the user out when the session's two hours are up. */}
+      <SessionGuard />
       <header className="sticky top-0 z-20 border-b bg-card">
         <div className="mx-auto flex h-14 w-full max-w-7xl items-center gap-3 px-4">
           <div className="flex items-center gap-2 font-bold">
