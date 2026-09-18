@@ -843,6 +843,19 @@ model SalesOrder {
   /// customer sees one package line, the warehouse still sees every component.
   showSubItemsOnInvoice Boolean          @default(false)
 
+  /// Raised as an open invoice: a running tab the counter keeps adding to over
+  /// a visit rather than a sale priced once and closed.
+  ///
+  /// It changes nothing about how the order is stored — an open invoice is an
+  /// ordinary PENDING order, editable like any other, and its totals are the
+  /// live sum of whatever is on it right now. What the flag buys is the
+  /// distinction the list could not otherwise draw: a tab still being added to
+  /// versus an order someone forgot to confirm. Confirming closes the tab and
+  /// locks it, and the flag stays set afterwards as a record of how the order
+  /// was raised — so "still open" is `isOpenInvoice && status == PENDING`,
+  /// never the flag on its own.
+  isOpenInvoice         Boolean          @default(false)
+
   /// Short code printed on the POS receipt. The customer brings it to the
   /// warehouse, where it is the only thing needed to find and release the goods.
   pickupCode  String?
@@ -868,6 +881,10 @@ model SalesOrder {
   @@unique([tenantId, pickupCode])
   @@index([status])
   @@index([clientId])
+  @@index([orderDate])
+  // Open tabs are looked up as a set — "what is still running at this counter"
+  // — and there are few of them beside the whole order history.
+  @@index([isOpenInvoice, status])
   @@index([tenantId])
 }
 

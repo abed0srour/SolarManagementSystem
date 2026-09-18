@@ -4,8 +4,9 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Receipt } from 'lucide-react';
 import { api, errMsg, fmtMoney } from '../lib/api';
+import { cn } from '../lib/utils';
 import { invalidateCache } from '../lib/cache';
 import ConfirmDialog from './confirm-dialog';
 import Field from './form-field';
@@ -59,7 +60,7 @@ export default function SalesOrderForm({
   const router = useRouter();
   const editing = Boolean(orderId);
 
-  const [form, setForm] = useState<any>({ client: null, warehouse: null, discountType: '', discountValue: 0, shippingFee: 0, notes: '', showSubItemsOnInvoice: false });
+  const [form, setForm] = useState<any>({ client: null, warehouse: null, discountType: '', discountValue: 0, shippingFee: 0, notes: '', showSubItemsOnInvoice: false, isOpenInvoice: false });
   // Seeded directly rather than in an effect: an effect would flash the empty
   // row first, and would overwrite anything edited before it ran.
   const [lines, setLines] = useState<LineItem[]>(
@@ -122,6 +123,7 @@ export default function SalesOrderForm({
           shippingFee: Number(data.shippingFee),
           notes: data.notes ?? '',
           showSubItemsOnInvoice: Boolean(data.showSubItemsOnInvoice),
+          isOpenInvoice: Boolean(data.isOpenInvoice),
         });
         setLines(linesFromStored(data.items ?? []));
       })
@@ -174,6 +176,7 @@ export default function SalesOrderForm({
         discountValue: form.discountType ? (Number(form.discountValue) || 0) : undefined,
         shippingFee: Number(form.shippingFee) || 0,
         showSubItemsOnInvoice: Boolean(form.showSubItemsOnInvoice),
+        isOpenInvoice: Boolean(form.isOpenInvoice),
         notes: form.notes || undefined,
         items: toItemsPayload(lines),
       };
@@ -210,8 +213,11 @@ export default function SalesOrderForm({
     );
   }
 
-  // Confirmed orders have already moved stock; editing them is not allowed.
+  // Confirmed orders have already moved stock; editing them is not allowed —
+  // an open invoice included, once it has been closed and billed.
   const locked = editing && existing && existing.status !== 'PENDING';
+  /** A tab still being added to: editable now, and saying so is the point. */
+  const openTab = Boolean(form.isOpenInvoice) && !locked;
 
   return (
     <div className="space-y-4">
@@ -271,6 +277,38 @@ export default function SalesOrderForm({
             />
           </Field>
         </div>
+
+        {/*
+          Open invoice.
+
+          Kept beside the order's own details rather than down by the save
+          button, because it changes what saving *means*: an ordinary order is
+          a priced decision, a tab is something the counter will come back to.
+          Hidden once the order is locked — the choice no longer exists then,
+          and a dead checkbox invites someone to try.
+        */}
+        {!locked && (
+          <label
+            className={cn(
+              'mt-4 flex w-fit cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2 text-sm transition-colors',
+              openTab ? 'border-amber-500/40 bg-amber-500/10' : 'bg-muted/30 hover:bg-muted/60',
+            )}
+          >
+            <input
+              type="checkbox"
+              className="mt-0.5 h-4 w-4 accent-primary"
+              checked={Boolean(form.isOpenInvoice)}
+              onChange={(e) => setForm({ ...form, isOpenInvoice: e.target.checked })}
+            />
+            <span className="flex flex-col gap-0.5">
+              <span className="flex items-center gap-1.5 font-medium">
+                <Receipt className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                {t('orders.openInvoice')}
+              </span>
+              <span className="text-xs text-muted-foreground">{t('orders.openInvoiceHint')}</span>
+            </span>
+          </label>
+        )}
       </Section>
 
       <Section title={t('common.items')}>
@@ -292,6 +330,11 @@ export default function SalesOrderForm({
 
       <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-2 rounded-lg border bg-card/90 px-4 py-3 backdrop-blur shadow-sm">
         {locked && <span className="me-auto text-sm text-muted-foreground">{t('orders.onlyPendingEditable')}</span>}
+        {/* The one thing worth saying at the point of saving a tab: this is
+            not the final bill, and confirming it later is what makes it one. */}
+        {!locked && openTab && (
+          <span className="me-auto text-sm text-amber-600 dark:text-amber-400">{t('orders.openInvoiceSaveHint')}</span>
+        )}
         <Button variant="outline" onClick={() => router.push(returnTo)} disabled={saving}>
           {t('common.cancel')}
         </Button>

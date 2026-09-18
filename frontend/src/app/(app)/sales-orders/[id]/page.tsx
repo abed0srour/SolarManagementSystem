@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   CreditCard,
   FileDown,
+  Pencil,
   Printer,
   QrCode,
   Truck,
@@ -183,12 +184,21 @@ export default function SalesOrderDetailPage() {
         {/* Refunds live on the invoice, so a fully refunded order is frozen on
             whatever status it reached — usually DELIVERED, which by then
             describes a sale that has been given back. The chip says so. */}
-        <StatusChip status={so.fullyRefunded && so.status !== 'CANCELLED' ? 'REFUNDED' : so.status} />
+        {/* A tab reads OPEN rather than PENDING: they are the same stored
+            status, and which of the two it is decides whether the order is
+            waiting to be confirmed or still being added to. */}
+        <StatusChip status={so.openInvoice ? 'OPEN' : so.fullyRefunded && so.status !== 'CANCELLED' ? 'REFUNDED' : so.status} />
         {so.status !== 'CANCELLED' && !so.fullyRefunded && <StatusChip status={so.paymentStatus ?? 'UNPAID'} />}
         <div className="ms-auto flex flex-wrap gap-2 w-full sm:w-auto">
+          {/* Editing is where the work happens on a tab, so it leads. */}
+          {so.openInvoice && (
+            <Button size="sm" onClick={() => router.push(`/sales-orders/${so.id}/edit`)}>
+              <Pencil /> {t('orders.addToTab')}
+            </Button>
+          )}
           {so.status === 'PENDING' && (
-            <Button size="sm" onClick={() => { setSerialInputs({}); setConfirmOpen(true); }}>
-              <CheckCircle2 /> {t('orders.confirmOrder')}
+            <Button size="sm" variant={so.openInvoice ? 'outline' : 'default'} onClick={() => { setSerialInputs({}); setConfirmOpen(true); }}>
+              <CheckCircle2 /> {so.openInvoice ? t('orders.closeAndBill') : t('orders.confirmOrder')}
             </Button>
           )}
           {so.status !== 'PENDING' && so.status !== 'CANCELLED' && unrecorded.length > 0 && (

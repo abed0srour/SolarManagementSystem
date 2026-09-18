@@ -55,6 +55,14 @@ class SalesOrderDto {
   @IsBoolean()
   showSubItemsOnInvoice?: boolean;
 
+  /**
+   * Raise this as an open invoice — a running tab the counter keeps adding to
+   * until it is confirmed. See the column's note in schema.prisma.
+   */
+  @IsOptional()
+  @IsBoolean()
+  isOpenInvoice?: boolean;
+
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => LineItemDto)
@@ -75,6 +83,11 @@ class UpdateSalesOrderDto extends SalesOrderDto {
   @ValidateNested({ each: true })
   @Type(() => LineItemDto)
   declare items: LineItemDto[];
+}
+
+class OpenInvoiceDto {
+  @IsBoolean()
+  isOpenInvoice: boolean;
 }
 
 class SerialAssignmentDto {
@@ -212,6 +225,16 @@ export class SalesOrdersController {
   @Post(':id/confirm')
   confirm(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: ConfirmDto) {
     return this.service.confirm(user.id, id, dto.serialAssignments);
+  }
+
+  /**
+   * Turn a pending order into an open tab, or close it back to an ordinary
+   * order. Confirming is what finishes a tab; this only decides whether it is
+   * one.
+   */
+  @Patch(':id/open-invoice')
+  setOpenInvoice(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: OpenInvoiceDto) {
+    return this.service.setOpenInvoice(user.id, id, dto.isOpenInvoice);
   }
 
   /**

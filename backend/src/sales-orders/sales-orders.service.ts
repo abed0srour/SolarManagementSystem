@@ -8,6 +8,7 @@ import { StockService } from '../inventory/stock.service';
 import { InvoicesService } from '../invoices/invoices.service';
 import { PaymentsService } from '../payments/payments.service';
 import { calcDocTotals, calcLine, round2 } from '../common/calc';
+import { dateWhere } from '../common/date-range';
 import { buildCompositeItems, writeSubItems } from '../common/composite-items';
 import { calcOrderProfit } from '../common/order-profit';
 import { describeSerialMismatches, serialMismatches } from './serial-requirements';
@@ -161,11 +162,56 @@ export class SalesOrdersService {
     return { netTotal, paidAmount, outstanding, paymentStatus };
   }
 
-  findAll(query: { search?: string; status?: string; paymentStatus?: string; clientId?: string; page?: number; pageSize?: number; archived?: string }) {
+  /**
+   * Whether this order is a tab still being added to.
+   *
+   * The flag alone is not enough: it stays set after confirmation as a record
+   * of how the order was raised, so reading it on its own would report a
+   * delivered order as still open. Open means the flag *and* a status that
+   * has not yet locked the order.
+   */
+  private openInvoiceInfo(order: { isOpenInvoice?: boolean; status: string }) {
+    const openInvoice = Boolean(order.isOpenInvoice) && order.status === 'PENDING';
+    return {
+      openInvoice,
+      // One name for the rule the list, the detail page and `update()` all
+      // apply, so a screen can never offer an edit the API will refuse.
+      editable: order.status === 'PENDING',
+    };
+  }
+
+  findAll(query: {
+    search?: string;
+    status?: string;
+    paymentStatus?: string;
+    clientId?: string;
+    openInvoice?: string;
+    from?: string;
+    to?: string;
+    page?: number;
+    pageSize?: number;
+    archived?: string;
+  }) {
     // `archived=true` shows the archive instead of the active list.
     const where: Prisma.SalesOrderWhereInput =
       query.archived === 'true' ? { deletedAt: { not: null } } : { deletedAt: null };
     if (query.status) where.status = query.status as any;
+    // Sales history for a date or a span of them. `orderDate` rather than
+    // `createdAt`: an order back-dated to when the sale actually happened
+    // belongs in that day's history, not in the day it was typed up.
+    Object.assign(where, dateWhere('orderDate', query.from, query.to));
+    /*
+     * `openInvoice=true` is the counter's own list: tabs still running. It is
+     * not the same as `status=PENDING`, which also holds every order somebody
+     * raised and never confirmed. `false` is the complement — everything that
+     * is not a live tab — so the two together are the whole list.
+     */
+    if (query.openInvoice === 'true') {
+      where.isOpenInvoice = true;
+      where.status = 'PENDING';
+    } else if (query.openInvoice === 'false') {
+      where.NOT = { isOpenInvoice: true, status: 'PENDING' };
+    }
     // paymentStatus is derived from the sum of paidAmount across this order's
     // non-cancelled invoices (see moneyInfo), not a stored column. UNPAID
     // means that sum is zero, i.e. every invoice is either cancelled or has
@@ -204,7 +250,12 @@ export class SalesOrdersService {
               ...o,
               ...this.moneyInfo(o, refundState.refundedTotal),
               ...this.cancelInfo(o, refundState.fullyRefunded),
+              ...this.openInvoiceInfo(o),
               ...refundState,
+              // What the tab currently holds, so the list can show a running
+              // count beside a total that is still moving. Sub-items ship
+              // with their bundle and are not lines the counter added.
+              itemCount: (o.items ?? []).filter((i) => !i.parentItemId).length,
             };
           }),
           total: await totalPromise,
@@ -271,6 +322,7 @@ export class SalesOrdersService {
       ...so,
       ...this.moneyInfo(so, refundState.refundedTotal),
       ...this.cancelInfo(so, refundState.fullyRefunded),
+      ...this.openInvoiceInfo(so),
       refundedByProduct: Object.fromEntries(returnedItems.map((r) => [r.productId, r._sum.quantity ?? 0])),
       ...refundState,
       profit: calcOrderProfit(so),
@@ -582,6 +634,9 @@ export class SalesOrdersService {
           shippingFee: dto.shippingFee ?? 0,
           notes: dto.notes,
           showSubItemsOnInvoice: dto.showSubItemsOnInvoice ?? false,
+          // Raised as a running tab. Nothing else about the order changes —
+          // see the column's own note in schema.prisma.
+          isOpenInvoice: dto.isOpenInvoice ?? false,
           ...totals,
           createdById: userId,
           items: { create: built.map(({ _totals, _subItems, ...item }) => item) },
@@ -599,7 +654,11 @@ export class SalesOrdersService {
     const existing = await this.prisma.salesOrder.findFirst({ where: { id } });
     if (!existing) throw new NotFoundException('Sales order not found');
     if (existing.status !== 'PENDING')
-      throw new BadRequestException('Only pending orders can be edited (cancel and recreate otherwise)');
+      throw new BadRequestException(
+        existing.isOpenInvoice
+          ? 'This open invoice has been confirmed and is now locked — create a refund or a new order instead'
+          : 'Only pending orders can be edited (cancel and recreate otherwise)',
+      );
 
     let built: any[] | undefined;
     let itemsData = undefined as any;
@@ -627,6 +686,7 @@ export class SalesOrdersService {
           shippingFee: dto.shippingFee,
           notes: dto.notes,
           ...(dto.showSubItemsOnInvoice === undefined ? {} : { showSubItemsOnInvoice: dto.showSubItemsOnInvoice }),
+          ...(dto.isOpenInvoice === undefined ? {} : { isOpenInvoice: Boolean(dto.isOpenInvoice) }),
           ...totals,
           ...(itemsData ? { items: itemsData } : {}),
         },
@@ -642,6 +702,25 @@ export class SalesOrdersService {
     // exists. Replacing the invoice is what makes the change real everywhere.
     if (built) await this.reissueInvoices(userId, id);
     return so;
+  }
+
+  /**
+   * Open a pending order as a tab, or close it back to an ordinary order.
+   *
+   * Separate from `update()` because it is the one change worth making
+   * without touching the lines — the counter decides mid-sale that the
+   * customer is still shopping, or that they are not after all. Confirming is
+   * what finishes a tab; this only decides whether it is one.
+   */
+  async setOpenInvoice(userId: string, id: string, isOpenInvoice: boolean) {
+    const so = await this.prisma.salesOrder.findFirst({ where: { id }, select: { id: true, number: true, status: true } });
+    if (!so) throw new NotFoundException('Sales order not found');
+    if (so.status !== 'PENDING')
+      throw new BadRequestException(`A ${so.status.toLowerCase()} order is already closed — only a pending order can be an open invoice`);
+
+    await this.prisma.salesOrder.update({ where: { id }, data: { isOpenInvoice } });
+    await this.audit.log(userId, isOpenInvoice ? 'OPEN_INVOICE' : 'CLOSE_INVOICE', 'SalesOrder', id, { number: so.number });
+    return this.findOne(id);
   }
 
   /**
@@ -743,6 +822,11 @@ export class SalesOrdersService {
     });
     if (!so) throw new NotFoundException('Sales order not found');
     if (so.status !== 'PENDING') throw new BadRequestException(`Order is already ${so.status}`);
+    // An open invoice with nothing on it is a tab that was started and never
+    // used. Confirming it would move no stock, raise a nil invoice and lock an
+    // empty order out of ever being edited again.
+    if (so.isOpenInvoice && so.items.filter((i) => !i.parentItemId).length === 0)
+      throw new BadRequestException('This open invoice has no items yet — add something to it before closing it.');
 
     // Refuse before any stock moves. Confirming deducts the quantity whether or
     // not serials were supplied, so an order waved through here leaves the
