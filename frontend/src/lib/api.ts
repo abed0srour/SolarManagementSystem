@@ -1,5 +1,13 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { supabaseBrowser } from './supabase/client';
+import { claimsFromToken } from './claims';
+import {
+  SESSION_EXPIRED_REASON,
+  clearSessionStart,
+  isSessionOverAge,
+  isSessionStartValid,
+  readSessionStart,
+} from './session';
 
 export const api = axios.create({ baseURL: '/api' });
 
@@ -17,6 +25,28 @@ api.interceptors.request.use(async (config) => {
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
+
+/**
+ * Whether the sign-in has outlived its two hours.
+ *
+ * Checked before spending a refresh on a 401: past the cap the session is
+ * finished by policy, and renewing the token would hand back a working one
+ * and undo the very thing the cap exists to do. See `lib/session`.
+ */
+async function sessionCapReached(): Promise<boolean> {
+  const start = readSessionStart();
+  if (!start) return false;
+  const { data } = await supabaseBrowser().auth.getSession();
+  const sessionId = claimsFromToken(data.session?.access_token)?.sessionId ?? null;
+  return isSessionStartValid(start, sessionId) && isSessionOverAge(start);
+}
+
+/** Sign out and send the browser to the login page, saying why. */
+async function endSession(reason?: string) {
+  clearSessionStart();
+  await supabaseBrowser().auth.signOut().catch(() => {});
+  window.location.href = reason ? `/login?reason=${reason}` : '/login';
+}
 
 api.interceptors.response.use(
   (res) => {
@@ -38,15 +68,22 @@ api.interceptors.response.use(
        * what the old `refreshing` promise existed to do. A 401 that survives
        * this is a real one: expired beyond recovery, deactivated account, or a
        * suspended store.
+       *
+       * Unless the session has simply run out its two hours, in which case
+       * there is nothing to recover and refreshing would quietly extend a
+       * session that is meant to be over.
        */
+      if (await sessionCapReached()) {
+        await endSession(SESSION_EXPIRED_REASON);
+        return Promise.reject(err);
+      }
       const { data } = await supabaseBrowser().auth.refreshSession();
       const token = data.session?.access_token;
       if (token) {
         original.headers.Authorization = `Bearer ${token}`;
         return api(original);
       }
-      await supabaseBrowser().auth.signOut();
-      window.location.href = '/login';
+      await endSession();
     }
     return Promise.reject(err);
   },

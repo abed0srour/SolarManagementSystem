@@ -20,6 +20,7 @@ import { Button } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
 import { Skeleton } from '../../components/ui/skeleton';
 import DailyCsvBackup from '../../components/daily-csv-backup';
+import SessionGuard from '../../components/session-guard';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '../../components/ui/dropdown-menu';
@@ -311,6 +312,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex min-h-screen">
+      {/* Renders nothing; signs the user out when the session's two hours are up. */}
+      <SessionGuard />
       {/* Renders nothing; pulls a CSV copy of the database once a day. */}
       <DailyCsvBackup />
       {/* Desktop sidebar */}

@@ -1,15 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { updateSession } from './lib/supabase/middleware';
 import { claimsFromToken, homeRouteFor, isSuperAdmin } from './lib/claims';
+import {
+  SESSION_EXPIRED_REASON,
+  SESSION_MAX_AGE_SECONDS,
+  SESSION_START_COOKIE,
+  formatSessionStart,
+  isSessionOverAge,
+  isSessionStartValid,
+  parseSessionStart,
+} from './lib/session';
 
 /**
  * Route guarding and role-based redirection.
  *
- * Two jobs, in this order:
+ * Three jobs, in this order:
  *
  *  1. Refresh the Supabase session so a long-lived tab never lands on a page
  *     with an expired token.
- *  2. Decide, from the claims already in that token, whether this account
+ *  2. Enforce the absolute session cap, because step 1 would otherwise renew
+ *     a sign-in forever — see `lib/session`.
+ *  3. Decide, from the claims already in that token, whether this account
  *     belongs on this route — no database query, so it costs nothing per
  *     navigation.
  *
@@ -23,6 +34,24 @@ import { claimsFromToken, homeRouteFor, isSuperAdmin } from './lib/claims';
 /** Reachable without a session. */
 const PUBLIC_PATHS = ['/login', '/forgot-password', '/reset-password', '/auth/callback'];
 
+/**
+ * Every cookie Supabase keeps the session in.
+ *
+ * Named by prefix rather than exactly: `@supabase/ssr` splits a session that
+ * outgrows one cookie into `sb-<ref>-auth-token.0`, `.1` and so on, and
+ * leaving a chunk behind would leave a half-session the next request tries to
+ * parse. Cleared together whenever the cap ends a session, so the browser
+ * arrives at `/login` genuinely signed out rather than being bounced there
+ * again on the next navigation.
+ */
+const clearSessionCookies = (request: NextRequest, response: NextResponse) => {
+  for (const cookie of request.cookies.getAll()) {
+    if (cookie.name.startsWith('sb-') || cookie.name === SESSION_START_COOKIE) {
+      response.cookies.set(cookie.name, '', { path: '/', maxAge: 0 });
+    }
+  }
+};
+
 const isPublic = (pathname: string) =>
   PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 
@@ -31,6 +60,44 @@ export async function middleware(request: NextRequest) {
     const { pathname, search } = request.nextUrl;
     const { response, accessToken } = await updateSession(request);
     const claims = claimsFromToken(accessToken);
+
+    /*
+     * The absolute session cap, checked before anything else looks at the
+     * claims. Supabase would renew this token indefinitely, so the two-hour
+     * expiry only bites if something insists on it — this is that something.
+     * See `lib/session` for why the start is a cookie and why it is keyed on
+     * the session id.
+     *
+     * It has to run ahead of the public-path branch below as well: a session
+     * past its cap still decodes to perfectly good claims, and that branch
+     * would bounce the user off `/login` and back to the dashboard they were
+     * just thrown out of.
+     */
+    const started = parseSessionStart(request.cookies.get(SESSION_START_COOKIE)?.value);
+    const capReached = claims !== null && isSessionStartValid(started, claims.sessionId) && isSessionOverAge(started);
+
+    if (capReached) {
+      const url = request.nextUrl.clone();
+      url.pathname = '/login';
+      url.search = `?reason=${SESSION_EXPIRED_REASON}`;
+      const res = NextResponse.redirect(url);
+      clearSessionCookies(request, res);
+      return res;
+    }
+
+    /*
+     * A live session with no usable start recorded — a sign-in from before
+     * this existed, or a browser that dropped the cookie — has its clock
+     * started here rather than being thrown out: arriving at work to a forced
+     * logout because the app was deployed overnight is not an improvement.
+     */
+    if (claims?.sessionId && !isSessionStartValid(started, claims.sessionId)) {
+      response.cookies.set(SESSION_START_COOKIE, formatSessionStart({ sessionId: claims.sessionId, startedAt: Date.now() }), {
+        path: '/',
+        maxAge: SESSION_MAX_AGE_SECONDS,
+        sameSite: 'lax',
+      });
+    }
 
     const redirect = (to: string, keepNext = false) => {
       const url = request.nextUrl.clone();

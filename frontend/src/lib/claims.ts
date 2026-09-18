@@ -18,6 +18,12 @@ export type ProfileRole = 'super_admin' | 'tenant_admin' | 'staff' | 'none';
 
 export interface SessionClaims {
   sub: string;
+  /**
+   * The sign-in this token belongs to. Unlike `iat`/`exp` it survives a token
+   * refresh, which is what lets the absolute session cap in `lib/session` be
+   * measured from the moment the user actually signed in.
+   */
+  sessionId: string | null;
   email?: string;
   fullName?: string;
   exp?: number;
@@ -71,6 +77,7 @@ export function toClaims(payload: Record<string, any> | null): SessionClaims | n
   const fullName = userMeta.full_name || userMeta.name || payload.full_name || payload.name || undefined;
   return {
     sub: payload.sub,
+    sessionId: payload.session_id ?? null,
     email: payload.email,
     fullName,
     exp: payload.exp,
