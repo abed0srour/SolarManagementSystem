@@ -13,6 +13,7 @@ import {
   BarChart, Bar, PieChart, Pie, Cell, ComposedChart, Line
 } from 'recharts';
 import { api, fmtMoney, fmtDate } from '../../../lib/api';
+import DateRangeFilter, { DateRangeValue, formatRange } from '../../../components/date-range-filter';
 import { getClaims } from '../../../lib/auth';
 import { useLocalFirstData } from '../../../lib/use-local-storage-cache';
 import { cn } from '../../../lib/utils';
@@ -405,14 +406,20 @@ function buildTrend(
 
   const cursor = new Date(`${from}T00:00:00`);
   const end = new Date(`${to}T00:00:00`);
-  // 400 is a guard, not a limit: the widest range this branch ever gets is a
-  // single calendar month.
+  // A bare day number repeats once a range crosses a month boundary, and two
+  // ticks reading "3" on one axis is worse than a slightly wider label.
+  const multiMonth = from.slice(0, 7) !== to.slice(0, 7);
+  // 400 is a guard, not a limit. A month is the widest a day/month/year
+  // period ever gets here; a custom range can be longer, and stops at 400
+  // days rather than drawing a line nobody can read.
   while (cursor <= end && out.length < 400) {
     const key = iso(cursor);
     const v = bucketed.get(key) ?? { total: 0, collected: 0, count: 0 };
     out.push({
       key,
-      label: String(cursor.getDate()),
+      label: multiMonth
+        ? cursor.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+        : String(cursor.getDate()),
       full: cursor.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }),
       ...v,
     });
@@ -446,7 +453,13 @@ function StatTile({
   );
 }
 
-type Granularity = 'day' | 'month' | 'year';
+/**
+ * `custom` is the odd one out: the other three are a single anchor date read
+ * at a given zoom, while custom carries its own two ends. It is kept in the
+ * same union anyway, because every consumer wants "which slice is on screen"
+ * and splitting it in two would fork all of them.
+ */
+type Granularity = 'day' | 'month' | 'year' | 'custom';
 
 function iso(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -456,7 +469,17 @@ function todayIso(): string {
   return iso(new Date());
 }
 
-function periodRange(gran: Granularity, anchor: string): { from: string; to: string; label: string } {
+function periodRange(gran: Granularity, anchor: string, custom?: DateRangeValue): { from: string; to: string; label: string } {
+  if (gran === 'custom') {
+    // An open-ended custom range still has to resolve to two dates, because
+    // every chart below is drawn day by day between them. "Since March" ends
+    // today; "up to March" starts a year before it, which is as far back as
+    // the daily trend can usefully be read anyway.
+    const to = custom?.to || todayIso();
+    const from = custom?.from || iso(new Date(new Date(`${to}T00:00:00`).setFullYear(new Date(`${to}T00:00:00`).getFullYear() - 1)));
+    return { from, to, label: formatRange({ from, to }, to) };
+  }
+
   const d = new Date(`${anchor}T00:00:00`);
   const y = d.getFullYear();
   const m = d.getMonth();
@@ -482,16 +505,40 @@ function shift(gran: Granularity, anchor: string, dir: -1 | 1): string {
   return iso(d);
 }
 
+/**
+ * The window immediately before a custom one, of the same length.
+ *
+ * Every tile on this dashboard shows a change against "the previous period",
+ * and a custom range has no natural predecessor the way a month or a year
+ * does — so the comparison is the same number of days ending the day before
+ * this range begins, which is what "the previous period" has to mean for an
+ * arbitrary span.
+ */
+function previousCustom(range: DateRangeValue): DateRangeValue {
+  const from = new Date(`${range.from}T00:00:00`);
+  const to = new Date(`${range.to}T00:00:00`);
+  const days = Math.max(1, Math.round((to.getTime() - from.getTime()) / 86_400_000) + 1);
+  const prevTo = new Date(from);
+  prevTo.setDate(prevTo.getDate() - 1);
+  const prevFrom = new Date(prevTo);
+  prevFrom.setDate(prevFrom.getDate() - (days - 1));
+  return { from: iso(prevFrom), to: iso(prevTo) };
+}
+
 function PeriodPicker({
   gran,
   anchor,
   label,
+  custom,
   onChange,
+  onCustomChange,
 }: {
   gran: Granularity;
   anchor: string;
   label: string;
+  custom: DateRangeValue;
   onChange: (gran: Granularity, anchor: string) => void;
+  onCustomChange: (range: DateRangeValue) => void;
 }) {
   const t = useTranslations();
   const isToday = anchor === todayIso();
@@ -506,7 +553,7 @@ function PeriodPicker({
   return (
     <div className="flex w-full flex-col gap-1 rounded-lg border bg-background/80 p-1 shadow-sm backdrop-blur sm:w-auto sm:flex-row sm:items-center">
       <div className="flex rounded-md bg-muted/60 p-0.5">
-        {(['day', 'month', 'year'] as const).map((g) => (
+        {(['day', 'month', 'year', 'custom'] as const).map((g) => (
           <button
             key={g}
             type="button"
@@ -518,13 +565,25 @@ function PeriodPicker({
                 : 'text-muted-foreground hover:text-foreground',
             )}
           >
-            {g === 'day' ? t('dashboard.perDay') : g === 'month' ? t('dashboard.perMonth') : t('dashboard.perYear')}
+            {g === 'day' ? t('dashboard.perDay')
+              : g === 'month' ? t('dashboard.perMonth')
+              : g === 'year' ? t('dashboard.perYear')
+              : t('dateRange.custom')}
           </button>
         ))}
       </div>
 
       <div className="mx-0.5 hidden h-4 w-px bg-border sm:block" />
 
+      {/*
+        A custom range has two ends and no next or previous, so it gets the
+        shared range picker rather than the anchor navigator — the same one
+        every other history screen uses, which is the point: "1–15 March"
+        means the same thing here as it does on the sales list.
+      */}
+      {gran === 'custom' ? (
+        <DateRangeFilter value={custom} onChange={onCustomChange} allLabel={t('dateRange.pickDates')} />
+      ) : (
       <div className="flex items-center justify-between gap-1 sm:justify-start">
         <Button
           variant="ghost"
@@ -563,8 +622,9 @@ function PeriodPicker({
           <ChevronRight className="h-4 w-4 rtl:rotate-180" />
         </Button>
       </div>
+      )}
 
-      {!isToday && (
+      {gran !== 'custom' && !isToday && (
         <>
           <div className="mx-0.5 hidden h-4 w-px bg-border sm:block" />
           <Button
@@ -641,6 +701,15 @@ export default function DashboardPage() {
   const router = useRouter();
   const [gran, setGran] = useState<Granularity>('month');
   const [anchor, setAnchor] = useState<string>(todayIso());
+  /*
+   * Seeded to this month rather than left empty, so switching to Custom shows
+   * the period the dashboard was already on instead of blanking every figure
+   * until two dates are picked.
+   */
+  const [custom, setCustom] = useState<DateRangeValue>(() => {
+    const now = new Date();
+    return { from: iso(new Date(now.getFullYear(), now.getMonth(), 1)), to: todayIso() };
+  });
   const [viewMode, setViewMode] = useState<'classic' | 'pro'>('pro');
   const [productsPage, setProductsPage] = useState(1);
   const [clientsPage, setClientsPage] = useState(1);
@@ -661,7 +730,7 @@ export default function DashboardPage() {
     localStorage.setItem('sms_dashboard_view', next);
   };
 
-  const { from, to, label } = useMemo(() => periodRange(gran, anchor), [gran, anchor]);
+  const { from, to, label } = useMemo(() => periodRange(gran, anchor, custom), [gran, anchor, custom]);
 
   /*
    * Whether the period on screen is the one still being written to. It is the
@@ -727,7 +796,13 @@ export default function DashboardPage() {
   /* --- Analytics Pro derivations --- */
 
   /** The window every delta chip is measured against, named rather than implied. */
-  const prevLabel = useMemo(() => periodRange(gran, shift(gran, anchor, -1)).label, [gran, anchor]);
+  const prevLabel = useMemo(
+    () =>
+      gran === 'custom'
+        ? periodRange('custom', anchor, previousCustom({ from, to })).label
+        : periodRange(gran, shift(gran, anchor, -1)).label,
+    [gran, anchor, from, to],
+  );
 
   const trend = useMemo(() => buildTrend(data?.salesByDay ?? [], gran, from, to), [data, gran, from, to]);
 
@@ -880,9 +955,15 @@ export default function DashboardPage() {
             gran={gran}
             anchor={anchor}
             label={label}
+            custom={custom}
             onChange={(g, a) => {
               setGran(g);
               setAnchor(a);
+              setProductsPage(1);
+              setClientsPage(1);
+            }}
+            onCustomChange={(range) => {
+              setCustom(range);
               setProductsPage(1);
               setClientsPage(1);
             }}

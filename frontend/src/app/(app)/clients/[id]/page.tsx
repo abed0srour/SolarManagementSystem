@@ -11,6 +11,7 @@ import PageHeader from '../../../../components/page-header';
 import StatusChip from '../../../../components/status-chip';
 import EntityLink, { linkTo } from '../../../../components/entity-link';
 import ClientStatementDialog from '../../../../components/client-statement-dialog';
+import DateRangeFilter, { EMPTY_RANGE, DateRangeValue, isRangeSet, rangeParams } from '../../../../components/date-range-filter';
 import { Badge } from '../../../../components/ui/badge';
 import { Button } from '../../../../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../../components/ui/card';
@@ -33,16 +34,23 @@ export default function ClientDetailPage() {
   const [client, setClient] = useState<any>(null);
   const [missing, setMissing] = useState(false);
   const [statementOpen, setStatementOpen] = useState(false);
+  /*
+   * Scopes the history below, never the balance above. A balance that shrank
+   * because someone picked last month would read as money collected, so the
+   * server deliberately leaves the headline figures whole and returns the
+   * period's own totals separately.
+   */
+  const [range, setRange] = useState<DateRangeValue>(EMPTY_RANGE);
 
   const load = useCallback(() => {
     api
-      .get(`/clients/${params.id}`)
+      .get(`/clients/${params.id}`, { params: rangeParams(range) })
       .then((r) => setClient(r.data))
       .catch((e) => {
         setMissing(true);
         toast.error(errMsg(e));
       });
-  }, [params.id]);
+  }, [params.id, range]);
   useEffect(load, [load]);
 
   if (missing) {
@@ -90,6 +98,7 @@ export default function ClientDetailPage() {
           subtitle={[client.phone, client.email].filter(Boolean).join(' · ') || undefined}
         />
         <div className="flex flex-wrap gap-2">
+          <DateRangeFilter value={range} onChange={setRange} />
           <Button variant="outline" onClick={() => setStatementOpen(true)}>
             <FileSpreadsheet /> {t('clients.generateStatement')}
           </Button>
@@ -107,6 +116,37 @@ export default function ClientDetailPage() {
         <Badge variant="outline">{t(`clients.${client.tier}`)}</Badge>
         {client.deletedAt && <Badge variant="destructive">{t('common.archive')}</Badge>}
       </div>
+
+      {/*
+        What the chosen window came to, stated separately from the lifetime
+        cards below so the two can never be mistaken for one another. Only
+        shown while a range is set — with no filter these would just be the
+        lifetime figures printed twice.
+      */}
+      {isRangeSet(range) && client.period && (
+        <Card className="border-primary/30 bg-primary/5">
+          <CardContent className="flex flex-wrap items-center gap-x-8 gap-y-2 p-4">
+            <div>
+              <div className="text-xs text-muted-foreground">{t('dateRange.inPeriod')}</div>
+              <div className="text-lg font-semibold tabular-nums">{fmtMoney(client.period.billed)}</div>
+            </div>
+            <div>
+              <div className="text-xs text-muted-foreground">{t('dashboard.collected')}</div>
+              <div className="text-lg font-semibold tabular-nums text-green-600 dark:text-green-400">
+                {fmtMoney(client.period.collected)}
+              </div>
+            </div>
+            <div>
+              <div className="text-xs text-muted-foreground">{t('nav.salesOrders')}</div>
+              <div className="text-lg font-semibold tabular-nums">{client.period.orderCount}</div>
+            </div>
+            <div>
+              <div className="text-xs text-muted-foreground">{t('nav.invoices')}</div>
+              <div className="text-lg font-semibold tabular-nums">{client.period.invoiceCount}</div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       <div className="grid gap-4 md:grid-cols-3">
         <Card><CardContent className="p-4">

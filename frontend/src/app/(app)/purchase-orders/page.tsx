@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import { Plus, PackageCheck, Banknote, CreditCard, Undo2, XCircle, Trash2, RotateCcw } from 'lucide-react';
 import { api, errMsg, fmtMoney, fmtDate } from '../../../lib/api';
 import DataTable from '../../../components/data-table';
+import DateRangeFilter, { EMPTY_RANGE, DateRangeValue, rangeParams } from '../../../components/date-range-filter';
 import ConfirmDialog from '../../../components/confirm-dialog';
 import EntityLink, { linkTo } from '../../../components/entity-link';
 import StatusChip from '../../../components/status-chip';
@@ -22,6 +23,7 @@ export default function PurchaseOrdersPage() {
   const t = useTranslations();
   const router = useRouter();
   const [refreshKey, setRefreshKey] = useState(0);
+  const [range, setRange] = useState<DateRangeValue>(EMPTY_RANGE);
   const [statusFilter, setStatusFilter] = useState('');
   const [paymentStatusFilter, setPaymentStatusFilter] = useState('');
   const [payFor, setPayFor] = useState<any>(null);
@@ -74,7 +76,11 @@ export default function PurchaseOrdersPage() {
         refreshKey={refreshKey}
         archived={archived}
         onArchivedChange={setArchived}
-        extraParams={{ ...(statusFilter ? { status: statusFilter } : {}), ...(paymentStatusFilter ? { paymentStatus: paymentStatusFilter } : {}) }}
+        extraParams={{
+          ...(statusFilter ? { status: statusFilter } : {}),
+          ...(paymentStatusFilter ? { paymentStatus: paymentStatusFilter } : {}),
+          ...rangeParams(range),
+        }}
         onRowClick={(r) => router.push(`/purchase-orders/${r.id}/edit`)}
         filters={
           <>
@@ -88,6 +94,7 @@ export default function PurchaseOrdersPage() {
               <option value="">{t('orders.paymentStatus')}</option>
               <option value="UNPAID">{t('status.UNPAID')}</option>
             </Select>
+            <DateRangeFilter value={range} onChange={setRange} />
           </>
         }
         toolbar={

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { round2 } from '../common/calc';
+import { dateRange } from '../common/date-range';
 import { expandRevenueLines } from '../common/revenue';
 import { calcOrderProfit } from '../common/order-profit';
 
@@ -8,10 +9,21 @@ import { calcOrderProfit } from '../common/order-profit';
 export class ReportsService {
   constructor(private prisma: PrismaService) {}
 
+  /**
+   * The window a report covers, defaulting to the last thirty days.
+   *
+   * Parsed by the same helper every list and profile uses, so "1–31 March"
+   * picked on the dashboard covers exactly the rows "1–31 March" picked on
+   * the sales list does. It used to close the range at local-time midnight
+   * while the lists closed it in UTC, which put the last few hours of the
+   * final day in one and not the other.
+   */
   private range(from?: string, to?: string) {
-    const gte = from ? new Date(from) : new Date(Date.now() - 30 * 24 * 3600 * 1000);
-    const lte = to ? new Date(new Date(to).setHours(23, 59, 59, 999)) : new Date();
-    return { gte, lte };
+    const parsed = dateRange(from, to);
+    return {
+      gte: parsed?.gte ?? new Date(Date.now() - 30 * 24 * 3600 * 1000),
+      lte: parsed?.lte ?? new Date(),
+    };
   }
 
   /** Main dashboard: KPIs + charts data. */
