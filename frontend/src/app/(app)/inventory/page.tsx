@@ -4,18 +4,16 @@ import PageHeader from '../../../components/page-header';
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
-import { Plus, ArrowLeftRight, SlidersHorizontal, PackageMinus, Trash2 } from 'lucide-react';
+import { Plus, PackageMinus, Trash2 } from 'lucide-react';
 import { api, errMsg, fmtDate, fmtDateTime } from '../../../lib/api';
 import DataTable from '../../../components/data-table';
 import StatusChip from '../../../components/status-chip';
 import Field from '../../../components/form-field';
 import ConfirmDialog from '../../../components/confirm-dialog';
 import SerialSelector from '../../../components/serial-selector';
-import { ProductPicker, WarehousePicker } from '../../../components/entity-picker';
 import { Select } from '../../../components/ui/select';
 import { Button } from '../../../components/ui/button';
 import { Input } from '../../../components/ui/input';
-import { FormattedNumberInput } from '../../../components/ui/formatted-number-input';
 import { Badge } from '../../../components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../components/ui/tabs';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../../components/ui/dialog';
@@ -25,8 +23,6 @@ export default function InventoryPage() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [warehouses, setWarehouses] = useState<any[]>([]);
   const [lowOnly, setLowOnly] = useState(false);
-  const [adjustOpen, setAdjustOpen] = useState(false);
-  const [transferOpen, setTransferOpen] = useState(false);
   const [whOpen, setWhOpen] = useState(false);
   const [deleteWh, setDeleteWh] = useState<any>(null);
   const [form, setForm] = useState<any>({});
@@ -40,45 +36,6 @@ export default function InventoryPage() {
   useEffect(() => {
     loadWh();
   }, []);
-
-  const doAdjust = async () => {
-    try {
-      await api.post('/inventory/adjust', {
-        productId: form.product?.id,
-        warehouseId: form.warehouse?.id,
-        delta: Number(form.delta),
-        reason: form.reason,
-        // Blank means "same as current average", which is the no-op case.
-        unitCost:
-          Number(form.delta) > 0 && form.unitCost !== '' && form.unitCost !== undefined
-            ? Number(form.unitCost)
-            : undefined,
-      });
-      toast.success(t('common.saved'));
-      setAdjustOpen(false);
-      setRefreshKey((k) => k + 1);
-    } catch (e) {
-      toast.error(errMsg(e));
-    }
-  };
-
-  const doTransfer = async () => {
-    try {
-      await api.post('/inventory/transfer', {
-        productId: form.product?.id,
-        fromWarehouseId: form.fromWarehouse?.id,
-        toWarehouseId: form.toWarehouse?.id,
-        quantity: Number(form.quantity),
-        reason: form.reason || undefined,
-        serialNumbers: form.serials ? String(form.serials).split(',').map((s: string) => s.trim()).filter(Boolean) : undefined,
-      });
-      toast.success(t('common.saved'));
-      setTransferOpen(false);
-      setRefreshKey((k) => k + 1);
-    } catch (e) {
-      toast.error(errMsg(e));
-    }
-  };
 
   const stockedLevels = (row: any) => (row?.stockLevels ?? []).filter((l: any) => Number(l.quantity) > 0);
 
@@ -134,17 +91,7 @@ export default function InventoryPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <PageHeader icon={PageIcon} title={t('inventory.title')} subtitle={t('subtitles.inventory')} />
-        <div className="flex flex-wrap gap-2 w-full sm:w-auto">
-          <Button variant="outline" onClick={() => { setForm({}); setAdjustOpen(true); }}>
-            <SlidersHorizontal /> {t('inventory.adjust')}
-          </Button>
-          <Button variant="outline" onClick={() => { setForm({}); setTransferOpen(true); }}>
-            <ArrowLeftRight /> {t('inventory.transfer')}
-          </Button>
-        </div>
-      </div>
+      <PageHeader icon={PageIcon} title={t('inventory.title')} subtitle={t('subtitles.inventory')} />
 
       <Tabs defaultValue="overview">
         <TabsList className="w-full sm:w-auto flex flex-wrap h-auto p-1 gap-1">
@@ -278,37 +225,6 @@ export default function InventoryPage() {
         </TabsContent>
       </Tabs>
 
-      {/* Adjust dialog */}
-      <Dialog open={adjustOpen} onOpenChange={setAdjustOpen}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>{t('inventory.adjust')}</DialogTitle></DialogHeader>
-          <div className="space-y-3">
-            <Field label={t('common.product')}><ProductPicker value={form.product ?? null} onChange={(p) => setForm({ ...form, product: p })} /></Field>
-            <Field label={t('common.warehouse')}><WarehousePicker value={form.warehouse ?? null} onChange={(w) => setForm({ ...form, warehouse: w })} /></Field>
-            <Field label={t('inventory.delta')}>
-              <Input type="number" step="0.001" placeholder="e.g. +5 or -2" value={form.delta ?? ''} onChange={(e) => setForm({ ...form, delta: e.target.value })} />
-            </Field>
-            {/* Only offered when adding: removing units never moves the average cost. */}
-            {Number(form.delta) > 0 && (
-              <Field label={t('inventory.unitCost')} hint={t('inventory.unitCostHint')}>
-                <FormattedNumberInput
-                  placeholder={t('inventory.unitCostPlaceholder') || '0.00'}
-                  value={form.unitCost ?? ''}
-                  onChange={(e) => setForm({ ...form, unitCost: e.target.value })}
-                />
-              </Field>
-            )}
-            <Field label={t('products.reason')}>
-              <Input placeholder="e.g. Stock recount discrepancy" value={form.reason ?? ''} onChange={(e) => setForm({ ...form, reason: e.target.value })} />
-            </Field>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setAdjustOpen(false)}>{t('common.cancel')}</Button>
-            <Button onClick={doAdjust} disabled={!form.product || !form.warehouse || !form.delta || !form.reason}>{t('common.save')}</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
       {/* Write off dialog */}
       <Dialog open={!!writeOffFor} onOpenChange={(v) => !v && setWriteOffFor(null)}>
         <DialogContent wide={!!writeOffFor?.trackSerials}>
@@ -364,33 +280,6 @@ export default function InventoryPage() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setWriteOffFor(null)}>{t('common.cancel')}</Button>
             <Button variant="destructive" onClick={doWriteOff} disabled={!woCanSave}>{t('inventory.writeOff')}</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Transfer dialog */}
-      <Dialog open={transferOpen} onOpenChange={setTransferOpen}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>{t('inventory.transfer')}</DialogTitle></DialogHeader>
-          <div className="space-y-3">
-            <Field label={t('common.product')}><ProductPicker value={form.product ?? null} onChange={(p) => setForm({ ...form, product: p })} /></Field>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label={t('inventory.fromWarehouse')}><WarehousePicker value={form.fromWarehouse ?? null} onChange={(w) => setForm({ ...form, fromWarehouse: w })} /></Field>
-              <Field label={t('inventory.toWarehouse')}><WarehousePicker value={form.toWarehouse ?? null} onChange={(w) => setForm({ ...form, toWarehouse: w })} /></Field>
-            </div>
-            <Field label={t('common.quantity')}>
-              <Input type="number" min={1} placeholder="1" value={form.quantity ?? ''} onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
-            </Field>
-            <Field label={t('inventory.serialsOptional')}>
-              <Input dir="ltr" placeholder="e.g. SN001, SN002" value={form.serials ?? ''} onChange={(e) => setForm({ ...form, serials: e.target.value })} />
-            </Field>
-            <Field label={t('products.reason')}>
-              <Input placeholder="e.g. Restock warehouse B" value={form.reason ?? ''} onChange={(e) => setForm({ ...form, reason: e.target.value })} />
-            </Field>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setTransferOpen(false)}>{t('common.cancel')}</Button>
-            <Button onClick={doTransfer} disabled={!form.product || !form.fromWarehouse || !form.toWarehouse || !form.quantity}>{t('common.save')}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

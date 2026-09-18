@@ -57,6 +57,7 @@ export default function ProductsPage() {
 
   // Selected product for comprehensive info modal
   const [selectedProduct, setSelectedProduct] = useState<any>(null);
+  const [serialContainer, setSerialContainer] = useState<any>(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
 
   useEffect(() => {
@@ -73,10 +74,23 @@ export default function ProductsPage() {
 
   const openProductDetails = async (row: any) => {
     setSelectedProduct(row);
+    setSerialContainer(null);
     setDetailsLoading(true);
     try {
-      const { data } = await api.get(`/products/${row.id}`);
+      // The serial container is its own endpoint and its own concept — the
+      // units actually on the shelf, per warehouse, against what each warehouse
+      // says it holds. Fetched alongside rather than folded into the product,
+      // and allowed to fail on its own: a hiccup reading serials should not
+      // take the whole dialog down with it.
+      const [{ data }, container] = await Promise.all([
+        api.get(`/products/${row.id}`),
+        api
+          .get(`/inventory/products/${row.id}/serials`)
+          .then((r) => r.data)
+          .catch(() => null),
+      ]);
       setSelectedProduct(data);
+      setSerialContainer(container);
     } catch (e) {
       toast.error(errMsg(e));
     } finally {
@@ -168,6 +182,12 @@ export default function ProductsPage() {
     if (!selectedProduct?.stockLevels) return 0;
     return selectedProduct.stockLevels.reduce((s: number, l: any) => s + (l.quantity ?? 0), 0);
   }, [selectedProduct]);
+
+  /** Warehouses actually holding a unit of the selected product. */
+  const stockedContainers = useMemo(
+    () => ((serialContainer?.containers ?? []) as any[]).filter((c) => c.serials?.length > 0),
+    [serialContainer],
+  );
 
   return (
     <div className="space-y-4">
@@ -397,6 +417,58 @@ export default function ProductsPage() {
                     alt={selectedProduct.name}
                     className="max-h-64 rounded-lg object-contain shadow-xs"
                   />
+                </div>
+              )}
+
+              {/*
+                Which units are actually on the shelf, by serial.
+                Only for products that carry serials — everything else has no
+                units at all, and an empty panel would just be noise. When it
+                tracks serials and none are in stock the panel still shows, and
+                says so: that is a real answer to "what can I sell today".
+              */}
+              {!selectedProduct.isService && selectedProduct.trackSerials && (
+                <div className="rounded-xl border bg-muted/20 p-4 space-y-2.5">
+                  <h4 className="font-semibold text-foreground text-xs uppercase tracking-wide border-b pb-1.5 flex items-center gap-1.5">
+                    <Barcode className="h-3.5 w-3.5 text-primary" />
+                    {t('products.serialsInStock')}
+                    <Badge variant="outline" className="ms-auto text-[10px] py-0 px-1.5 font-mono font-semibold">
+                      {serialContainer?.totals?.filled ?? 0}
+                    </Badge>
+                  </h4>
+                  {stockedContainers.length === 0 ? (
+                    <div className="text-xs text-muted-foreground py-1">{t('products.noSerialsInStock')}</div>
+                  ) : (
+                    <div className="space-y-3">
+                      {stockedContainers.map((c: any) => (
+                        <div key={c.warehouseId || 'unassigned'}>
+                          <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                            <Warehouse className="h-3 w-3" />
+                            {c.warehouseName}
+                            <span className="font-mono">{c.filled}/{c.capacity}</span>
+                            {/* The warehouse says it holds more than it has serials
+                                for. Worth saying here — it is the same drift the
+                                write-off tool exists to clear. */}
+                            {c.missing > 0 && (
+                              <span className="text-amber-600 dark:text-amber-400">
+                                {t('products.serialsMissing', { count: c.missing })}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap gap-1 max-h-40 overflow-y-auto">
+                            {c.serials.map((u: any) => (
+                              <span
+                                key={u.id}
+                                className="rounded bg-card border px-1.5 py-0.5 font-mono text-[11px] text-foreground"
+                              >
+                                {u.serialNumber}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 
