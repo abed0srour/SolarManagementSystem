@@ -119,6 +119,12 @@ export class ClientsService {
    */
   async findOne(id: string, query: { from?: string; to?: string } = {}) {
     const period = dateRange(query.from, query.to);
+    /*
+     * How many rows of each kind come back. Reported alongside the true
+     * counts below, because a list quietly cut off at its window looks
+     * exactly like a client who only ever had that many transactions.
+     */
+    const WINDOW = 200;
     const client = await this.prisma.client.findUnique({ relationLoadStrategy: 'join',
       where: { id },
       include: {
@@ -126,12 +132,12 @@ export class ClientsService {
         invoices: {
           where: { type: 'SALE', ...dateWhere('issueDate', query.from, query.to) },
           orderBy: { issueDate: 'desc' },
-          take: 200,
+          take: WINDOW,
         },
         quotations: {
           where: dateWhere('createdAt', query.from, query.to),
           orderBy: { createdAt: 'desc' },
-          take: 100,
+          take: WINDOW,
         },
         // The purchase history proper. Ordered and filtered on `orderDate`,
         // which is the day of the sale — an order back-dated to when it
@@ -139,17 +145,17 @@ export class ClientsService {
         salesOrders: {
           where: dateWhere('orderDate', query.from, query.to),
           orderBy: { orderDate: 'desc' },
-          take: 200,
+          take: WINDOW,
         },
         payments: {
           where: { deletedAt: null, ...dateWhere('paymentDate', query.from, query.to) },
           orderBy: { paymentDate: 'desc' },
-          take: 200,
+          take: WINDOW,
         },
         warrantyClaims: {
           where: dateWhere('openedAt', query.from, query.to),
           orderBy: { openedAt: 'desc' },
-          take: 100,
+          take: WINDOW,
         },
       },
     });
@@ -162,6 +168,16 @@ export class ClientsService {
       where: { clientId: id, type: 'SALE', status: { notIn: ['CANCELLED', 'PAID'] } },
       _sum: { total: true, paidAmount: true },
     });
+
+    // Counted rather than inferred from the arrays above, which stop at the
+    // window and so can only ever say "at least this many".
+    const [poCount, invCount, payCount, quoCount, claimCount] = await this.prisma.$transaction([
+      this.prisma.salesOrder.count({ where: { clientId: id, ...dateWhere('orderDate', query.from, query.to) } }),
+      this.prisma.invoice.count({ where: { clientId: id, type: 'SALE', ...dateWhere('issueDate', query.from, query.to) } }),
+      this.prisma.payment.count({ where: { clientId: id, deletedAt: null, ...dateWhere('paymentDate', query.from, query.to) } }),
+      this.prisma.quotation.count({ where: { clientId: id, ...dateWhere('createdAt', query.from, query.to) } }),
+      this.prisma.warrantyClaim.count({ where: { clientId: id, ...dateWhere('openedAt', query.from, query.to) } }),
+    ]);
 
     // What the chosen window itself came to, beside the lifetime figures, so
     // "how much did they spend in March" has an answer on the page.
@@ -177,6 +193,14 @@ export class ClientsService {
         collected: round2(client.payments.reduce((s, p) => s + (p.direction === 'INCOMING' ? 1 : -1) * Number(p.amount), 0)),
         orderCount: client.salesOrders.length,
         invoiceCount: billable.length,
+      },
+      /** True counts behind each list, so the page can say what it is not showing. */
+      totals: {
+        salesOrders: poCount,
+        invoices: invCount,
+        payments: payCount,
+        quotations: quoCount,
+        warrantyClaims: claimCount,
       },
     };
   }

@@ -263,6 +263,16 @@ export class SuppliersService {
    */
   async findOne(id: string, query: { from?: string; to?: string } = {}) {
     const period = dateRange(query.from, query.to);
+    /*
+     * How many rows of each kind come back.
+     *
+     * A supplier with a thousand payments is a real thing, and sending all of
+     * them to render a tab nobody may open is not. The window is deliberate —
+     * but it is reported alongside the true count, because a list quietly cut
+     * off at 200 looks exactly like a supplier who only ever had 200
+     * transactions, and nothing on the screen would say otherwise.
+     */
+    const WINDOW = 200;
 
     const supplier = await this.prisma.supplier.findUnique({
       relationLoadStrategy: 'join',
@@ -273,7 +283,7 @@ export class SuppliersService {
     });
     if (!supplier) throw new NotFoundException('Supplier not found');
 
-    const [account, purchaseOrders, invoices, payments, returns] = await Promise.all([
+    const [account, purchaseOrders, invoices, payments, returns, totals] = await Promise.all([
       this.accountsFor([id]).then((m) => m.get(id) ?? EMPTY_ACCOUNT),
       this.prisma.purchaseOrder.findMany({
         where: { supplierId: id, ...dateWhere('createdAt', query.from, query.to) },
@@ -282,25 +292,42 @@ export class SuppliersService {
           goodsReceipts: { select: { id: true, receivedAt: true, discrepancies: true }, orderBy: { receivedAt: 'desc' } },
         },
         orderBy: { createdAt: 'desc' },
-        take: 200,
+        take: WINDOW,
       }),
       this.prisma.invoice.findMany({
         where: { supplierId: id, type: 'PURCHASE', ...dateWhere('issueDate', query.from, query.to) },
         orderBy: { issueDate: 'desc' },
-        take: 200,
+        take: WINDOW,
       }),
       this.prisma.payment.findMany({
         where: { supplierId: id, deletedAt: null, ...dateWhere('paymentDate', query.from, query.to) },
         include: { purchaseOrder: { select: { id: true, number: true } } },
         orderBy: { paymentDate: 'desc' },
-        take: 200,
+        take: WINDOW,
       }),
       this.prisma.supplierReturn.findMany({
         where: { supplierId: id, deletedAt: null, ...dateWhere('createdAt', query.from, query.to) },
         include: { purchaseOrder: { select: { id: true, number: true } } },
         orderBy: { createdAt: 'desc' },
-        take: 200,
+        take: WINDOW,
       }),
+      // Counted rather than inferred from the arrays above, which stop at the
+      // window and so can only ever say "at least this many".
+      this.prisma.$transaction([
+        this.prisma.purchaseOrder.count({ where: { supplierId: id, ...dateWhere('createdAt', query.from, query.to) } }),
+        this.prisma.invoice.count({ where: { supplierId: id, type: 'PURCHASE', ...dateWhere('issueDate', query.from, query.to) } }),
+        this.prisma.payment.count({ where: { supplierId: id, deletedAt: null, ...dateWhere('paymentDate', query.from, query.to) } }),
+        this.prisma.supplierReturn.count({ where: { supplierId: id, deletedAt: null, ...dateWhere('createdAt', query.from, query.to) } }),
+        this.prisma.goodsReceipt.count({ where: { purchaseOrder: { supplierId: id }, ...dateWhere('receivedAt', query.from, query.to) } }),
+      ]).then(([purchaseOrders, invoices, payments, supplierReturns, goodsReceipts]) => ({
+        purchaseOrders,
+        invoices,
+        payments,
+        supplierReturns,
+        goodsReceipts,
+        // One activity entry per document, plus one per goods receipt.
+        activity: purchaseOrders + invoices + payments + supplierReturns + goodsReceipts,
+      })),
     ]);
 
     /*
@@ -368,6 +395,8 @@ export class SuppliersService {
       payments,
       supplierReturns: returns,
       activity: this.buildActivity({ orders, invoices, payments, returns }),
+      /** True counts behind each list, so the page can say what it is not showing. */
+      totals,
     };
   }
 
@@ -493,9 +522,9 @@ export class SuppliersService {
       });
     }
 
-    return entries
-      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-      .slice(0, 300);
+    // Sorted here, not sliced: the lists feeding it are already windowed, and
+    // cutting again would drop events the tabs still show.
+    return entries.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }
 
   async create(userId: string, data: any) {
