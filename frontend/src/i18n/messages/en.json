@@ -147,7 +147,8 @@
     "highlightInventory": "Track stock, serial numbers and warranties",
     "highlightSales": "Quotations, orders and invoices in one flow",
     "highlightIsolation": "Every business's data stays private and separate",
-    "signInToAccount": "Sign in to your account"
+    "signInToAccount": "Sign in to your account",
+    "sessionExpired": "Your session has ended after 2 hours. Please sign in again."
   },
   "common": {
     "actions": "Actions",
@@ -507,7 +508,26 @@
     "leadTime": "Lead time (days)",
     "payable": "Payable",
     "priceList": "Price list",
-    "returns": "Supplier returns"
+    "returns": "Supplier returns",
+    "activity": "Activity",
+    "totalPurchased": "Purchased",
+    "totalReturned": "Returned",
+    "netBilled": "Net billed",
+    "creditBalance": "Credit with supplier",
+    "creditHeld": "They hold {amount} in credit",
+    "fullySettled": "Fully settled",
+    "owed": "{amount} still owed",
+    "onAccount": "On account",
+    "event": {
+      "PURCHASE_ORDER": "Purchase order raised",
+      "GOODS_RECEIPT": "Goods received",
+      "INVOICE": "Invoice",
+      "PAYMENT": "Payment sent",
+      "REFUND_RECEIVED": "Refund received",
+      "RETURN": "Goods returned"
+    },
+    "overpaid": "overpaid",
+    "overpaidHint": "Paid beyond what this order bills. It nets off against the supplier account — check it was meant as money on account and not a mistyped amount."
   },
   "inventory": {
     "title": "Inventory",
@@ -639,7 +659,17 @@
     "productNotSerialTracked": "This product is not tracked by serial number.",
     "reissueInvoice": "Re-issue invoice",
     "invoiceReissued": "Invoice re-issued to match the order",
-    "invoiceOutOfDate": "This order's invoice was raised for {invoiced} but the order now totals {order}. Reports are built from invoices, so they still show the old figure."
+    "invoiceOutOfDate": "This order's invoice was raised for {invoiced} but the order now totals {order}. Reports are built from invoices, so they still show the old figure.",
+    "openInvoice": "Open invoice",
+    "openInvoiceHint": "Keep this order open as a running tab — add items, change quantities and prices, and confirm it when the customer is done.",
+    "openInvoiceSaveHint": "Saved as an open invoice. Nothing is billed and no stock moves until you close it.",
+    "openInvoicesOnly": "Open invoices",
+    "closedOrdersOnly": "Closed orders",
+    "allOrders": "All orders",
+    "addToTab": "Add to tab",
+    "closeAndBill": "Close and bill",
+    "stopOpenInvoice": "Stop keeping open",
+    "runningTotal": "{count} item{count, plural, one {} other {s}} so far"
   },
   "invoices": {
     "title": "Invoices",
@@ -672,7 +702,9 @@
     "dueSchedules": "Upcoming & overdue installments",
     "invoice": "Invoice",
     "paymentDate": "Payment date",
-    "filteredByOrder": "Showing payments for order {number}"
+    "filteredByOrder": "Showing payments for order {number}",
+    "againstPurchaseOrder": "Against purchase order",
+    "onAccountOption": "On account (no specific order)"
   },
   "receipts": {
     "title": "Receipts",
@@ -1518,5 +1550,17 @@
     "changeStatus": "Change status",
     "pickStatus": "Choose a new status…",
     "notePlaceholder": "Why it changed — the part worth as much as the status itself"
+  },
+  "dateRange": {
+    "allTime": "All time",
+    "today": "Today",
+    "last7": "Last 7 days",
+    "last30": "Last 30 days",
+    "thisMonth": "This month",
+    "lastMonth": "Last month",
+    "thisYear": "This year",
+    "custom": "Custom",
+    "pickDates": "Pick dates",
+    "inPeriod": "In this period"
   }
 }

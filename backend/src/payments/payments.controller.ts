@@ -21,6 +21,17 @@ class PaymentDto {
   @IsString()
   supplierId?: string;
 
+  /**
+   * Settle this against a purchase order.
+   *
+   * The list has always been able to filter on it; until it was accepted here
+   * too, a payment recorded from the Payments page could not actually pay an
+   * order off — see `PaymentsService.create`.
+   */
+  @IsOptional()
+  @IsString()
+  purchaseOrderId?: string;
+
   @IsOptional()
   @IsString()
   scheduleId?: string;

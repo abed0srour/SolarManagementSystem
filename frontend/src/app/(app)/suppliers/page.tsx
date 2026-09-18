@@ -105,7 +105,22 @@ export default function SuppliersPage() {
           },
           {
             key: 'outstandingPayable', label: t('orders.remaining'), className: 'text-end',
-            render: (r) => <span className={`tabular-nums ${r.outstandingPayable > 0 ? 'font-medium text-amber-600 dark:text-amber-400' : 'text-muted-foreground'}`}>{fmtMoney(r.outstandingPayable)}</span>,
+            render: (r) => (
+              // Owed stays the clamped per-order sum, so this column still
+              // equals the Purchase Orders list. Credit is money the supplier
+              // holds for us and is reported under it rather than netted in —
+              // it is not "nothing owed", and it is not a smaller balance.
+              <div className="flex flex-col items-end leading-tight">
+                <span className={`tabular-nums ${r.outstandingPayable > 0 ? 'font-medium text-amber-600 dark:text-amber-400' : 'text-muted-foreground'}`}>
+                  {fmtMoney(r.outstandingPayable)}
+                </span>
+                {Number(r.supplierCredit ?? 0) > 0 && (
+                  <span className="text-xs tabular-nums text-sky-600 dark:text-sky-400" title={t('suppliers.creditBalance')}>
+                    +{fmtMoney(r.supplierCredit)}
+                  </span>
+                )}
+              </div>
+            ),
           },
           {
             key: 'actions', label: '',

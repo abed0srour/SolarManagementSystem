@@ -147,7 +147,8 @@
     "highlightInventory": "تتبّع المخزون والأرقام التسلسلية والكفالات",
     "highlightSales": "عروض الأسعار والطلبات والفواتير في مسار واحد",
     "highlightIsolation": "بيانات كل شركة تبقى خاصة ومنفصلة",
-    "signInToAccount": "سجّل الدخول إلى حسابك"
+    "signInToAccount": "سجّل الدخول إلى حسابك",
+    "sessionExpired": "انتهت جلستك بعد ساعتين. الرجاء تسجيل الدخول مجدداً."
   },
   "common": {
     "actions": "إجراءات",
@@ -507,7 +508,26 @@
     "leadTime": "مدة التوريد (أيام)",
     "payable": "المستحق للمورد",
     "priceList": "قائمة الأسعار",
-    "returns": "مرتجعات الموردين"
+    "returns": "مرتجعات الموردين",
+    "activity": "النشاط",
+    "totalPurchased": "المشتريات",
+    "totalReturned": "المرتجعات",
+    "netBilled": "صافي المستحق",
+    "creditBalance": "رصيد لنا عند المورّد",
+    "creditHeld": "لدى المورّد رصيد لنا بقيمة {amount}",
+    "fullySettled": "مسدَّد بالكامل",
+    "owed": "ما زال مستحقاً {amount}",
+    "onAccount": "على الحساب",
+    "event": {
+      "PURCHASE_ORDER": "إنشاء أمر شراء",
+      "GOODS_RECEIPT": "استلام بضاعة",
+      "INVOICE": "فاتورة",
+      "PAYMENT": "دفعة صادرة",
+      "REFUND_RECEIVED": "استرداد وارد",
+      "RETURN": "إرجاع بضاعة"
+    },
+    "overpaid": "زيادة",
+    "overpaidHint": "مدفوع أكثر مما يستحقه هذا الأمر. يُخصم من حساب المورّد — تأكد أنه مقصود كرصيد على الحساب وليس خطأ في المبلغ."
   },
   "inventory": {
     "title": "المخزون",
@@ -639,7 +659,17 @@
     "productNotSerialTracked": "هذا المنتج غير متتبَّع بالرقم التسلسلي.",
     "reissueInvoice": "إعادة إصدار الفاتورة",
     "invoiceReissued": "أُعيد إصدار الفاتورة لتطابق الطلب",
-    "invoiceOutOfDate": "صدرت فاتورة هذا الطلب بمبلغ {invoiced} بينما أصبح إجمالي الطلب {order}. التقارير مبنية على الفواتير، لذلك ما زالت تعرض الرقم القديم."
+    "invoiceOutOfDate": "صدرت فاتورة هذا الطلب بمبلغ {invoiced} بينما أصبح إجمالي الطلب {order}. التقارير مبنية على الفواتير، لذلك ما زالت تعرض الرقم القديم.",
+    "openInvoice": "فاتورة مفتوحة",
+    "openInvoiceHint": "أبقِ الطلب مفتوحاً كحساب جارٍ — أضف أصنافاً وعدّل الكميات والأسعار، ثم أكّده عند انتهاء الزبون.",
+    "openInvoiceSaveHint": "حُفظ كفاتورة مفتوحة. لا تتم أي فوترة ولا يتحرك المخزون حتى تُغلقها.",
+    "openInvoicesOnly": "الفواتير المفتوحة",
+    "closedOrdersOnly": "الطلبات المغلقة",
+    "allOrders": "كل الطلبات",
+    "addToTab": "أضف إلى الفاتورة",
+    "closeAndBill": "أغلق وفوتر",
+    "stopOpenInvoice": "إيقاف الإبقاء مفتوحة",
+    "runningTotal": "{count} صنف حتى الآن"
   },
   "invoices": {
     "title": "الفواتير",
@@ -672,7 +702,9 @@
     "dueSchedules": "الأقساط القادمة والمتأخرة",
     "invoice": "الفاتورة",
     "paymentDate": "تاريخ الدفع",
-    "filteredByOrder": "عرض الدفعات الخاصة بالطلب {number}"
+    "filteredByOrder": "عرض الدفعات الخاصة بالطلب {number}",
+    "againstPurchaseOrder": "مقابل أمر شراء",
+    "onAccountOption": "على الحساب (بدون أمر محدد)"
   },
   "receipts": {
     "title": "الإيصالات",
@@ -1518,5 +1550,17 @@
     "changeStatus": "تغيير الحالة",
     "pickStatus": "اختر حالة جديدة…",
     "notePlaceholder": "سبب التغيير — وهو لا يقل أهمية عن الحالة نفسها"
+  },
+  "dateRange": {
+    "allTime": "كل الفترات",
+    "today": "اليوم",
+    "last7": "آخر 7 أيام",
+    "last30": "آخر 30 يوماً",
+    "thisMonth": "هذا الشهر",
+    "lastMonth": "الشهر الماضي",
+    "thisYear": "هذه السنة",
+    "custom": "مخصص",
+    "pickDates": "اختر التواريخ",
+    "inPeriod": "في هذه الفترة"
   }
 }

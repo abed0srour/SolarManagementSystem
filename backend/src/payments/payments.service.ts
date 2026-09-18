@@ -4,6 +4,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { NumberingService } from '../common/numbering.service';
 import { InvoicesService } from '../invoices/invoices.service';
+import { dateWhere } from '../common/date-range';
+import { round2 } from '../common/calc';
 
 @Injectable()
 export class PaymentsService {
@@ -22,11 +24,16 @@ export class PaymentsService {
     purchaseOrderId?: string;
     salesOrderId?: string;
     search?: string;
+    from?: string;
+    to?: string;
     page?: number;
     pageSize?: number;
   }) {
     const where: Prisma.PaymentWhereInput = { deletedAt: null };
     if (query.direction) where.direction = query.direction as any;
+    // When the money moved, not when the row was written: a payment recorded
+    // on Monday for cash taken on Friday belongs to Friday.
+    Object.assign(where, dateWhere('paymentDate', query.from, query.to));
     if (query.clientId) where.clientId = query.clientId;
     if (query.supplierId) where.supplierId = query.supplierId;
     if (query.invoiceId) where.invoiceId = query.invoiceId;
@@ -81,8 +88,43 @@ export class PaymentsService {
     return p;
   }
 
+  /**
+   * What is still owed on a purchase order: the bill less what went back to
+   * the supplier, less what has been paid.
+   *
+   * Duplicated from PurchaseOrdersService rather than injected, because that
+   * service already reaches into this one to record the payments it takes and
+   * the two would become a cycle. Three lines of arithmetic is the cheaper
+   * price.
+   */
+  private poRemaining(po: { total: any; paidAmount: any; returnedAmount: any }) {
+    return Math.max(0, round2(Number(po.total) - Number(po.returnedAmount ?? 0) - Number(po.paidAmount)));
+  }
+
   async create(userId: string, dto: any) {
     if (dto.amount <= 0) throw new BadRequestException('Amount must be positive');
+
+    /*
+     * A payment against a purchase order.
+     *
+     * The link used to be dropped on the floor here: `findAll` has always been
+     * able to filter by `purchaseOrderId`, but `create` never wrote one and
+     * never moved the order's `paidAmount`. So a supplier payment recorded
+     * from the Payments page settled nothing — the order stayed unpaid, and
+     * the supplier kept showing a balance they had already cleared. That is
+     * the bug behind "fully paid supplier still shows money owed".
+     */
+    let purchaseOrder = null as any;
+    if (dto.purchaseOrderId) {
+      purchaseOrder = await this.prisma.purchaseOrder.findUnique({ where: { id: dto.purchaseOrderId } });
+      if (!purchaseOrder) throw new NotFoundException('Purchase order not found');
+      if (purchaseOrder.status === 'CANCELLED') throw new BadRequestException('Cannot pay a cancelled purchase order');
+      if (dto.direction === 'OUTGOING') {
+        const remaining = this.poRemaining(purchaseOrder);
+        if (dto.amount > remaining + 0.01)
+          throw new BadRequestException(`Payment exceeds remaining balance (${remaining.toFixed(2)})`);
+      }
+    }
 
     let invoice = null as any;
     if (dto.invoiceId) {
@@ -111,7 +153,11 @@ export class PaymentsService {
           direction: dto.direction,
           invoiceId: dto.invoiceId,
           clientId: dto.clientId ?? invoice?.clientId,
-          supplierId: dto.supplierId ?? invoice?.supplierId,
+          // The order's own supplier wins over one passed in: a payment filed
+          // against order X but attributed to supplier Y is how a balance
+          // ends up owed by the wrong account.
+          supplierId: purchaseOrder?.supplierId ?? dto.supplierId ?? invoice?.supplierId,
+          purchaseOrderId: purchaseOrder?.id ?? invoice?.purchaseOrderId ?? undefined,
           scheduleId: dto.scheduleId,
           method: dto.method,
           amount: dto.amount,
@@ -128,6 +174,22 @@ export class PaymentsService {
         await tx.client.update({
           where: { id: p.clientId! },
           data: { storeCredit: { decrement: dto.amount } },
+        });
+      }
+
+      /*
+       * Keep the order's own figure in step with the payment just written.
+       * OUTGOING is money to the supplier; INCOMING against a purchase order
+       * is money coming back from one, which reduces what we have paid rather
+       * than what we owe — the same convention the returns flow uses.
+       */
+      if (p.purchaseOrderId) {
+        await tx.purchaseOrder.update({
+          where: { id: p.purchaseOrderId },
+          data:
+            p.direction === 'OUTGOING'
+              ? { paidAmount: { increment: dto.amount } }
+              : { paidAmount: { decrement: dto.amount } },
         });
       }
 
@@ -167,6 +229,17 @@ export class PaymentsService {
       await tx.payment.update({ where: { id }, data: { deletedAt: new Date() } });
       if (p.method === 'STORE_CREDIT' && p.clientId) {
         await tx.client.update({ where: { id: p.clientId }, data: { storeCredit: { increment: Number(p.amount) } } });
+      }
+      // Undo what `create` did to the order, or deleting a payment would leave
+      // the order reading as paid for money that is no longer recorded.
+      if (p.purchaseOrderId) {
+        await tx.purchaseOrder.update({
+          where: { id: p.purchaseOrderId },
+          data:
+            p.direction === 'OUTGOING'
+              ? { paidAmount: { decrement: Number(p.amount) } }
+              : { paidAmount: { increment: Number(p.amount) } },
+        });
       }
       if (p.invoiceId) {
         await this.invoices.refreshPaymentStatus(tx, p.invoiceId);
