@@ -105,9 +105,10 @@ export class SuppliersController {
     return this.service.usage(id);
   }
 
+  /** `from`/`to` scope the history lists; the account totals are always whole. */
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.service.findOne(id);
+  findOne(@Param('id') id: string, @Query() query: any) {
+    return this.service.findOne(id, { from: query.from, to: query.to });
   }
 
   @Post()

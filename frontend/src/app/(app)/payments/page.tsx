@@ -8,10 +8,11 @@ import { toast } from 'sonner';
 import { Plus, Trash2, X } from 'lucide-react';
 import { api, errMsg, fmtMoney, fmtDate } from '../../../lib/api';
 import DataTable from '../../../components/data-table';
+import DateRangeFilter, { EMPTY_RANGE, DateRangeValue, rangeParams } from '../../../components/date-range-filter';
 import ConfirmDialog from '../../../components/confirm-dialog';
 import EntityLink, { linkTo } from '../../../components/entity-link';
 import Field from '../../../components/form-field';
-import { ClientPicker, SupplierPicker, InvoicePicker } from '../../../components/entity-picker';
+import { ClientPicker, SupplierPicker, InvoicePicker, PurchaseOrderPicker } from '../../../components/entity-picker';
 import { Button } from '../../../components/ui/button';
 import { Input } from '../../../components/ui/input';
 import { FormattedNumberInput } from '../../../components/ui/formatted-number-input';
@@ -29,6 +30,7 @@ export default function PaymentsPage() {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<any>({});
   const [directionFilter, setDirectionFilter] = useState('');
+  const [range, setRange] = useState<DateRangeValue>(EMPTY_RANGE);
   const [dueSchedules, setDueSchedules] = useState<any[]>([]);
   const [deleteTarget, setDeleteTarget] = useState<any>(null);
 
@@ -50,6 +52,9 @@ export default function PaymentsPage() {
         invoiceId: form.invoice?.id,
         clientId: form.client?.id,
         supplierId: form.supplier?.id,
+        // What settles the order. Without it the payment was recorded but paid
+        // nothing off, and the supplier kept showing a balance already cleared.
+        purchaseOrderId: form.purchaseOrder?.id,
         method: form.method ?? 'CASH',
         amount: Number(form.amount),
         paymentDate: form.paymentDate || undefined,
@@ -118,13 +123,16 @@ export default function PaymentsPage() {
       <DataTable
         endpoint="/payments"
         refreshKey={refreshKey}
-        extraParams={{ ...(directionFilter ? { direction: directionFilter } : {}), ...orderFilter }}
+        extraParams={{ ...(directionFilter ? { direction: directionFilter } : {}), ...orderFilter, ...rangeParams(range) }}
         filters={
-          <Select className="w-full sm:w-36" value={directionFilter} onChange={(e) => setDirectionFilter(e.target.value)}>
-            <option value="">{t('common.all')}</option>
-            <option value="INCOMING">{t('payments.INCOMING')}</option>
-            <option value="OUTGOING">{t('payments.OUTGOING')}</option>
-          </Select>
+          <>
+            <Select className="w-full sm:w-36" value={directionFilter} onChange={(e) => setDirectionFilter(e.target.value)}>
+              <option value="">{t('common.all')}</option>
+              <option value="INCOMING">{t('payments.INCOMING')}</option>
+              <option value="OUTGOING">{t('payments.OUTGOING')}</option>
+            </Select>
+            <DateRangeFilter value={range} onChange={setRange} />
+          </>
         }
         toolbar={
           <Button onClick={() => { setForm({ direction: 'INCOMING', method: 'CASH' }); setOpen(true); }}>
@@ -196,7 +204,7 @@ export default function PaymentsPage() {
           <DialogHeader><DialogTitle>{t('payments.newPayment')}</DialogTitle></DialogHeader>
           <div className="space-y-3">
             <Field label={t('payments.direction')}>
-              <Select value={form.direction} onChange={(e) => setForm({ ...form, direction: e.target.value, invoice: null, client: null, supplier: null })}>
+              <Select value={form.direction} onChange={(e) => setForm({ ...form, direction: e.target.value, invoice: null, client: null, supplier: null, purchaseOrder: null })}>
                 <option value="INCOMING">{t('payments.INCOMING')}</option>
                 <option value="OUTGOING">{t('payments.OUTGOING')}</option>
               </Select>
@@ -214,9 +222,29 @@ export default function PaymentsPage() {
                   <ClientPicker value={form.client} onChange={(c) => setForm({ ...form, client: c })} />
                 </Field>
               ) : (
-                <Field label={t('common.supplier')}>
-                  <SupplierPicker value={form.supplier} onChange={(s) => setForm({ ...form, supplier: s })} />
-                </Field>
+                <>
+                  <Field label={t('common.supplier')}>
+                    <SupplierPicker
+                      value={form.supplier}
+                      onChange={(s) => setForm({ ...form, supplier: s, purchaseOrder: null })}
+                    />
+                  </Field>
+                  {/*
+                    Which order the money settles. Optional on purpose — a
+                    deposit or a lump settlement of several orders has no one
+                    order behind it, and both still count against the
+                    supplier's balance. Naming one is what moves that order
+                    from unpaid to paid.
+                  */}
+                  <Field label={t('payments.againstPurchaseOrder')}>
+                    <PurchaseOrderPicker
+                      value={form.purchaseOrder}
+                      onChange={(o) => setForm({ ...form, purchaseOrder: o, supplier: o?.supplier ?? form.supplier })}
+                      params={form.supplier ? { supplierId: form.supplier.id } : undefined}
+                      placeholder={t('payments.onAccountOption')}
+                    />
+                  </Field>
+                </>
               ))}
             <div className="grid grid-cols-2 gap-3">
               <Field label={t('common.amount')}>

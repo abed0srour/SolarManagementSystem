@@ -88,3 +88,19 @@ export const WarehousePicker = (p: Omit<Props, 'endpoint' | 'getLabel'>) => (
 export const InvoicePicker = (p: Omit<Props, 'endpoint' | 'getLabel'> & { params?: Record<string, any> }) => (
   <EntityPicker endpoint="/invoices" getLabel={(i) => `${i.number} — ${i.client?.name ?? i.supplier?.name ?? ''}`} extraParams={p.params} {...p} />
 );
+/**
+ * Pick the purchase order a supplier payment settles.
+ *
+ * The subtitle is what is still owed on it, because that is the number the
+ * person is about to type into the amount box; having to open the order to
+ * find it is how a payment ends up for the wrong figure.
+ */
+export const PurchaseOrderPicker = (p: Omit<Props, 'endpoint' | 'getLabel'> & { params?: Record<string, any> }) => (
+  <EntityPicker
+    endpoint="/purchase-orders"
+    getLabel={(o) => `${o.number} — ${o.supplier?.name ?? ''}`}
+    getSub={(o) => (Number(o.remainingAmount ?? 0) > 0 ? `Due: ${fmtMoney(o.remainingAmount, o.currency)}` : 'Settled')}
+    extraParams={p.params}
+    {...p}
+  />
+);
