@@ -1,8 +1,9 @@
 'use client';
 import { QrCode as PageIcon, Pencil, ScanLine } from 'lucide-react';
-import BarcodeScanner from '../../../components/barcode-scanner';
 import PageHeader from '../../../components/page-header';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { extractSerial } from '../../../lib/serial';
+import { cn } from '../../../lib/utils';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { api, errMsg, fmtDate } from '../../../lib/api';
@@ -35,7 +36,9 @@ export default function SerialsPage() {
   const [editing, setEditing] = useState<any>(null);
   const [form, setForm] = useState<any>({});
   const [busy, setBusy] = useState(false);
-  const [scanOpen, setScanOpen] = useState(false);
+  const serialRef = useRef<HTMLInputElement | null>(null);
+  /** The backend rejects serials over 18 characters; say so before saving. */
+  const tooLong = extractSerial(form.serialNumber ?? '').length > 18;
 
   useEffect(() => {
     api.get('/inventory/warehouses').then((r) => setWarehouses(r.data)).catch(() => setWarehouses([]));
@@ -57,7 +60,7 @@ export default function SerialsPage() {
       await api.patch(`/inventory/units/${editing.id}`, {
         // Only send what actually changed, so an untouched serial can never
         // collide with itself on the uniqueness check.
-        serialNumber: form.serialNumber !== editing.serialNumber ? form.serialNumber.trim() : undefined,
+        serialNumber: extractSerial(form.serialNumber) !== editing.serialNumber ? extractSerial(form.serialNumber) : undefined,
         status: form.status !== editing.status ? form.status : undefined,
         warehouseId: form.warehouseId && form.warehouseId !== editing.warehouseId ? form.warehouseId : undefined,
         manufactureDate: form.manufactureDate || undefined,
@@ -235,12 +238,27 @@ export default function SerialsPage() {
               </div>
               <Field label={t('inventory.serialNumber')} hint={t('serials.serialHint')}>
                 <div className="flex items-center gap-2">
+                  {/*
+                    A USB scanner types into whatever is focused, so focusing the
+                    field with its text selected means the next scan replaces the
+                    serial. No maxLength: it would clip a long label payload before
+                    the serial is pulled out of it. Length is checked on save.
+                  */}
                   <Input
+                    ref={serialRef}
                     dir="ltr"
-                    maxLength={18}
-                    className="font-mono"
+                    className={cn('font-mono', tooLong && 'border-destructive focus-visible:ring-destructive')}
                     value={form.serialNumber ?? ''}
+                    onFocus={(e) => e.target.select()}
                     onChange={(e) => setForm({ ...form, serialNumber: e.target.value })}
+                    onBlur={() => setForm((prev: any) => ({ ...prev, serialNumber: extractSerial(prev.serialNumber ?? '') }))}
+                    onKeyDown={(e) => {
+                      // The scanner ends each read with Enter; settle the value
+                      // instead of letting it fall through to the dialog.
+                      if (e.key !== 'Enter') return;
+                      e.preventDefault();
+                      setForm((prev: any) => ({ ...prev, serialNumber: extractSerial(prev.serialNumber ?? '') }));
+                    }}
                   />
                   <Button
                     type="button"
@@ -248,24 +266,12 @@ export default function SerialsPage() {
                     size="icon"
                     className="h-9 w-9 shrink-0"
                     title={t('serials.scanToFill')}
-                    onClick={() => setScanOpen((v) => !v)}
+                    onClick={() => serialRef.current?.focus()}
                   >
                     <ScanLine className="h-4 w-4" />
                   </Button>
                 </div>
               </Field>
-              {scanOpen && (
-                <BarcodeScanner
-                  height="240px"
-                  onDecode={(value) => {
-                    // One decode is enough here: this replaces a single field
-                    // rather than building a list, so close the camera and let
-                    // the operator confirm what landed before saving.
-                    setForm((prev: any) => ({ ...prev, serialNumber: value }));
-                    setScanOpen(false);
-                  }}
-                />
-              )}
               <Field label={t('common.status')}>
                 <Select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
                   {STATUSES.map((s) => (
@@ -298,7 +304,7 @@ export default function SerialsPage() {
             <Button variant="outline" onClick={() => setEditing(null)}>
               {t('common.cancel')}
             </Button>
-            <Button onClick={save} disabled={busy || !form.serialNumber?.trim()}>
+            <Button onClick={save} disabled={busy || !form.serialNumber?.trim() || tooLong}>
               {t('common.save')}
             </Button>
           </DialogFooter>

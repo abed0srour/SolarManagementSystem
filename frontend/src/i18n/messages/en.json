@@ -1299,7 +1299,7 @@
     "editUnit": "Edit unit",
     "source": "Received on",
     "serialHint": "Correct a mistyped serial here. It must stay unique and 18 characters or less.",
-    "scanToFill": "Scan to fill",
+    "scanToFill": "Select the serial, then scan to replace it",
     "allUnits": "All units",
     "containers": "Containers",
     "mismatches": "Mismatches",
