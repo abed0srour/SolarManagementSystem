@@ -1143,8 +1143,7 @@ export class InvoicePdfService {
             ? `Up to ${shortDate(dd.endDate)}`
             : 'All activity';
 
-    // Who it's for and when, then the three numbers that matter as cards.
-    const white = rgb(1, 1, 1);
+    // Who it's for and when. The totals live in the closing row of the table.
     const leftX = 35;
     const rightX = width - 35;
     page.drawRectangle({ x: leftX, y: y - 62, width: 4, height: 62, color: theme.primary });
@@ -1162,34 +1161,6 @@ export class InvoicePdfService {
     });
     y -= 84;
 
-    const cards: { label: string; value: string; hero?: boolean }[] =
-      dd.mode === 'PAYMENTS'
-        ? [
-            { label: 'Payments received', value: String(dd.totalPaymentsCount) },
-            { label: 'Total paid', value: money(dd.totalAmountPaid), hero: true },
-          ]
-        : [
-            { label: 'Total invoiced', value: money(dd.totalBilled) },
-            { label: 'Total paid', value: money(dd.totalPaid) },
-            { label: dd.closingBalance > 0 ? 'Balance due' : 'Balance', value: money(dd.closingBalance), hero: true },
-          ];
-    const gap = 10;
-    const cardW = (width - 70 - gap * (cards.length - 1)) / cards.length;
-    cards.forEach((c, i) => {
-      const cx = leftX + i * (cardW + gap);
-      page.drawRectangle({
-        x: cx,
-        y: y - 56,
-        width: cardW,
-        height: 56,
-        color: c.hero ? theme.primary : theme.band,
-        borderColor: c.hero ? theme.primary : theme.light,
-        borderWidth: 0.5,
-      });
-      page.drawText(c.label.toUpperCase(), { x: cx + 14, y: y - 18, size: 8, font: bold, color: c.hero ? white : theme.gray });
-      page.drawText(c.value, { x: cx + 14, y: y - 42, size: 17, font: bold, color: c.hero ? white : theme.dark });
-    });
-    y -= 56 + 24;
 
     // Transactions. Two shapes: the ledger (invoices out, payments in, running
     // balance) or just the payments received.
