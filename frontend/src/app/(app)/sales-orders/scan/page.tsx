@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
-import { AlertTriangle, ArrowLeft, ArrowRight, Keyboard, Loader2, Plus, ScanLine, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ArrowRight, Camera, Keyboard, Loader2, Plus, ScanLine, Trash2 } from 'lucide-react';
 import BarcodeScanner from '../../../../components/barcode-scanner';
 import { api, errMsg, fmtMoney } from '../../../../lib/api';
 import { SCAN_HANDOFF_KEY, type ScannedUnit } from '../../../../lib/scan-handoff';
@@ -38,6 +38,7 @@ export default function ScanSalesOrderPage() {
   const [units, setUnits] = useState<ScannedUnit[]>([]);
   const [manual, setManual] = useState('');
   const [busy, setBusy] = useState(false);
+  const [showCamera, setShowCamera] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   /** Serials mid-lookup, so a repeated decode cannot add the same unit twice. */
@@ -130,6 +131,40 @@ export default function ScanSalesOrderPage() {
     router.push('/sales-orders/new?from=scan');
   };
 
+  /*
+   * USB/Bluetooth scanners act as a keyboard: they type the serial and press
+   * Enter. Keep the field focused so that works with no clicking, and catch
+   * keystrokes that land elsewhere on the page (focus drifted after a button
+   * press) by buffering them until Enter.
+   */
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    inputRef.current?.focus();
+    let buffer = '';
+    let last = 0;
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const now = Date.now();
+      if (now - last > 100) buffer = ''; // scanners type far faster than a person
+      last = now;
+      if (e.key === 'Enter') {
+        const code = buffer.trim();
+        buffer = '';
+        if (code.length >= 3) {
+          e.preventDefault();
+          void addRef.current(code);
+          inputRef.current?.focus();
+        }
+      } else if (e.key.length === 1) {
+        buffer += e.key;
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   useEffect(() => {
     // A stale handoff from an abandoned run would otherwise reappear later.
     try {
@@ -151,18 +186,23 @@ export default function ScanSalesOrderPage() {
         </div>
       </div>
 
-      <BarcodeScanner onDecode={(v) => void addRef.current(v)} />
+      {showCamera && <BarcodeScanner onDecode={(v) => void addRef.current(v)} />}
 
       <form
         className="flex items-center gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          void addUnit(manual).then(() => setManual(''));
+          const value = manual;
+          setManual(''); // clear first so the next scan starts on an empty field
+          void addUnit(value);
+          inputRef.current?.focus();
         }}
       >
         <div className="relative min-w-0 flex-1">
           <Keyboard className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
+            ref={inputRef}
+            autoFocus
             dir="ltr"
             className="h-12 ps-9 font-mono text-base"
             placeholder={t('receive.typeSerial')}
@@ -175,6 +215,16 @@ export default function ScanSalesOrderPage() {
         <Button type="submit" size="lg" className="h-12 shrink-0 gap-1.5 px-5" disabled={!manual.trim() || busy}>
           {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <Plus className="h-5 w-5" />}
           {t('common.add')}
+        </Button>
+        <Button
+          type="button"
+          variant={showCamera ? 'secondary' : 'outline'}
+          size="icon"
+          className="h-12 w-12 shrink-0"
+          title={t('scanOrder.useCamera')}
+          onClick={() => setShowCamera((v) => !v)}
+        >
+          <Camera className="h-5 w-5" />
         </Button>
       </form>
 
