@@ -611,6 +611,7 @@
     "viewPayments": "View payments",
     "soldQty": "Sold qty",
     "invoicePdf": "Invoice PDF",
+    "printInvoice": "Print invoice",
     "shareInvoice": "Share via WhatsApp",
     "waInvoiceMessage": "Hello, thank you for choosing us! Here is your invoice for order #{number}.\nTotal: {total}\nBalance Due: {balance}{paidInFull, select, yes { (Paid in full)} other {}}\nWe appreciate your business!",
     "onlyPendingEditable": "Only pending orders can be edited",

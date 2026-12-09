@@ -20,7 +20,7 @@ import {
   XCircle,
   StickyNote,
 } from 'lucide-react';
-import { api, errMsg, fmtMoney, fmtDate, downloadFile } from '../../../../lib/api';
+import { api, errMsg, fmtMoney, fmtDate, downloadFile, openPdf } from '../../../../lib/api';
 import { cn } from '../../../../lib/utils';
 import StatusChip from '../../../../components/status-chip';
 import ConfirmDialog from '../../../../components/confirm-dialog';
@@ -241,6 +241,23 @@ export default function SalesOrderDetailPage() {
               }}
             >
               <FileDown /> {t('orders.invoicePdf')}
+            </Button>
+          )}
+          {/* Opens the invoice in a tab ready to print, instead of saving a file. */}
+          {so.status !== 'CANCELLED' && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={async () => {
+                try {
+                  await openPdf(`/sales-orders/${so.id}/invoice-pdf`);
+                  load();
+                } catch (e) {
+                  toast.error(errMsg(e));
+                }
+              }}
+            >
+              <Printer /> {t('orders.printInvoice')}
             </Button>
           )}
           {/* Opens the thermal receipt and triggers print in one step. */}

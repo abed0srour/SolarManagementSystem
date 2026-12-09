@@ -1133,35 +1133,63 @@ export class InvoicePdfService {
     let y = await this.header(pdf, page, fonts, 'Statement of Account', company, theme);
 
     const client = data.client;
-    y = this.band(
-      page,
-      fonts,
-      y,
-      { label: 'Client / Account', rows: [{ text: client.name, bold: true }, ...(client.phone ? [{ text: client.phone }] : [])] },
-      [
-        { label: 'Date', value: this.fmtDate(new Date()) },
-        ...((data as any).startDate || (data as any).endDate
-          ? [
-              {
-                label: 'Period',
-                value: `${(data as any).startDate ? shortDate((data as any).startDate) : 'Start'} – ${(data as any).endDate ? shortDate((data as any).endDate) : 'Today'}`,
-              },
-            ]
-          : []),
-        ...((data as any).mode === 'PAYMENTS'
-          ? [
-              { label: 'Payments Received', value: String((data as any).totalPaymentsCount) },
-              { label: 'Total Paid', value: money((data as any).totalAmountPaid) },
-            ]
-          : [
-              { label: 'Total Invoiced', value: money((data as any).totalBilled) },
-              { label: 'Total Paid', value: money((data as any).totalPaid) },
-              { label: 'Outstanding Balance', value: money((data as any).closingBalance) },
-            ]),
-      ],
-      'Account Summary',
-      theme,
-    );
+    const dd: any = data;
+    const periodText =
+      dd.startDate && dd.endDate
+        ? `${shortDate(dd.startDate)} – ${shortDate(dd.endDate)}`
+        : dd.startDate
+          ? `From ${shortDate(dd.startDate)}`
+          : dd.endDate
+            ? `Up to ${shortDate(dd.endDate)}`
+            : 'All activity';
+
+    // Who it's for and when, then the three numbers that matter as cards.
+    const white = rgb(1, 1, 1);
+    const leftX = 35;
+    const rightX = width - 35;
+    page.drawRectangle({ x: leftX, y: y - 62, width: 4, height: 62, color: theme.primary });
+    page.drawText('STATEMENT FOR', { x: leftX + 14, y: y - 10, size: 8.5, font: bold, color: theme.primary });
+    page.drawText(client.name, { x: leftX + 14, y: y - 30, size: 15, font: bold, color: theme.dark });
+    if (client.phone) page.drawText(client.phone, { x: leftX + 14, y: y - 47, size: 10, font, color: theme.gray });
+    const meta = [
+      ['Statement date', this.fmtDate(new Date())],
+      ['Period', periodText],
+    ];
+    meta.forEach(([label, value], i) => {
+      const my = y - 12 - i * 26;
+      rightAt(label.toUpperCase(), rightX, my, 8, bold, theme.gray);
+      rightAt(value, rightX, my - 13, 10.5, bold, theme.dark);
+    });
+    y -= 84;
+
+    const cards: { label: string; value: string; hero?: boolean }[] =
+      dd.mode === 'PAYMENTS'
+        ? [
+            { label: 'Payments received', value: String(dd.totalPaymentsCount) },
+            { label: 'Total paid', value: money(dd.totalAmountPaid), hero: true },
+          ]
+        : [
+            { label: 'Total invoiced', value: money(dd.totalBilled) },
+            { label: 'Total paid', value: money(dd.totalPaid) },
+            { label: dd.closingBalance > 0 ? 'Balance due' : 'Balance', value: money(dd.closingBalance), hero: true },
+          ];
+    const gap = 10;
+    const cardW = (width - 70 - gap * (cards.length - 1)) / cards.length;
+    cards.forEach((c, i) => {
+      const cx = leftX + i * (cardW + gap);
+      page.drawRectangle({
+        x: cx,
+        y: y - 56,
+        width: cardW,
+        height: 56,
+        color: c.hero ? theme.primary : theme.band,
+        borderColor: c.hero ? theme.primary : theme.light,
+        borderWidth: 0.5,
+      });
+      page.drawText(c.label.toUpperCase(), { x: cx + 14, y: y - 18, size: 8, font: bold, color: c.hero ? white : theme.gray });
+      page.drawText(c.value, { x: cx + 14, y: y - 42, size: 17, font: bold, color: c.hero ? white : theme.dark });
+    });
+    y -= 56 + 24;
 
     // Transactions. Two shapes: the ledger (invoices out, payments in, running
     // balance) or just the payments received.
