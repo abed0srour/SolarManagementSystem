@@ -5,11 +5,11 @@ import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import {
   AlertTriangle,
-  CameraOff,
   CheckCircle2,
   Clock,
+  Keyboard,
+  Loader2,
   PackageCheck,
-  QrCode,
   RotateCcw,
   ScanLine,
   XCircle,
@@ -17,6 +17,8 @@ import {
 import { api, errMsg, fmtMoney, fmtDateTime } from '../../../../lib/api';
 import { invalidateCache } from '../../../../lib/cache';
 import { cn } from '../../../../lib/utils';
+import { beep } from '../../../../lib/scan-feedback';
+import { useScanner } from '../../../../lib/use-scanner';
 import { Button } from '../../../../components/ui/button';
 import { Input } from '../../../../components/ui/input';
 import { Card, CardContent } from '../../../../components/ui/card';
@@ -30,15 +32,13 @@ type Verdict = {
   order?: any;
 };
 
-const READER_ID = 'qr-reader';
-
 /**
- * Warehouse scanner, built for a phone held one-handed at the counter.
+ * Warehouse pickup screen, driven by a USB/Bluetooth barcode scanner.
  *
- * The camera decodes locally; only the token is sent to the server, which is
- * the sole authority on whether a QR is genuine, unexpired and claimable. The
- * page never decides that itself — a scanner that trusted its own reading would
- * be trivially fooled by a hand-made QR.
+ * The scanner types what it reads; only the token or code is sent to the
+ * server, which is the sole authority on whether a QR is genuine, unexpired
+ * and claimable. The page never decides that itself — one that trusted its own
+ * reading would be trivially fooled by a hand-made QR.
  *
  * The layout is arranged around one question: can these goods go out of the
  * door, and is there money to take first? So the screen shows exactly one thing
@@ -48,14 +48,12 @@ const READER_ID = 'qr-reader';
  */
 export default function ScanPage() {
   const t = useTranslations();
-  const [scanning, setScanning] = useState(false);
   const [verdict, setVerdict] = useState<Verdict | null>(null);
   const [manual, setManual] = useState('');
   const [busy, setBusy] = useState(false);
-  const [cameraError, setCameraError] = useState<string | null>(null);
   /** Deliberate acknowledgement before goods leave against an unpaid balance. */
   const [ackUnpaid, setAckUnpaid] = useState(false);
-  const scannerRef = useRef<any>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   /** The decoded token, kept so releasing does not require a second scan. */
   const tokenRef = useRef<string>('');
 
@@ -65,61 +63,37 @@ export default function ScanPage() {
       const { data } = await api.post('/sales-orders/pickup/verify', { token });
       setVerdict(data);
       setAckUnpaid(false);
-      if (!data.valid) toast.error(data.message);
+      if (data.valid) beep(true);
+      else {
+        beep(false);
+        toast.error(data.message);
+      }
     } catch (e) {
+      beep(false);
       toast.error(errMsg(e));
     } finally {
       setBusy(false);
     }
   };
 
-  const stop = async () => {
-    const s = scannerRef.current;
-    scannerRef.current = null;
-    setScanning(false);
-    try {
-      await s?.stop();
-      await s?.clear();
-    } catch {
-      /* already stopped */
+  /**
+   * One entry point for everything the scanner (or the field) delivers. The
+   * receipt's QR carries a long signed token containing dots; the short code
+   * printed under it has none. Each goes to the endpoint built for it.
+   */
+  const handleScan = (raw: string) => {
+    const value = raw.trim();
+    if (!value || busy) return;
+    if (value.includes('.')) {
+      tokenRef.current = value;
+      void verify(value);
+    } else {
+      void lookupByCode(value.toUpperCase());
     }
   };
-
-  const start = async () => {
-    setVerdict(null);
-    setCameraError(null);
-    setScanning(true);
-    try {
-      // Imported on demand: the decoder is large and only the warehouse needs it.
-      const { Html5Qrcode } = await import('html5-qrcode');
-      const scanner = new Html5Qrcode(READER_ID);
-      scannerRef.current = scanner;
-      await scanner.start(
-        { facingMode: 'environment' }, // rear camera on a phone
-        { fps: 10, qrbox: { width: 240, height: 240 } },
-        async (decoded: string) => {
-          // Stop first: without it the callback fires repeatedly while the code
-          // is still in frame, firing a burst of verify requests.
-          await stop();
-          tokenRef.current = decoded;
-          verify(decoded);
-        },
-        () => {
-          /* per-frame decode misses are normal — ignore */
-        },
-      );
-    } catch (e: any) {
-      setScanning(false);
-      setCameraError(
-        e?.message?.includes('Permission') || e?.name === 'NotAllowedError'
-          ? t('scan.cameraDenied')
-          : t('scan.cameraUnavailable'),
-      );
-    }
-  };
-
-  // Release the camera when leaving the page — the LED staying on is alarming.
-  useEffect(() => () => void stop(), []);
+  const handleScanRef = useRef(handleScan);
+  handleScanRef.current = handleScan;
+  useScanner((code) => handleScanRef.current(code));
 
   const reset = () => {
     setVerdict(null);
@@ -186,54 +160,60 @@ export default function ScanPage() {
       {!verdict && (
         <Card className="overflow-hidden">
           <CardContent className="space-y-3 p-4">
-            <div
-              id={READER_ID}
-              className={scanning ? 'overflow-hidden rounded-xl border [&_video]:w-full' : 'hidden'}
-            />
+            <div className="flex flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-emerald-500/40 bg-emerald-500/5 px-6 py-10 text-center">
+              {busy ? (
+                <Loader2 className="h-12 w-12 animate-spin text-emerald-600" />
+              ) : (
+                <div className="relative">
+                  <ScanLine className="h-12 w-12 text-emerald-600" />
+                  <span className="absolute -end-1 -top-1 flex h-3 w-3">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-500 opacity-75" />
+                    <span className="relative inline-flex h-3 w-3 rounded-full bg-emerald-500" />
+                  </span>
+                </div>
+              )}
+              <div className="text-xl font-semibold">{busy ? t('scan.checking') : t('scan.readyTitle')}</div>
+              <div className="text-sm text-muted-foreground">{t('scan.readyHint')}</div>
+            </div>
 
-            {!scanning ? (
-              <Button className="h-16 w-full text-base font-semibold" onClick={start} disabled={busy}>
-                <QrCode className="h-6 w-6" /> {t('scan.startCamera')}
-              </Button>
-            ) : (
-              <Button variant="outline" className="h-12 w-full" onClick={stop}>
-                <CameraOff /> {t('scan.stopCamera')}
-              </Button>
-            )}
-
-            {cameraError && (
-              <div className="flex items-start gap-2 rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>{cameraError}</span>
-              </div>
-            )}
-
-            {/* Fallback: the short code printed under the QR. */}
+            {/* Fallback: the short code printed under the QR. The scanner types
+                into this field too and sends Enter, which submits it. */}
             <div className="space-y-2 border-t pt-3">
               <label className="text-xs text-muted-foreground">{t('scan.manualFallback')}</label>
               <div className="flex gap-2">
-                <Input
-                  dir="ltr"
-                  value={manual}
-                  onChange={(e) => setManual(e.target.value.toUpperCase())}
-                  onKeyDown={(e) => e.key === 'Enter' && manual.trim() && lookupByCode(manual)}
-                  placeholder="XXXXXXXX"
-                  className="h-12 text-center font-mono text-lg tracking-[0.3em]"
-                />
+                <div className="relative min-w-0 flex-1">
+                  <Keyboard className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    ref={inputRef}
+                    autoFocus
+                    dir="ltr"
+                    value={manual}
+                    autoComplete="off"
+                    onChange={(e) => setManual(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Enter' || !manual.trim()) return;
+                      e.preventDefault();
+                      const v = manual;
+                      setManual('');
+                      handleScan(v);
+                    }}
+                    placeholder="XXXXXXXX"
+                    className="h-12 ps-9 font-mono text-base"
+                  />
+                </div>
                 <Button
                   variant="outline"
                   className="h-12 shrink-0"
                   disabled={!manual.trim() || busy}
-                  onClick={() => lookupByCode(manual)}
+                  onClick={() => {
+                    const v = manual;
+                    setManual('');
+                    handleScan(v);
+                  }}
                 >
                   {t('claim.lookup')}
                 </Button>
               </div>
-              {/* Belongs to the field, not the camera: a hardware barcode gun
-                  types into this input and sends Enter, which submits it. */}
-              <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
-                <ScanLine className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {t('claim.scanHint')}
-              </p>
             </div>
           </CardContent>
         </Card>
@@ -413,7 +393,9 @@ export default function ScanPage() {
       tokenRef.current = '';
       setAckUnpaid(false);
       setVerdict({ valid: true, claimable: data.claimable, reason: data.reason, order: data, expiresAt: null });
+      beep(true);
     } catch (e) {
+      beep(false);
       toast.error(errMsg(e));
     } finally {
       setBusy(false);

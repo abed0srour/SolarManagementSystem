@@ -34,8 +34,16 @@ export default function ClaimPage() {
     setLooking(true);
     setOrder(null);
     try {
-      const { data } = await api.get(`/sales-orders/pickup/${encodeURIComponent(c)}`);
-      setOrder(data);
+      if (c.includes('.')) {
+        // The receipt's QR is a signed token, not the short code. Verify it, then
+        // show the order exactly as a typed code would.
+        const { data } = await api.post('/sales-orders/pickup/verify', { token: c });
+        if (!data.valid) throw new Error(data.message);
+        setOrder({ ...data.order, claimable: data.claimable, reason: data.reason });
+      } else {
+        const { data } = await api.get(`/sales-orders/pickup/${encodeURIComponent(c)}`);
+        setOrder(data);
+      }
     } catch (e) {
       toast.error(errMsg(e));
     } finally {
@@ -78,7 +86,7 @@ export default function ClaimPage() {
                   autoFocus
                   dir="ltr"
                   value={code}
-                  onChange={(e) => setCode(e.target.value.toUpperCase())}
+                  onChange={(e) => setCode(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && lookup()}
                   placeholder="XXXXXXXX"
                   className="ps-8 font-mono text-lg tracking-[0.25em]"
