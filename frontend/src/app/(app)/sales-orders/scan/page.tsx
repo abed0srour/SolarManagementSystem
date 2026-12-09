@@ -4,8 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
-import { AlertTriangle, ArrowLeft, ArrowRight, Camera, Keyboard, Loader2, Plus, ScanLine, Trash2 } from 'lucide-react';
-import BarcodeScanner from '../../../../components/barcode-scanner';
+import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Keyboard, Loader2, Plus, ScanLine, Trash2 } from 'lucide-react';
 import { api, errMsg, fmtMoney } from '../../../../lib/api';
 import { SCAN_HANDOFF_KEY, type ScannedUnit } from '../../../../lib/scan-handoff';
 import { extractSerial } from '../../../../lib/serial';
@@ -14,6 +13,25 @@ import { Button } from '../../../../components/ui/button';
 import { Input } from '../../../../components/ui/input';
 import { Card, CardContent } from '../../../../components/ui/card';
 import StatusChip from '../../../../components/status-chip';
+
+/** Short tone per scan: a desktop scanner gives no haptics, and eyes are on the item. */
+function beep(ok: boolean) {
+  try {
+    const Ctx = window.AudioContext || (window as any).webkitAudioContext;
+    const ctx = new Ctx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.frequency.value = ok ? 880 : 220;
+    osc.type = ok ? 'sine' : 'square';
+    gain.gain.value = 0.08;
+    osc.connect(gain).connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + (ok ? 0.08 : 0.25));
+    osc.onended = () => void ctx.close();
+  } catch {
+    /* audio blocked until first interaction; the panel still shows the result */
+  }
+}
 
 /** Only stock on the shelf can be put on a new order. */
 const SELLABLE = 'IN_STOCK';
@@ -38,8 +56,10 @@ export default function ScanSalesOrderPage() {
   const [units, setUnits] = useState<ScannedUnit[]>([]);
   const [manual, setManual] = useState('');
   const [busy, setBusy] = useState(false);
-  const [showCamera, setShowCamera] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  /** What the last scan did, shown big so it can be read from arm's length. */
+  const [feedback, setFeedback] = useState<
+    { kind: 'ok' | 'error' | 'dup'; title: string; detail?: string } | null
+  >(null);
 
   /** Serials mid-lookup, so a repeated decode cannot add the same unit twice. */
   const inFlightRef = useRef<Set<string>>(new Set());
@@ -53,7 +73,11 @@ export default function ScanSalesOrderPage() {
     if (!serial) return;
     const key = serial.toUpperCase();
 
-    if (unitsRef.current.some((u) => u.serialNumber.toUpperCase() === key)) return; // already on the list
+    if (unitsRef.current.some((u) => u.serialNumber.toUpperCase() === key)) {
+      // Scanning the barcode and then the QR of one unit lands here.
+      setFeedback({ kind: 'dup', title: t('scanOrder.duplicate'), detail: serial });
+      return;
+    }
     // Claimed before the first await: the camera re-reads a label many times a
     // second and the check above only sees units already committed to state.
     if (inFlightRef.current.has(key)) return;
@@ -63,8 +87,11 @@ export default function ScanSalesOrderPage() {
     try {
       const { data } = await api.get(`/inventory/units/serial/${encodeURIComponent(serial)}`);
       if (data.status !== SELLABLE) {
-        setError(t('scanOrder.notSellable', { serial, status: t(`status.${data.status}`) }));
-        navigator.vibrate?.([40, 60, 40]);
+        setFeedback({
+          kind: 'error',
+          title: t('scanOrder.notSellable', { serial, status: t(`status.${data.status}`) }),
+        });
+        beep(false);
         return;
       }
       setUnits((prev) => [
@@ -80,15 +107,15 @@ export default function ScanSalesOrderPage() {
           warehouseName: data.warehouse?.name ?? null,
         },
       ]);
-      setError(null);
-      navigator.vibrate?.(35);
+      setFeedback({ kind: 'ok', title: data.product.name, detail: data.serialNumber });
+      beep(true);
     } catch (e: any) {
       if (e?.response?.status === 404) {
-        setError(t('scanOrder.unknownSerial', { serial }));
+        setFeedback({ kind: 'error', title: t('scanOrder.unknownSerial', { serial }) });
       } else {
-        setError(errMsg(e));
+        setFeedback({ kind: 'error', title: errMsg(e) });
       }
-      navigator.vibrate?.([40, 60, 40]);
+      beep(false);
     } finally {
       inFlightRef.current.delete(key);
       setBusy(false);
@@ -186,7 +213,36 @@ export default function ScanSalesOrderPage() {
         </div>
       </div>
 
-      {showCamera && <BarcodeScanner onDecode={(v) => void addRef.current(v)} />}
+      <div
+        className={cn(
+          'flex flex-col items-center gap-2 rounded-2xl border-2 px-6 py-8 text-center transition-colors',
+          !feedback && 'border-dashed border-emerald-500/40 bg-emerald-500/5',
+          feedback?.kind === 'ok' && 'border-emerald-500 bg-emerald-500/10',
+          feedback?.kind === 'dup' && 'border-amber-500 bg-amber-500/10',
+          feedback?.kind === 'error' && 'border-destructive bg-destructive/10',
+        )}
+        aria-live="polite"
+      >
+        {feedback?.kind === 'ok' ? (
+          <CheckCircle2 className="h-12 w-12 text-emerald-600" />
+        ) : feedback ? (
+          <AlertTriangle
+            className={cn('h-12 w-12', feedback.kind === 'dup' ? 'text-amber-600' : 'text-destructive')}
+          />
+        ) : (
+          <div className="relative">
+            <ScanLine className="h-12 w-12 text-emerald-600" />
+            <span className="absolute -end-1 -top-1 flex h-3 w-3">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-500 opacity-75" />
+              <span className="relative inline-flex h-3 w-3 rounded-full bg-emerald-500" />
+            </span>
+          </div>
+        )}
+        <div className="text-xl font-semibold">{feedback ? feedback.title : t('scanOrder.ready')}</div>
+        <div className="text-sm text-muted-foreground" dir="ltr">
+          {feedback ? (feedback.detail ?? '') : t('scanOrder.readyHint')}
+        </div>
+      </div>
 
       <form
         className="flex items-center gap-2"
@@ -204,7 +260,7 @@ export default function ScanSalesOrderPage() {
             ref={inputRef}
             autoFocus
             dir="ltr"
-            className="h-12 ps-9 font-mono text-base"
+            className="h-11 ps-9 font-mono text-base"
             placeholder={t('receive.typeSerial')}
             value={manual}
             autoCapitalize="characters"
@@ -212,28 +268,11 @@ export default function ScanSalesOrderPage() {
             onChange={(e) => setManual(e.target.value)}
           />
         </div>
-        <Button type="submit" size="lg" className="h-12 shrink-0 gap-1.5 px-5" disabled={!manual.trim() || busy}>
-          {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <Plus className="h-5 w-5" />}
+        <Button type="submit" variant="outline" className="h-11 shrink-0 gap-1.5 px-4" disabled={!manual.trim() || busy}>
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
           {t('common.add')}
         </Button>
-        <Button
-          type="button"
-          variant={showCamera ? 'secondary' : 'outline'}
-          size="icon"
-          className="h-12 w-12 shrink-0"
-          title={t('scanOrder.useCamera')}
-          onClick={() => setShowCamera((v) => !v)}
-        >
-          <Camera className="h-5 w-5" />
-        </Button>
       </form>
-
-      {error && (
-        <p className="flex items-start gap-1.5 rounded-md bg-destructive/10 px-3 py-2.5 text-sm font-medium text-destructive">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{error}</span>
-        </p>
-      )}
 
       {mixedWarehouses && (
         <p className="flex items-start gap-1.5 rounded-md bg-amber-500/10 px-3 py-2.5 text-sm font-medium text-amber-700 dark:text-amber-400">
@@ -242,14 +281,7 @@ export default function ScanSalesOrderPage() {
         </p>
       )}
 
-      {units.length === 0 ? (
-        <Card className="border-dashed">
-          <CardContent className="flex flex-col items-center gap-2 py-12 text-center">
-            <ScanLine className="h-9 w-9 text-muted-foreground/40" />
-            <p className="text-sm text-muted-foreground">{t('scanOrder.empty')}</p>
-          </CardContent>
-        </Card>
-      ) : (
+      {units.length > 0 && (
         <div className="space-y-3">
           {lines.map(({ unit, count }) => (
             <Card key={unit.productId}>
