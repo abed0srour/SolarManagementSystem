@@ -968,6 +968,10 @@ export class InvoicePdfService {
     if (endDate) endDate.setUTCHours(23, 59, 59, 999);
     /** One filter holding both ends; two spreads on the same key overwrite each other. */
     const within = (from?: Date, to?: Date) => (from || to ? { ...(from && { gte: from }), ...(to && { lte: to }) } : undefined);
+    // Same books as the client page: cancelled invoices don't count, and
+    // neither do payments that were taken against them.
+    const liveInvoice = { type: 'SALE' as const, status: { not: 'CANCELLED' as const }, deletedAt: null };
+    const livePayment = { OR: [{ invoiceId: null }, { invoice: { status: { not: 'CANCELLED' as const } } }] };
     const client = await this.prisma.client.findUnique({
       where: { id: clientId },
       include: { addresses: true },
@@ -980,6 +984,7 @@ export class InvoicePdfService {
           clientId,
           direction: 'INCOMING',
           deletedAt: null,
+          ...livePayment,
           ...(within(startDate, endDate) && { paymentDate: within(startDate, endDate) }),
         },
         include: {
@@ -1014,25 +1019,29 @@ export class InvoicePdfService {
     // balance starts from the truth rather than from zero.
     let openingBalance = 0;
     if (startDate) {
-      const [billedBefore, paidBefore] = await Promise.all([
+      const [billedBefore, paidBefore, refundedBefore] = await Promise.all([
         this.prisma.invoice.aggregate({
-          where: { clientId, type: 'SALE', deletedAt: null, issueDate: { lt: startDate } },
+          where: { clientId, ...liveInvoice, issueDate: { lt: startDate } },
           _sum: { total: true },
         }),
         this.prisma.payment.aggregate({
-          where: { clientId, direction: 'INCOMING', deletedAt: null, paymentDate: { lt: startDate } },
+          where: { clientId, direction: 'INCOMING', deletedAt: null, ...livePayment, paymentDate: { lt: startDate } },
+          _sum: { amount: true },
+        }),
+        this.prisma.payment.aggregate({
+          where: { clientId, direction: 'OUTGOING', deletedAt: null, ...livePayment, paymentDate: { lt: startDate } },
           _sum: { amount: true },
         }),
       ]);
-      openingBalance = Number(billedBefore._sum.total ?? 0) - Number(paidBefore._sum.amount ?? 0);
+      openingBalance =
+        Number(billedBefore._sum.total ?? 0) - Number(paidBefore._sum.amount ?? 0) + Number(refundedBefore._sum.amount ?? 0);
     }
 
     const [invoices, payments] = await Promise.all([
       this.prisma.invoice.findMany({
         where: {
           clientId,
-          type: 'SALE',
-          deletedAt: null,
+          ...liveInvoice,
           ...(within(startDate, endDate) && { issueDate: within(startDate, endDate) }),
         },
         select: { id: true, number: true, issueDate: true, total: true },
@@ -1041,11 +1050,11 @@ export class InvoicePdfService {
       this.prisma.payment.findMany({
         where: {
           clientId,
-          direction: 'INCOMING',
           deletedAt: null,
+          ...livePayment,
           ...(within(startDate, endDate) && { paymentDate: within(startDate, endDate) }),
         },
-        select: { id: true, number: true, paymentDate: true, amount: true, invoice: { select: { number: true } } },
+        select: { id: true, number: true, paymentDate: true, amount: true, direction: true, invoice: { select: { number: true } } },
         orderBy: { paymentDate: 'asc' },
       }),
     ]);
@@ -1058,13 +1067,14 @@ export class InvoicePdfService {
         debit: Number(inv.total),
         credit: 0,
       })),
+      // A refund paid back to the client puts money back on their account.
       ...payments.map((p) => ({
-        type: 'PAYMENT',
+        type: p.direction === 'OUTGOING' ? 'REFUND' : 'PAYMENT',
         ref: p.number,
         invoiceNumber: p.invoice?.number,
         date: p.paymentDate,
-        debit: 0,
-        credit: Number(p.amount),
+        debit: p.direction === 'OUTGOING' ? Number(p.amount) : 0,
+        credit: p.direction === 'OUTGOING' ? 0 : Number(p.amount),
       })),
     ];
 
@@ -1074,7 +1084,7 @@ export class InvoicePdfService {
     raw.sort(
       (a, b) =>
         dayKey(a.date).localeCompare(dayKey(b.date)) ||
-        (a.type === b.type ? 0 : a.type === 'INVOICE' ? -1 : 1) ||
+        ((a.type === 'INVOICE' ? 0 : 1) - (b.type === 'INVOICE' ? 0 : 1)) ||
         new Date(a.date).getTime() - new Date(b.date).getTime(),
     );
 
@@ -1210,7 +1220,7 @@ export class InvoicePdfService {
         page.drawText(String(e.invoiceNumber ?? '—'), { x: (cols as any).inv, y, size: 9.5, font, color: theme.dark });
         rightAt(money(e.amount), cols.amt, y, 9.5, bold, theme.dark);
       } else {
-        page.drawText(e.type === 'INVOICE' ? 'Invoice' : e.invoiceNumber ? `Payment (${e.invoiceNumber})` : 'Payment', { x: cols.mid, y, size: 9.5, font, color: theme.dark });
+        page.drawText(e.type === 'INVOICE' ? 'Invoice' : `${e.type === 'REFUND' ? 'Refund' : 'Payment'}${e.invoiceNumber ? ` (${e.invoiceNumber})` : ''}`, { x: cols.mid, y, size: 9.5, font, color: theme.dark });
         if (e.debit) rightAt(money(e.debit), (cols as any).debit, y, 9.5, font, theme.dark);
         if (e.credit) rightAt(money(e.credit), (cols as any).credit, y, 9.5, font, theme.dark);
         rightAt(money(e.runningBalance), (cols as any).bal, y, 9.5, bold, theme.dark);
