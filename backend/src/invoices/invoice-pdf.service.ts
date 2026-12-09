@@ -961,7 +961,13 @@ export class InvoicePdfService {
     clientId: string,
     options: { mode?: 'FULL' | 'PAYMENTS'; startDate?: Date; endDate?: Date } = {},
   ) {
-    const { mode = 'FULL', startDate, endDate } = options;
+    const { mode = 'FULL', startDate } = options;
+    // A date picked as "till 9 Dec" means the whole of the 9th. A bare date
+    // parses to midnight, which would drop every entry made that day.
+    const endDate = options.endDate ? new Date(options.endDate) : undefined;
+    if (endDate) endDate.setUTCHours(23, 59, 59, 999);
+    /** One filter holding both ends; two spreads on the same key overwrite each other. */
+    const within = (from?: Date, to?: Date) => (from || to ? { ...(from && { gte: from }), ...(to && { lte: to }) } : undefined);
     const client = await this.prisma.client.findUnique({
       where: { id: clientId },
       include: { addresses: true },
@@ -974,8 +980,7 @@ export class InvoicePdfService {
           clientId,
           direction: 'INCOMING',
           deletedAt: null,
-          ...(startDate && { paymentDate: { gte: startDate } }),
-          ...(endDate && { paymentDate: { lte: endDate } }),
+          ...(within(startDate, endDate) && { paymentDate: within(startDate, endDate) }),
         },
         include: {
           invoice: { select: { id: true, number: true, total: true } },
@@ -1005,14 +1010,30 @@ export class InvoicePdfService {
       };
     }
 
+    // What the client already owed when the period began, so the running
+    // balance starts from the truth rather than from zero.
+    let openingBalance = 0;
+    if (startDate) {
+      const [billedBefore, paidBefore] = await Promise.all([
+        this.prisma.invoice.aggregate({
+          where: { clientId, type: 'SALE', deletedAt: null, issueDate: { lt: startDate } },
+          _sum: { total: true },
+        }),
+        this.prisma.payment.aggregate({
+          where: { clientId, direction: 'INCOMING', deletedAt: null, paymentDate: { lt: startDate } },
+          _sum: { amount: true },
+        }),
+      ]);
+      openingBalance = Number(billedBefore._sum.total ?? 0) - Number(paidBefore._sum.amount ?? 0);
+    }
+
     const [invoices, payments] = await Promise.all([
       this.prisma.invoice.findMany({
         where: {
           clientId,
           type: 'SALE',
           deletedAt: null,
-          ...(startDate && { issueDate: { gte: startDate } }),
-          ...(endDate && { issueDate: { lte: endDate } }),
+          ...(within(startDate, endDate) && { issueDate: within(startDate, endDate) }),
         },
         select: { id: true, number: true, issueDate: true, total: true },
         orderBy: { issueDate: 'asc' },
@@ -1022,8 +1043,7 @@ export class InvoicePdfService {
           clientId,
           direction: 'INCOMING',
           deletedAt: null,
-          ...(startDate && { paymentDate: { gte: startDate } }),
-          ...(endDate && { paymentDate: { lte: endDate } }),
+          ...(within(startDate, endDate) && { paymentDate: within(startDate, endDate) }),
         },
         select: { id: true, number: true, paymentDate: true, amount: true, invoice: { select: { number: true } } },
         orderBy: { paymentDate: 'asc' },
@@ -1050,7 +1070,7 @@ export class InvoicePdfService {
 
     raw.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
-    let current = 0;
+    let current = openingBalance;
     const entries = raw.map((r) => {
       current = current + r.debit - r.credit;
       return { ...r, runningBalance: current };
@@ -1061,7 +1081,7 @@ export class InvoicePdfService {
       mode: 'FULL' as const,
       startDate: startDate ? startDate.toISOString() : null,
       endDate: endDate ? endDate.toISOString() : null,
-      openingBalance: 0,
+      openingBalance,
       entries,
       totalBilled: entries.reduce((s, e) => s + e.debit, 0),
       totalPaid: entries.reduce((s, e) => s + e.credit, 0),
@@ -1098,13 +1118,84 @@ export class InvoicePdfService {
       { label: 'Client / Account', rows: [{ text: client.name, bold: true }, ...(client.phone ? [{ text: client.phone }] : [])] },
       [
         { label: 'Date', value: this.fmtDate(new Date()) },
-        { label: 'Total Invoiced', value: money(data.totalBilled) },
-        { label: 'Total Paid', value: money(data.totalPaid) },
-        { label: 'Outstanding Balance', value: money(data.closingBalance) },
+        ...((data as any).mode === 'PAYMENTS'
+          ? [
+              { label: 'Payments Received', value: String((data as any).totalPaymentsCount) },
+              { label: 'Total Paid', value: money((data as any).totalAmountPaid) },
+            ]
+          : [
+              { label: 'Total Invoiced', value: money((data as any).totalBilled) },
+              { label: 'Total Paid', value: money((data as any).totalPaid) },
+              { label: 'Outstanding Balance', value: money((data as any).closingBalance) },
+            ]),
       ],
       'Account Summary',
       theme,
     );
+
+    // Transactions. Two shapes: the ledger (invoices out, payments in, running
+    // balance) or just the payments received.
+    const d: any = data;
+    const isPayments = d.mode === 'PAYMENTS';
+    const cols: any = isPayments
+      ? { date: 45, ref: 120, mid: 215, inv: 350, amt: width - 45 }
+      : { date: 45, ref: 120, mid: 215, debit: 380, credit: 450, bal: width - 45 };
+    const drawHead = () => {
+      page.drawLine({ start: { x: 35, y: y + 2 }, end: { x: width - 35, y: y + 2 }, thickness: 1, color: theme.primary });
+      y -= 14;
+      page.drawText('Date', { x: cols.date, y, size: 9.5, font: bold, color: theme.primary });
+      page.drawText(isPayments ? 'Payment #' : 'Reference', { x: cols.ref, y, size: 9.5, font: bold, color: theme.primary });
+      if (isPayments) {
+        page.drawText('Method', { x: cols.mid, y, size: 9.5, font: bold, color: theme.primary });
+        page.drawText('Invoice', { x: (cols as any).inv, y, size: 9.5, font: bold, color: theme.primary });
+        rightAt('Amount', cols.amt, y, 9.5, bold, theme.primary);
+      } else {
+        page.drawText('Type', { x: cols.mid, y, size: 9.5, font: bold, color: theme.primary });
+        rightAt('Billed', (cols as any).debit, y, 9.5, bold, theme.primary);
+        rightAt('Paid', (cols as any).credit, y, 9.5, bold, theme.primary);
+        rightAt('Balance', (cols as any).bal, y, 9.5, bold, theme.primary);
+      }
+      y -= 8;
+      page.drawLine({ start: { x: 35, y }, end: { x: width - 35, y }, thickness: 0.5, color: theme.light });
+      y -= 16;
+    };
+    const newPage = () => {
+      page = pdf.addPage([595, 842]);
+      y = 780;
+      drawHead();
+    };
+    drawHead();
+
+    if (!isPayments && d.startDate) {
+      page.drawText('Balance brought forward', { x: cols.ref, y, size: 10, font, color: theme.gray });
+      rightAt(money(d.openingBalance), (cols as any).bal, y, 10, bold, theme.dark);
+      y -= 18;
+    }
+
+    const rows: any[] = d.entries ?? [];
+    if (rows.length === 0) {
+      page.drawText('No activity in this period.', { x: cols.date, y, size: 10, font, color: theme.gray });
+      y -= 18;
+    }
+    for (const e of rows) {
+      if (y < 160) newPage();
+      page.drawText(this.fmtDate(e.date), { x: cols.date, y, size: 9.5, font, color: theme.dark });
+      const ref = String(e.number ?? e.ref ?? '');
+      page.drawText(ref.length > 16 ? ref.slice(0, 16) + '…' : ref, { x: cols.ref, y, size: 9.5, font, color: theme.dark });
+      if (isPayments) {
+        page.drawText(String(e.method ?? '').replace(/_/g, ' '), { x: cols.mid, y, size: 9.5, font, color: theme.dark });
+        page.drawText(String(e.invoiceNumber ?? '—'), { x: (cols as any).inv, y, size: 9.5, font, color: theme.dark });
+        rightAt(money(e.amount), cols.amt, y, 9.5, bold, theme.dark);
+      } else {
+        page.drawText(e.type === 'INVOICE' ? 'Invoice' : 'Payment', { x: cols.mid, y, size: 9.5, font, color: theme.dark });
+        if (e.debit) rightAt(money(e.debit), (cols as any).debit, y, 9.5, font, theme.dark);
+        if (e.credit) rightAt(money(e.credit), (cols as any).credit, y, 9.5, font, theme.dark);
+        rightAt(money(e.runningBalance), (cols as any).bal, y, 9.5, bold, theme.dark);
+      }
+      y -= 6;
+      page.drawLine({ start: { x: 45, y }, end: { x: width - 45, y }, thickness: 0.5, color: theme.light });
+      y -= 14;
+    }
 
     this.footer(
       page,
