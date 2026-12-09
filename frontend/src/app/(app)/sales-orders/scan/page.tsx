@@ -7,31 +7,13 @@ import { toast } from 'sonner';
 import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Keyboard, Loader2, Plus, ScanLine, Trash2 } from 'lucide-react';
 import { api, errMsg, fmtMoney } from '../../../../lib/api';
 import { SCAN_HANDOFF_KEY, type ScannedUnit } from '../../../../lib/scan-handoff';
+import { beep } from '../../../../lib/scan-feedback';
 import { extractSerial } from '../../../../lib/serial';
 import { cn } from '../../../../lib/utils';
 import { Button } from '../../../../components/ui/button';
 import { Input } from '../../../../components/ui/input';
 import { Card, CardContent } from '../../../../components/ui/card';
 import StatusChip from '../../../../components/status-chip';
-
-/** Short tone per scan: a desktop scanner gives no haptics, and eyes are on the item. */
-function beep(ok: boolean) {
-  try {
-    const Ctx = window.AudioContext || (window as any).webkitAudioContext;
-    const ctx = new Ctx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.frequency.value = ok ? 880 : 220;
-    osc.type = ok ? 'sine' : 'square';
-    gain.gain.value = 0.08;
-    osc.connect(gain).connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + (ok ? 0.08 : 0.25));
-    osc.onended = () => void ctx.close();
-  } catch {
-    /* audio blocked until first interaction; the panel still shows the result */
-  }
-}
 
 /** Only stock on the shelf can be put on a new order. */
 const SELLABLE = 'IN_STOCK';

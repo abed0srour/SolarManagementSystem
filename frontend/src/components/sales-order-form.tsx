@@ -8,6 +8,7 @@ import { ArrowLeft, Receipt } from 'lucide-react';
 import { api, errMsg, fmtMoney } from '../lib/api';
 import { cn } from '../lib/utils';
 import { invalidateCache } from '../lib/cache';
+import { stashPendingSerials, type ScannedUnit } from '../lib/scan-handoff';
 import ConfirmDialog from './confirm-dialog';
 import Field from './form-field';
 import LineItemsEditor, { LineItem, belowCostLines, belowCostLoss, emptyLine, hasInvalidLine, linesFromStored, toItemsPayload } from './line-items-editor';
@@ -42,6 +43,8 @@ interface Props {
    * existing order loads its own lines and must not be overwritten.
    */
   initialLines?: LineItem[];
+  /** Units scanned to build this order; their serials are remembered for confirm. */
+  scannedUnits?: ScannedUnit[];
 }
 
 /**
@@ -55,6 +58,7 @@ export default function SalesOrderForm({
   lockedClientId,
   returnTo = '/sales-orders',
   initialLines,
+  scannedUnits,
 }: Props) {
   const t = useTranslations();
   const router = useRouter();
@@ -181,7 +185,15 @@ export default function SalesOrderForm({
         items: toItemsPayload(lines),
       };
       if (editing) await api.patch(`/sales-orders/${orderId}`, payload);
-      else await api.post('/sales-orders', payload);
+      else {
+        const { data: created } = await api.post('/sales-orders', payload);
+        // Remember which units were scanned, but only those still on the order
+        // after any edits to the lines.
+        if (created?.id && scannedUnits?.length) {
+          const onOrder = new Set(lines.map((l) => l.product?.id).filter(Boolean));
+          stashPendingSerials(created.id, scannedUnits.filter((u) => onOrder.has(u.productId)));
+        }
+      }
       // An order moves stock and touches the client's balance.
       invalidateCache('sales-orders', 'products', 'clients', 'inventory');
       toast.success(t('common.saved'));

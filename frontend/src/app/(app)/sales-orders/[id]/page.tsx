@@ -26,6 +26,8 @@ import StatusChip from '../../../../components/status-chip';
 import ConfirmDialog from '../../../../components/confirm-dialog';
 import EntityLink, { linkTo } from '../../../../components/entity-link';
 import SerialSelector from '../../../../components/serial-selector';
+import SerialScanBar from '../../../../components/serial-scan-bar';
+import { clearPendingSerials, pendingSerialsFor } from '../../../../lib/scan-handoff';
 import Field from '../../../../components/form-field';
 import { Button } from '../../../../components/ui/button';
 import { Input } from '../../../../components/ui/input';
@@ -92,6 +94,7 @@ export default function SalesOrderDetailPage() {
         .map(([productId, serialNumbers]) => ({ productId, serialNumbers }));
       await api.post(`/sales-orders/${so.id}/confirm`, { serialAssignments: serialAssignments.length ? serialAssignments : undefined });
       toast.success(t('common.saved'));
+      clearPendingSerials(so.id);
       setConfirmOpen(false);
       load();
     } catch (e) {
@@ -197,7 +200,7 @@ export default function SalesOrderDetailPage() {
             </Button>
           )}
           {so.status === 'PENDING' && (
-            <Button size="sm" variant={so.openInvoice ? 'outline' : 'default'} onClick={() => { setSerialInputs({}); setConfirmOpen(true); }}>
+            <Button size="sm" variant={so.openInvoice ? 'outline' : 'default'} onClick={() => { setSerialInputs(pendingSerialsFor(so.id, so.items ?? [])); setConfirmOpen(true); }}>
               <CheckCircle2 /> {so.openInvoice ? t('orders.closeAndBill') : t('orders.confirmOrder')}
             </Button>
           )}
@@ -507,6 +510,15 @@ export default function SalesOrderDetailPage() {
           <DialogHeader><DialogTitle>{t('orders.assignSerials')} — {so.number}</DialogTitle></DialogHeader>
           <p className="text-xs text-muted-foreground">{t('orders.assignSerialsHint')}</p>
           <div className="space-y-4">
+            <SerialScanBar
+              items={unrecorded.map(({ item, remaining }) => ({
+                productId: item.productId,
+                quantity: remaining,
+                name: item.product?.name ?? '',
+              }))}
+              value={serialInputs}
+              onChange={setSerialInputs}
+            />
             {unrecorded.map(({ item, assigned, remaining }) => (
               <div key={item.id}>
                 <div className="mb-1.5 text-sm font-medium">
@@ -555,6 +567,13 @@ export default function SalesOrderDetailPage() {
           </DialogHeader>
 
           <div className="space-y-3">
+            <SerialScanBar
+              items={(so.items as any[])
+                .filter((i) => i.productId && i.product?.trackSerials && i.product?.requireSerialOnSale !== false)
+                .map((i) => ({ productId: i.productId, quantity: Number(i.quantity), name: i.product?.name ?? '' }))}
+              value={serialInputs}
+              onChange={setSerialInputs}
+            />
             <div className="divide-y overflow-hidden rounded-lg border">
               {so.items.map((i: any) => {
                 const needsSerials = i.product?.trackSerials && i.product?.requireSerialOnSale !== false;

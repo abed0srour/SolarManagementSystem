@@ -1422,6 +1422,10 @@
     "fromLabel": "from {label}"
   },
   "scanOrder": {
+    "scanBarPlaceholder": "Scan a serial to add it to its line",
+    "notOnOrder": "{serial} is a {product}, which is not on this order",
+    "lineFull": "{product} already has all {count} serials",
+    "addedTo": "{serial} added to {product}",
     "ready": "Ready — scan an item",
     "readyHint": "Point the scanner at the barcode or QR on the product",
     "duplicate": "Already scanned",
