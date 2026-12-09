@@ -1068,7 +1068,15 @@ export class InvoicePdfService {
       })),
     ];
 
-    raw.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    // Same-day entries: the invoice comes first, so a payment made the day an
+    // invoice was issued never shows the account as overpaid.
+    const dayKey = (d: any) => new Date(d).toISOString().slice(0, 10);
+    raw.sort(
+      (a, b) =>
+        dayKey(a.date).localeCompare(dayKey(b.date)) ||
+        (a.type === b.type ? 0 : a.type === 'INVOICE' ? -1 : 1) ||
+        new Date(a.date).getTime() - new Date(b.date).getTime(),
+    );
 
     let current = openingBalance;
     const entries = raw.map((r) => {
@@ -1104,7 +1112,11 @@ export class InvoicePdfService {
     const fonts = await this.embedFonts(pdf, theme.fontFamily);
     const { font, bold } = fonts;
     const width = page.getWidth();
-    const money = (n: any) => `$${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const money = (n: any) => {
+      const v = Number(n || 0);
+      return `${v < 0 ? '-' : ''}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    };
+    const shortDate = (d: any) => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
     const rightAt = (str: string, x: number, y: number, size: number, f: PDFFont, color = theme.dark) =>
       page.drawText(str, { x: x - f.widthOfTextAtSize(str, size), y, size, font: f, color });
 
@@ -1118,6 +1130,14 @@ export class InvoicePdfService {
       { label: 'Client / Account', rows: [{ text: client.name, bold: true }, ...(client.phone ? [{ text: client.phone }] : [])] },
       [
         { label: 'Date', value: this.fmtDate(new Date()) },
+        ...((data as any).startDate || (data as any).endDate
+          ? [
+              {
+                label: 'Period',
+                value: `${(data as any).startDate ? shortDate((data as any).startDate) : 'Start'} – ${(data as any).endDate ? shortDate((data as any).endDate) : 'Today'}`,
+              },
+            ]
+          : []),
         ...((data as any).mode === 'PAYMENTS'
           ? [
               { label: 'Payments Received', value: String((data as any).totalPaymentsCount) },
@@ -1138,11 +1158,12 @@ export class InvoicePdfService {
     const d: any = data;
     const isPayments = d.mode === 'PAYMENTS';
     const cols: any = isPayments
-      ? { date: 45, ref: 120, mid: 215, inv: 350, amt: width - 45 }
-      : { date: 45, ref: 120, mid: 215, debit: 380, credit: 450, bal: width - 45 };
+      ? { date: 45, ref: 125, mid: 215, inv: 350, amt: width - 45 }
+      : { date: 45, ref: 125, mid: 205, debit: 385, credit: 455, bal: width - 45 };
     const drawHead = () => {
-      page.drawLine({ start: { x: 35, y: y + 2 }, end: { x: width - 35, y: y + 2 }, thickness: 1, color: theme.primary });
-      y -= 14;
+      page.drawRectangle({ x: 35, y: y - 22, width: width - 70, height: 26, color: theme.band });
+      page.drawLine({ start: { x: 35, y: y + 4 }, end: { x: width - 35, y: y + 4 }, thickness: 1.5, color: theme.primary });
+      y -= 12;
       page.drawText('Date', { x: cols.date, y, size: 9.5, font: bold, color: theme.primary });
       page.drawText(isPayments ? 'Payment #' : 'Reference', { x: cols.ref, y, size: 9.5, font: bold, color: theme.primary });
       if (isPayments) {
@@ -1155,9 +1176,7 @@ export class InvoicePdfService {
         rightAt('Paid', (cols as any).credit, y, 9.5, bold, theme.primary);
         rightAt('Balance', (cols as any).bal, y, 9.5, bold, theme.primary);
       }
-      y -= 8;
-      page.drawLine({ start: { x: 35, y }, end: { x: width - 35, y }, thickness: 0.5, color: theme.light });
-      y -= 16;
+      y -= 20;
     };
     const newPage = () => {
       page = pdf.addPage([595, 842]);
@@ -1167,9 +1186,11 @@ export class InvoicePdfService {
     drawHead();
 
     if (!isPayments && d.startDate) {
-      page.drawText('Balance brought forward', { x: cols.ref, y, size: 10, font, color: theme.gray });
-      rightAt(money(d.openingBalance), (cols as any).bal, y, 10, bold, theme.dark);
-      y -= 18;
+      page.drawText('Balance brought forward', { x: cols.date, y, size: 9.5, font: bold, color: theme.gray });
+      rightAt(money(d.openingBalance), (cols as any).bal, y, 9.5, bold, theme.dark);
+      y -= 6;
+      page.drawLine({ start: { x: 45, y }, end: { x: width - 45, y }, thickness: 0.5, color: theme.light });
+      y -= 14;
     }
 
     const rows: any[] = d.entries ?? [];
@@ -1177,9 +1198,11 @@ export class InvoicePdfService {
       page.drawText('No activity in this period.', { x: cols.date, y, size: 10, font, color: theme.gray });
       y -= 18;
     }
+    let rowIdx = 0;
     for (const e of rows) {
       if (y < 160) newPage();
-      page.drawText(this.fmtDate(e.date), { x: cols.date, y, size: 9.5, font, color: theme.dark });
+      if (rowIdx++ % 2 === 1) page.drawRectangle({ x: 35, y: y - 8, width: width - 70, height: 20, color: theme.band });
+      page.drawText(shortDate(e.date), { x: cols.date, y, size: 9.5, font, color: theme.dark });
       const ref = String(e.number ?? e.ref ?? '');
       page.drawText(ref.length > 16 ? ref.slice(0, 16) + '…' : ref, { x: cols.ref, y, size: 9.5, font, color: theme.dark });
       if (isPayments) {
@@ -1187,7 +1210,7 @@ export class InvoicePdfService {
         page.drawText(String(e.invoiceNumber ?? '—'), { x: (cols as any).inv, y, size: 9.5, font, color: theme.dark });
         rightAt(money(e.amount), cols.amt, y, 9.5, bold, theme.dark);
       } else {
-        page.drawText(e.type === 'INVOICE' ? 'Invoice' : 'Payment', { x: cols.mid, y, size: 9.5, font, color: theme.dark });
+        page.drawText(e.type === 'INVOICE' ? 'Invoice' : e.invoiceNumber ? `Payment (${e.invoiceNumber})` : 'Payment', { x: cols.mid, y, size: 9.5, font, color: theme.dark });
         if (e.debit) rightAt(money(e.debit), (cols as any).debit, y, 9.5, font, theme.dark);
         if (e.credit) rightAt(money(e.credit), (cols as any).credit, y, 9.5, font, theme.dark);
         rightAt(money(e.runningBalance), (cols as any).bal, y, 9.5, bold, theme.dark);
@@ -1195,6 +1218,23 @@ export class InvoicePdfService {
       y -= 6;
       page.drawLine({ start: { x: 45, y }, end: { x: width - 45, y }, thickness: 0.5, color: theme.light });
       y -= 14;
+    }
+
+    // Closing line, so the last number on the page is the one that matters.
+    if (rows.length > 0) {
+      if (y < 160) newPage();
+      y -= 4;
+      page.drawLine({ start: { x: 35, y: y + 10 }, end: { x: width - 35, y: y + 10 }, thickness: 1.5, color: theme.primary });
+      if (isPayments) {
+        page.drawText(`Total received (${d.totalPaymentsCount})`, { x: cols.date, y: y - 6, size: 10.5, font: bold, color: theme.primary });
+        rightAt(money(d.totalAmountPaid), cols.amt, y - 6, 10.5, bold, theme.primary);
+      } else {
+        page.drawText('Closing balance', { x: cols.date, y: y - 6, size: 10.5, font: bold, color: theme.primary });
+        rightAt(money(d.totalBilled), cols.debit, y - 6, 9.5, bold, theme.dark);
+        rightAt(money(d.totalPaid), cols.credit, y - 6, 9.5, bold, theme.dark);
+        rightAt(money(d.closingBalance), cols.bal, y - 6, 10.5, bold, theme.primary);
+      }
+      y -= 22;
     }
 
     this.footer(
