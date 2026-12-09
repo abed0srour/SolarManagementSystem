@@ -1422,7 +1422,9 @@
     "fromLabel": "from {label}"
   },
   "scanOrder": {
-    "useCamera": "Use phone camera",
+    "ready": "Ready — scan an item",
+    "readyHint": "Point the scanner at the barcode or QR on the product",
+    "duplicate": "Already scanned",
     "action": "Scan items",
     "title": "Scan items to sell",
     "subtitle": "Scan each unit going out, then pick the customer and warehouse",
