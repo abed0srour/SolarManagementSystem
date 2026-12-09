@@ -611,6 +611,7 @@
     "viewPayments": "عرض الدفعات",
     "soldQty": "الكمية المباعة",
     "invoicePdf": "فاتورة PDF",
+    "printInvoice": "طباعة الفاتورة",
     "shareInvoice": "مشاركة عبر واتساب",
     "waInvoiceMessage": "مرحبًا، شكرًا لاختياركم! إليك فاتورة طلبك رقم {number}.\nالإجمالي: {total}\nالمبلغ المتبقي: {balance}{paidInFull, select, yes { (مدفوعة بالكامل)} other {}}\nنقدّر تعاملك معنا!",
     "onlyPendingEditable": "يمكن تعديل الطلبات المعلقة فقط",
