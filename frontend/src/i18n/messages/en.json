@@ -1422,6 +1422,7 @@
     "fromLabel": "from {label}"
   },
   "scanOrder": {
+    "useCamera": "Use phone camera",
     "action": "Scan items",
     "title": "Scan items to sell",
     "subtitle": "Scan each unit going out, then pick the customer and warehouse",
