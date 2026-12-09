@@ -101,7 +101,7 @@ export class PurchaseOrdersService {
     return { cancellable: reason === null, cancelBlockedReason: reason };
   }
 
-  findAll(query: {
+  async findAll(query: {
     search?: string;
     status?: string;
     paymentStatus?: string;
@@ -120,6 +120,19 @@ export class PurchaseOrdersService {
     // happened, so it is the wrong column to slice history by.
     Object.assign(where, dateWhere('createdAt', query.from, query.to));
     if (query.paymentStatus === 'UNPAID') where.paidAmount = { lte: 0 };
+    else if (query.paymentStatus === 'PARTIALLY_PAID') {
+      /*
+       * Partial depends on what is still owed after returns (total minus
+       * returned), which the database cannot subtract inside a filter. So the
+       * cheap test narrows to orders with some money paid, and
+       * the exact rule then decides among those.
+       */
+      const candidates = await this.prisma.purchaseOrder.findMany({
+        where: { deletedAt: where.deletedAt, paidAmount: { gt: 0 } },
+        select: { id: true, total: true, paidAmount: true, returnedAmount: true },
+      });
+      where.id = { in: candidates.filter((c) => this.paymentStatus(c) === 'PARTIALLY_PAID').map((c) => c.id) };
+    }
     if (query.supplierId) where.supplierId = query.supplierId;
     if (query.search) {
       where.OR = [
