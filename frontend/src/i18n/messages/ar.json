@@ -1422,6 +1422,10 @@
     "fromLabel": "من {label}"
   },
   "scanOrder": {
+    "scanBarPlaceholder": "امسح رقماً تسلسلياً لإضافته إلى سطره",
+    "notOnOrder": "{serial} هو {product} وهذا الصنف غير موجود في الطلب",
+    "lineFull": "{product} لديه كل الأرقام التسلسلية ({count}) بالفعل",
+    "addedTo": "تمت إضافة {serial} إلى {product}",
     "ready": "جاهز — امسح صنفاً",
     "readyHint": "وجّه الماسح نحو الباركود أو رمز QR على المنتج",
     "duplicate": "تم مسحه مسبقاً",

@@ -32,6 +32,8 @@ function linesFromUnits(units: ScannedUnit[]): LineItem[] {
 export default function NewSalesOrderPage() {
   const t = useTranslations();
   const [initialLines, setInitialLines] = useState<LineItem[] | null>(null);
+  /** Units scanned on the previous screen; their serials follow the order to confirm. */
+  const [scannedUnits, setScannedUnits] = useState<ScannedUnit[]>([]);
   /**
    * The handoff is destroyed as it is read, so this must happen exactly once.
    * StrictMode runs effects twice in development: the first pass consumed the
@@ -50,7 +52,9 @@ export default function NewSalesOrderPage() {
     if (consumedRef.current) return;
     consumedRef.current = true;
     const fromScan = new URLSearchParams(window.location.search).get('from') === 'scan';
-    setInitialLines(fromScan ? linesFromUnits(takeScannedUnits()) : []);
+    const units = fromScan ? takeScannedUnits() : [];
+    setScannedUnits(units);
+    setInitialLines(fromScan ? linesFromUnits(units) : []);
   }, []);
 
   return (
@@ -59,7 +63,7 @@ export default function NewSalesOrderPage() {
       {initialLines === null ? (
         <Skeleton className="h-96 w-full" />
       ) : (
-        <SalesOrderForm initialLines={initialLines} />
+        <SalesOrderForm initialLines={initialLines} scannedUnits={scannedUnits} />
       )}
     </div>
   );

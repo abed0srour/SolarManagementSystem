@@ -16,6 +16,8 @@ import StatusChip from '../../../components/status-chip';
 import Field from '../../../components/form-field';
 import EntityLink, { linkTo } from '../../../components/entity-link';
 import SerialSelector from '../../../components/serial-selector';
+import SerialScanBar from '../../../components/serial-scan-bar';
+import { clearPendingSerials, pendingSerialsFor } from '../../../lib/scan-handoff';
 import { Button } from '../../../components/ui/button';
 import { Input } from '../../../components/ui/input';
 import { FormattedNumberInput } from '../../../components/ui/formatted-number-input';
@@ -136,7 +138,8 @@ export default function SalesOrdersPage() {
   const openConfirm = async (row: any) => {
     const { data } = await api.get(`/sales-orders/${row.id}`);
     setConfirmFor(data);
-    setSerialInputs({});
+    // Serials scanned while the order was built come back pre-selected.
+    setSerialInputs(pendingSerialsFor(row.id, data.items ?? []));
   };
 
 /**
@@ -164,6 +167,7 @@ export default function SalesOrdersPage() {
         .map(([productId, serialNumbers]) => ({ productId, serialNumbers }));
       await api.post(`/sales-orders/${confirmFor.id}/confirm`, { serialAssignments: serialAssignments.length ? serialAssignments : undefined });
       toast.success(t('common.saved'));
+      clearPendingSerials(confirmFor.id);
       setConfirmFor(null);
       setRefreshKey((k) => k + 1);
     } catch (e) {
@@ -444,6 +448,13 @@ export default function SalesOrdersPage() {
           </DialogHeader>
 
           <div className="space-y-3">
+            <SerialScanBar
+              items={((confirmFor?.items ?? []) as any[])
+                .filter((i) => i.productId && i.product?.trackSerials && i.product?.requireSerialOnSale !== false)
+                .map((i) => ({ productId: i.productId, quantity: Number(i.quantity), name: i.product?.name ?? '' }))}
+              value={serialInputs}
+              onChange={setSerialInputs}
+            />
             <div className="divide-y overflow-hidden rounded-lg border">
               {(confirmFor?.items ?? []).map((i: any) => {
                 const needsSerials = i.product?.trackSerials && i.product?.requireSerialOnSale !== false;
