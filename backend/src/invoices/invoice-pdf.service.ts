@@ -624,7 +624,7 @@ export class InvoicePdfService {
     const rightAt = (str: string, x: number, y: number, size: number, f: PDFFont, color = theme.dark) =>
       page.drawText(str, { x: x - f.widthOfTextAtSize(str, size), y, size, font: f, color });
 
-    let y = await this.header(pdf, page, fonts, inv.type === 'SALE' ? 'Tax Invoice' : 'Purchase Invoice', company, theme);
+    let y = await this.header(pdf, page, fonts, inv.type === 'SALE' ? 'Invoice' : 'Purchase Invoice', company, theme);
 
     const party = inv.type === 'SALE' ? inv.client : inv.supplier;
     const partyRows: { text: string; bold?: boolean }[] = [{ text: party?.name ?? '—', bold: true }];

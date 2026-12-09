@@ -1136,7 +1136,7 @@ export default function ThemesPage() {
                           )}
                           style={{ color: pdfConfig.darkColor }}
                         >
-                          TAX INVOICE
+                          INVOICE
                         </div>
                         <div className="text-xs text-neutral-500 font-mono">#00014</div>
                       </div>
