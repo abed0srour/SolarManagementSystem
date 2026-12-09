@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import {
   ArrowDownLeft, ArrowUpRight, BadgeDollarSign, CheckCircle2, Clock, FileText, Mail, MapPin,
@@ -402,66 +402,110 @@ const ACTIVITY_STYLE: Record<string, { icon: any; className: string }> = {
  */
 function ActivityLog({ entries, available }: { entries: any[]; available?: number }) {
   const t = useTranslations();
-  // Twelve rather than the tables' ten: an activity row is a single line, so
-  // a page of them still fits without the card growing a scrollbar of its own.
+  const locale = useLocale();
+  // Twelve events a page: with day headings between them that is still short
+  // enough that the card does not grow a scrollbar of its own.
   const { page, setPage, slice, pageSize, total } = usePaged(entries, 12);
+
+  /*
+   * Grouped by local calendar day. The date is said once in a heading and each
+   * event keeps only its time, so a day with three events reads as one story
+   * rather than three timestamps to compare.
+   */
+  const days = useMemo(() => {
+    const groups: { key: string; label: string; items: any[] }[] = [];
+    for (const e of slice) {
+      const d = new Date(e.date);
+      const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+      let g = groups[groups.length - 1];
+      if (!g || g.key !== key) {
+        g = {
+          key,
+          label: d.toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
+          items: [],
+        };
+        groups.push(g);
+      }
+      g.items.push(e);
+    }
+    return groups;
+  }, [slice, locale]);
 
   if (entries.length === 0) {
     return <p className="py-8 text-center text-sm text-muted-foreground">{t('common.noRecords')}</p>;
   }
   return (
     <>
-    <ol className="relative space-y-1 py-2">
-      {slice.map((e) => {
-        const style = ACTIVITY_STYLE[e.type] ?? ACTIVITY_STYLE.INVOICE;
-        const Icon = style.icon;
-        return (
-          <li key={e.id} className="flex items-start gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-muted/50">
-            <span className={cn('mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full', style.className)}>
-              <Icon className="h-3.5 w-3.5" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span className="text-sm font-medium">{t(`suppliers.event.${e.type}`)}</span>
-                {e.number && (
-                  e.purchaseOrderId && (e.type === 'PURCHASE_ORDER' || e.type === 'GOODS_RECEIPT') ? (
-                    <EntityLink href={linkTo.purchaseOrder(e.purchaseOrderId)} mono>{e.number}</EntityLink>
-                  ) : (
-                    <span className="font-mono text-xs text-muted-foreground">{e.number}</span>
-                  )
-                )}
-                {/* Only a real document status goes through the chip — it
-                    translates from the shared status vocabulary, and a
-                    payment method fed to it renders as a missing key. */}
-                {e.status && <StatusChip status={e.status} />}
-                {e.method && (
-                  <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
-                    {e.type === 'RETURN' ? t(`purchaseReturns.${e.method}`) : t(`payments.${e.method}`)}
-                  </span>
-                )}
-              </div>
-              {e.detail && <p className="mt-0.5 truncate text-xs text-muted-foreground">{e.detail}</p>}
-            </div>
-            <div className="shrink-0 text-end">
-              {e.amount > 0 && (
-                <div
-                  className={cn(
-                    'text-sm font-semibold tabular-nums',
-                    e.direction === 'OUT' && 'text-amber-600 dark:text-amber-400',
-                    e.direction === 'IN' && 'text-green-600 dark:text-green-400',
-                  )}
-                >
-                  {e.direction === 'OUT' ? '−' : e.direction === 'IN' ? '+' : ''}
-                  {fmtMoney(e.amount)}
-                </div>
-              )}
-              <div className="text-xs text-muted-foreground">{fmtDateTime(e.date)}</div>
-            </div>
-          </li>
-        );
-      })}
-    </ol>
-    <Pager page={page} pageSize={pageSize} total={total} available={available} onPageChange={setPage} />
+      <div className="space-y-6 py-3">
+        {days.map((day) => (
+          <section key={day.key}>
+            <h3 className="mb-3 flex items-center gap-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              <span>{day.label}</span>
+              <span className="h-px flex-1 bg-border" />
+            </h3>
+            <ol>
+              {day.items.map((e, i) => {
+                const style = ACTIVITY_STYLE[e.type] ?? ACTIVITY_STYLE.INVOICE;
+                const Icon = style.icon;
+                const last = i === day.items.length - 1;
+                return (
+                  <li key={e.id} className="relative flex gap-3.5 pb-5 last:pb-0">
+                    {/* The thread joining one event to the next within a day. */}
+                    {!last && <span className="absolute start-[17px] top-10 bottom-1 w-px bg-border" aria-hidden />}
+                    <span
+                      className={cn(
+                        'z-[1] flex h-9 w-9 shrink-0 items-center justify-center rounded-full ring-4 ring-card',
+                        style.className,
+                      )}
+                    >
+                      <Icon className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0 flex-1 pt-0.5">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <span className="text-sm font-semibold">{t(`suppliers.event.${e.type}`)}</span>
+                        {e.number &&
+                          (e.purchaseOrderId && (e.type === 'PURCHASE_ORDER' || e.type === 'GOODS_RECEIPT') ? (
+                            <EntityLink href={linkTo.purchaseOrder(e.purchaseOrderId)} mono>{e.number}</EntityLink>
+                          ) : (
+                            <span className="font-mono text-xs text-muted-foreground">{e.number}</span>
+                          ))}
+                        {/* Only a real document status goes through the chip — it
+                            translates from the shared status vocabulary, and a
+                            payment method fed to it renders as a missing key. */}
+                        {e.status && <StatusChip status={e.status} />}
+                        {e.method && (
+                          <span className="rounded-md border bg-muted/50 px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                            {e.type === 'RETURN' ? t(`purchaseReturns.${e.method}`) : t(`payments.${e.method}`)}
+                          </span>
+                        )}
+                      </div>
+                      {e.detail && <p className="mt-0.5 truncate text-xs text-muted-foreground">{e.detail}</p>}
+                    </div>
+                    <div className="shrink-0 pt-0.5 text-end">
+                      {e.amount > 0 ? (
+                        <div
+                          className={cn(
+                            'text-sm font-semibold tabular-nums',
+                            e.direction === 'OUT' && 'text-amber-600 dark:text-amber-400',
+                            e.direction === 'IN' && 'text-green-600 dark:text-green-400',
+                          )}
+                        >
+                          {e.direction === 'OUT' ? '−' : e.direction === 'IN' ? '+' : ''}
+                          {fmtMoney(e.amount)}
+                        </div>
+                      ) : null}
+                      <div className="text-xs tabular-nums text-muted-foreground">
+                        {new Date(e.date).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
+        ))}
+      </div>
+      <Pager page={page} pageSize={pageSize} total={total} available={available} onPageChange={setPage} />
     </>
   );
 }
