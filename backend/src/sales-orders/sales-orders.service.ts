@@ -218,6 +218,10 @@ export class SalesOrdersService {
     // paid nothing — expressible as a relation filter without raw SQL.
     if (query.paymentStatus === 'UNPAID') {
       where.invoices = { every: { OR: [{ status: 'CANCELLED' }, { paidAmount: { lte: 0 } }] } };
+    } else if (query.paymentStatus === 'PARTIALLY_PAID') {
+      // Some money in, balance still owed. The invoice carries that state
+      // itself, kept current whenever a payment lands, so this needs no sums.
+      where.invoices = { some: { status: 'PARTIALLY_PAID' } };
     }
     if (query.clientId) where.clientId = query.clientId;
     if (query.search) {
