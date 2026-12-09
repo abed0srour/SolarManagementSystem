@@ -26,6 +26,37 @@ import { Textarea } from '../../../components/ui/textarea';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../../components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table';
 
+/** One row action: always drawn, greyed out and inert when the order's state forbids it. */
+function RowBtn({
+  enabled,
+  title,
+  className,
+  onClick,
+  children,
+}: {
+  enabled: boolean;
+  title: string;
+  className?: string;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      className={cn('h-8 w-8', className, !enabled && 'pointer-events-none opacity-25')}
+      disabled={!enabled}
+      title={title}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+    >
+      {children}
+    </Button>
+  );
+}
+
 export default function SalesOrdersPage() {
   const t = useTranslations();
   const router = useRouter();
@@ -312,119 +343,99 @@ export default function SalesOrdersPage() {
           },
           {
             key: 'actions', label: '',
-            render: (r) => (
-              <div className="flex justify-end gap-1">
-                {!settledByRefund(r) && (
-                  <>
-                    {r.status === 'PENDING' && (
-                      <Button variant="ghost" size="icon" className="h-8 w-8" title={t('common.edit')} onClick={(e) => { e.stopPropagation(); router.push(`/sales-orders/${r.id}/edit`); }}>
-                        <Pencil />
-                      </Button>
-                    )}
-                    {/* Closing a tab is confirming it, so the two share a
-                        button — only the wording changes, because "confirm"
-                        and "close this tab and bill it" are the same act. */}
-                    {r.status === 'PENDING' && (
-                      <Button variant="ghost" size="icon" className="h-8 w-8 text-primary" title={isOpen(r) ? t('orders.closeAndBill') : t('orders.confirmOrder')} onClick={(e) => { e.stopPropagation(); openConfirm(r); }}>
-                        <CheckCircle2 />
-                      </Button>
-                    )}
-                    {/* Take it off the tab list without billing it: the
-                        customer left it for later, and it becomes an ordinary
-                        pending order rather than something still being added to. */}
-                    {isOpen(r) && (
-                      <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground" title={t('orders.stopOpenInvoice')} onClick={(e) => { e.stopPropagation(); closeTab(r); }}>
-                        <Lock />
-                      </Button>
-                    )}
-                    {['CONFIRMED', 'PARTIALLY_DELIVERED'].includes(r.status) && (
-                      <Button variant="ghost" size="icon" className="h-8 w-8 text-primary" title={t('orders.deliver')} onClick={(e) => { e.stopPropagation(); openDeliver(r); }}>
-                        <Truck />
-                      </Button>
-                    )}
-                    {r.status !== 'CANCELLED' && Number(r.outstanding) > 0 && (
-                      <Button variant="ghost" size="icon" className="h-8 w-8 text-green-600 dark:text-green-400" title={t('orders.pay')} onClick={(e) => { e.stopPropagation(); openPay(r); }}>
-                        <Banknote />
-                      </Button>
-                    )}
-                    <Button
-                      variant="ghost" size="icon" className="h-8 w-8" title={t('orders.viewPayments')}
-                      onClick={(e) => { e.stopPropagation(); router.push(`/payments?salesOrderId=${r.id}&orderNumber=${encodeURIComponent(r.number)}`); }}
-                    >
-                      <CreditCard />
-                    </Button>
-                    {['CONFIRMED', 'PARTIALLY_DELIVERED', 'DELIVERED'].includes(r.status) && (
-                      <Button variant="ghost" size="icon" className="h-8 w-8 text-amber-600" title={t('refunds.newRefund')} onClick={(e) => { e.stopPropagation(); router.push(`/sales-orders/${r.id}/refund`); }}>
-                        <Undo2 />
-                      </Button>
-                    )}
-                    {r.status !== 'CANCELLED' && (
-                      <Button
-                        variant="ghost" size="icon" className="h-8 w-8 text-blue-600 dark:text-blue-400" title={t('orders.invoicePdf')}
-                        onClick={async (e) => {
-                          e.stopPropagation();
-                          try {
-                            await downloadFile(`/sales-orders/${r.id}/invoice-pdf`, `invoice-${r.number}.pdf`);
-                            setRefreshKey((k) => k + 1);
-                          } catch (err) {
-                            toast.error(errMsg(err));
-                          }
-                        }}
-                      >
-                        <FileDown />
-                      </Button>
-                    )}
-                    {r.status !== 'CANCELLED' && (
-                      <Button
-                        variant="ghost" size="icon" className="h-8 w-8 text-green-600 dark:text-green-400" title={t('orders.shareInvoice')}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          const balance = Number(r.outstanding ?? 0);
-                          const text = t('orders.waInvoiceMessage', {
-                            number: r.number,
-                            // The refunded total, so the customer is quoted the
-                            // bill the balance beneath it was worked out from.
-                            total: waMoney(r.netTotal ?? r.total),
-                            balance: waMoney(balance),
-                            // Under a cent is settled — the note says so rather than
-                            // leaving the customer to read "$0.00" and wonder.
-                            paidInFull: balance < 0.01 ? 'yes' : 'no',
-                          });
-                          // The chat opens with the greeting typed; the invoice PDF
-                          // is attached there by hand — wa.me cannot carry a file.
-                          if (!openWhatsApp(r.client?.phone, text)) toast.warning(t('common.waNoNumber'));
-                        }}
-                      >
-                        <MessageCircle />
-                      </Button>
-                    )}
-                  </>
-                )}
-                {r.cancellable && (
-                  <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive" title={t('orders.cancelOrder')} onClick={(e) => { e.stopPropagation(); setCancelTarget(r); }}>
+            // Every row carries the same buttons in the same places, so the
+            // column lines up and a glance down it shows what is possible on
+            // which order. What the order's state does not allow is greyed out
+            // rather than removed.
+            render: (r) => {
+              const live = !settledByRefund(r);
+              const cancelled = r.status === 'CANCELLED';
+              return (
+                <div className="flex justify-end gap-1">
+                  <RowBtn enabled={live && r.status === 'PENDING'} title={t('common.edit')}
+                    onClick={() => router.push(`/sales-orders/${r.id}/edit`)}>
+                    <Pencil />
+                  </RowBtn>
+                  {/* Closing a tab is confirming it, so the two share a button —
+                      only the wording changes, because "confirm" and "close this
+                      tab and bill it" are the same act. */}
+                  <RowBtn enabled={live && r.status === 'PENDING'} className="text-primary"
+                    title={isOpen(r) ? t('orders.closeAndBill') : t('orders.confirmOrder')}
+                    onClick={() => openConfirm(r)}>
+                    <CheckCircle2 />
+                  </RowBtn>
+                  {/* Take it off the tab list without billing it: the customer
+                      left it for later, and it becomes an ordinary pending order. */}
+                  <RowBtn enabled={live && isOpen(r)} className="text-muted-foreground"
+                    title={t('orders.stopOpenInvoice')} onClick={() => closeTab(r)}>
+                    <Lock />
+                  </RowBtn>
+                  <RowBtn enabled={live && ['CONFIRMED', 'PARTIALLY_DELIVERED'].includes(r.status)} className="text-primary"
+                    title={t('orders.deliver')} onClick={() => openDeliver(r)}>
+                    <Truck />
+                  </RowBtn>
+                  <RowBtn enabled={live && !cancelled && Number(r.outstanding) > 0}
+                    className="text-green-600 dark:text-green-400" title={t('orders.pay')} onClick={() => openPay(r)}>
+                    <Banknote />
+                  </RowBtn>
+                  <RowBtn enabled={live} title={t('orders.viewPayments')}
+                    onClick={() => router.push(`/payments?salesOrderId=${r.id}&orderNumber=${encodeURIComponent(r.number)}`)}>
+                    <CreditCard />
+                  </RowBtn>
+                  <RowBtn enabled={live && ['CONFIRMED', 'PARTIALLY_DELIVERED', 'DELIVERED'].includes(r.status)}
+                    className="text-amber-600" title={t('refunds.newRefund')}
+                    onClick={() => router.push(`/sales-orders/${r.id}/refund`)}>
+                    <Undo2 />
+                  </RowBtn>
+                  <RowBtn enabled={live && !cancelled} className="text-blue-600 dark:text-blue-400" title={t('orders.invoicePdf')}
+                    onClick={async () => {
+                      try {
+                        await downloadFile(`/sales-orders/${r.id}/invoice-pdf`, `invoice-${r.number}.pdf`);
+                        setRefreshKey((k) => k + 1);
+                      } catch (err) {
+                        toast.error(errMsg(err));
+                      }
+                    }}>
+                    <FileDown />
+                  </RowBtn>
+                  <RowBtn enabled={live && !cancelled} className="text-green-600 dark:text-green-400" title={t('orders.shareInvoice')}
+                    onClick={() => {
+                      const balance = Number(r.outstanding ?? 0);
+                      const text = t('orders.waInvoiceMessage', {
+                        number: r.number,
+                        // The refunded total, so the customer is quoted the bill
+                        // the balance beneath it was worked out from.
+                        total: waMoney(r.netTotal ?? r.total),
+                        balance: waMoney(balance),
+                        // Under a cent is settled — the note says so rather than
+                        // leaving the customer to read "$0.00" and wonder.
+                        paidInFull: balance < 0.01 ? 'yes' : 'no',
+                      });
+                      // The chat opens with the greeting typed; the invoice PDF is
+                      // attached there by hand — wa.me cannot carry a file.
+                      if (!openWhatsApp(r.client?.phone, text)) toast.warning(t('common.waNoNumber'));
+                    }}>
+                    <MessageCircle />
+                  </RowBtn>
+                  <RowBtn enabled={Boolean(r.cancellable)} className="text-muted-foreground hover:text-destructive"
+                    title={t('orders.cancelOrder')} onClick={() => setCancelTarget(r)}>
                     <XCircle />
-                  </Button>
-                )}
-                {/*
-                  Only a cancelled order can be removed, and every archived one
-                  is cancelled — so the actions above, all of which are gated on
-                  a live status, need no `archived` guard of their own. "View
-                  payments" is the exception that does render on a cancelled
-                  row: its payment history is still worth reading back on an
-                  order that was cancelled rather than refunded away.
-                */}
-                {!archived && r.status === 'CANCELLED' && (
-                  <Button variant="ghost" size="icon" className="h-8 w-8 text-red-600 dark:text-red-400" title={t('common.delete')} onClick={(e) => { e.stopPropagation(); setDeleteTarget(r); }}>
+                  </RowBtn>
+                  {/* Only a cancelled order can be removed, and every archived one
+                      is cancelled. */}
+                  <RowBtn enabled={!archived && cancelled} className="text-red-600 dark:text-red-400"
+                    title={t('common.delete')} onClick={() => setDeleteTarget(r)}>
                     <Trash2 />
-                  </Button>
-                )}
-                {archived && (
-                  <Button variant="ghost" size="icon" className="h-8 w-8 text-emerald-600 dark:text-emerald-400" title={t('common.restore')} onClick={(e) => { e.stopPropagation(); restore(r); }}>
-                    <RotateCcw />
-                  </Button>
-                )}
-              </div>
-            ),
+                  </RowBtn>
+                  {archived && (
+                    <RowBtn enabled className="text-emerald-600 dark:text-emerald-400"
+                      title={t('common.restore')} onClick={() => restore(r)}>
+                      <RotateCcw />
+                    </RowBtn>
+                  )}
+                </div>
+              );
+            },
           },
         ]}
       />
