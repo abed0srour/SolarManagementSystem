@@ -147,3 +147,31 @@ export async function openPdf(url: string) {
   }
 }
 
+/**
+ * Fetch a PDF and send it straight to the print dialog, without leaving the
+ * page or saving a file. Falls back to opening it in a tab if the browser
+ * won't print from the hidden frame.
+ */
+export async function printPdf(url: string) {
+  const res = await api.get(url, { responseType: 'blob' });
+  const blobUrl = URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
+  const iframe = document.createElement('iframe');
+  iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+  iframe.src = blobUrl;
+  const cleanup = () => {
+    setTimeout(() => {
+      iframe.remove();
+      URL.revokeObjectURL(blobUrl);
+    }, 60_000);
+  };
+  iframe.onload = () => {
+    try {
+      iframe.contentWindow?.focus();
+      iframe.contentWindow?.print();
+    } catch {
+      window.open(blobUrl, '_blank');
+    }
+    cleanup();
+  };
+  document.body.appendChild(iframe);
+}
