@@ -1404,6 +1404,10 @@
     "name": "Name"
   },
   "receive": {
+    "readyTitle": "Ready — scan a serial",
+    "readyHint": "Point the scanner at the barcode or QR on the unit",
+    "added": "Added",
+    "notAdded": "Not added",
     "cameraIdle": "Start the camera to scan, or type the serial below",
     "typeSerial": "Type or paste a serial",
     "scanned": "Scanned",
