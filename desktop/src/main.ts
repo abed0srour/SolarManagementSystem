@@ -1,12 +1,13 @@
 import { randomBytes } from 'crypto';
 import { spawn } from 'child_process';
-import { closeSync, existsSync, mkdirSync, openSync } from 'fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync } from 'fs';
 import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } from 'electron';
 import { join } from 'path';
 import { DesktopConfig, loadConfig } from './config';
 import { PostgresManager } from './postgres-manager';
 import { Supervisor, SupervisorStatus } from './supervisor';
 import { loadOrCreateVaultKey } from './vault-key';
+import { setupUpdater, UpdaterLike } from './updater';
 
 /**
  * The desktop shell. It starts the bundled Postgres, applies the schema, starts the NestJS backend in desktop
@@ -28,6 +29,12 @@ let controlToken = '';
 
 function log(line: string) {
   console.log(`[desktop] ${line}`);
+  // A packaged app has no console: keep the shell's own notes (restarts, migrations, updates) in a file too.
+  try {
+    appendFileSync(join(app.getPath('userData'), 'desktop.log'), `${new Date().toISOString()} ${line}\n`);
+  } catch {
+    /* logging must never break the app */
+  }
 }
 
 // One copy per Windows user: a second would fight over the same ports and data folder.
@@ -185,6 +192,22 @@ async function boot() {
   });
   win.on('closed', () => (win = null));
   await win.loadURL(cfg.frontendUrl);
+
+  // Last, and never fatal: the app is already usable by now.
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { autoUpdater } = require('electron-updater') as { autoUpdater: UpdaterLike };
+    setupUpdater({
+      updater: autoUpdater,
+      isPackaged: app.isPackaged,
+      enabled: cfg.autoUpdate,
+      feedUrl: cfg.updateFeedUrl,
+      log,
+      ask: async (message, detail, yes, no) => (await dialog.showMessageBox({ type: 'info', buttons: [yes, no], defaultId: 0, cancelId: 1, message, detail })).response === 0,
+    });
+  } catch (e) {
+    log(`auto-update could not start: ${(e as Error).message}`);
+  }
 }
 
 async function offerRestart(what: string, sup: Supervisor, s: SupervisorStatus) {

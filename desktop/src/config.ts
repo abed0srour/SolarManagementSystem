@@ -15,11 +15,15 @@ export type DesktopConfig = {
   /** Supabase project URL and public (anon) key, for offline enrollment and re-checks. Both are public values. */
   supabaseUrl: string;
   supabaseAnonKey: string;
+  /** Opt-in: check for a new version a little after launch (installed app only). */
+  autoUpdate: boolean;
+  /** Optional update feed (plain web folder). Empty = the GitHub Releases feed baked into the installer. */
+  updateFeedUrl: string;
   /** Names of settings that are missing, so the app can say what is wrong instead of failing later. */
   missing: string[];
 };
 
-const FILE_KEYS = ['SYNC_CLOUD_URL', 'SUPABASE_URL', 'SUPABASE_ANON_KEY', 'DESKTOP_FRONTEND_URL'] as const;
+const FILE_KEYS = ['SYNC_CLOUD_URL', 'SUPABASE_URL', 'SUPABASE_ANON_KEY', 'DESKTOP_FRONTEND_URL', 'AUTO_UPDATE', 'UPDATE_FEED_URL'] as const;
 
 function port(raw: string | undefined, fallback: number): number {
   const n = Number(raw);
@@ -57,8 +61,12 @@ export function loadConfig(userDataDir: string, env: NodeJS.ProcessEnv, defaults
     syncCloudUrl: pick('SYNC_CLOUD_URL'),
     supabaseUrl: pick('SUPABASE_URL'),
     supabaseAnonKey: pick('SUPABASE_ANON_KEY'),
+    autoUpdate: false,
+    updateFeedUrl: '',
     missing: [],
   };
+  cfg.autoUpdate = ['1', 'true', 'yes'].includes(pick('AUTO_UPDATE').trim().toLowerCase());
+  cfg.updateFeedUrl = /^https:\/\//i.test(pick('UPDATE_FEED_URL')) ? pick('UPDATE_FEED_URL') : ''; // https only
   const explicitUrl = pick('DESKTOP_FRONTEND_URL');
   cfg.serveFrontend = !explicitUrl;
   cfg.frontendUrl = explicitUrl || `http://localhost:${cfg.frontendPort}` // Next redirects to 'localhost', so start there: one host, one cookie jar;
