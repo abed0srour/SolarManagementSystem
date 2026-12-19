@@ -35,6 +35,46 @@ interface CostPlan {
 interface Ctx {
   columns: Map<string, Set<string>>;
   costPlans: Map<string, CostPlan>;
+  /** Changes the desktop made through a foreign-key action; the cloud repeats them itself. Checked at the end. */
+  cascaded: SyncChangeRow[];
+  /** Single-column foreign keys by child table, with their ON DELETE rule ('c' cascade, 'n' set null). */
+  fks: Map<string, Array<{ col: string; parent: string; rule: string }>>;
+  /** `${table}#${id}` of every row this batch deletes. */
+  deletes: Set<string>;
+}
+
+/**
+ * True when the change is what a foreign-key action produces from a parent delete in this
+ * same batch: a child delete under ON DELETE CASCADE, or a child update that only nulls
+ * columns under ON DELETE SET NULL.
+ */
+function isCascadeInduced(change: SyncChangeRow, ctx: Ctx): boolean {
+  const old = change.oldRow;
+  const fks = ctx.fks.get(change.table);
+  if (!old || !fks || ctx.deletes.size === 0) return false;
+  const parentDeleted = (fk: { col: string; parent: string }) => old[fk.col] != null && String(old[fk.col]) !== change.rowId && ctx.deletes.has(`${fk.parent}#${String(old[fk.col])}`);
+  if (change.op === 'DELETE') return fks.some((fk) => fk.rule === 'c' && parentDeleted(fk));
+  const after = change.newRow ?? {};
+  const changed = Object.keys(after).filter((c) => JSON.stringify(old[c]) !== JSON.stringify(after[c]));
+  return (
+    changed.length > 0 &&
+    changed.every((c) => {
+      const fk = fks.find((f) => f.col === c && f.rule === 'n');
+      return !!fk && after[c] == null && parentDeleted(fk);
+    })
+  );
+}
+
+async function loadForeignKeys(client: PoolClient): Promise<Ctx['fks']> {
+  const r = await client.query(
+    `SELECT replace(c.conrelid::regclass::text, '"', '') AS child, a.attname AS col,
+            replace(c.confrelid::regclass::text, '"', '') AS parent, c.confdeltype::text AS rule
+       FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+      WHERE c.contype = 'f' AND array_length(c.conkey, 1) = 1 AND c.confdeltype IN ('c', 'n')`,
+  );
+  const map: Ctx['fks'] = new Map();
+  for (const row of r.rows) map.set(row.child, [...(map.get(row.child) ?? []), { col: row.col, parent: row.parent, rule: row.rule }]);
+  return map;
 }
 
 /**
@@ -84,11 +124,19 @@ export async function applyBatch(
         return { status: 'DUPLICATE' };
       }
 
-      const ctx: Ctx = { columns: new Map(), costPlans: await planCosts(client, batch) };
+      const deletes = new Set(batch.changes.filter((c) => c.op === 'DELETE').map((c) => `${c.table}#${c.rowId}`));
+      const ctx: Ctx = {
+        columns: new Map(),
+        costPlans: await planCosts(client, batch),
+        cascaded: [],
+        deletes,
+        fks: deletes.size > 0 ? await loadForeignKeys(client) : new Map(),
+      };
       for (const change of batch.changes) {
         await applyChange(client, tenantId, change, ctx);
       }
 
+      await verifyCascades(client, batch, ctx);
       if (hooks.beforeCommit) await hooks.beforeCommit();
       await client.query('COMMIT');
       return { status: 'APPLIED' };
@@ -216,6 +264,36 @@ function invariantViolation(table: string, cloud: Record<string, unknown>, local
   }
 }
 
+/**
+ * Every skipped cascade must really have happened in the cloud. If the cloud's foreign key did
+ * not do what the desktop's did, the two would silently diverge, so the batch is refused.
+ */
+async function verifyCascades(client: PoolClient, batch: SyncBatch, ctx: Ctx) {
+  for (const change of ctx.cascaded) {
+    const found = await client.query(`SELECT pg_temp.sync_norm(to_jsonb(t)) AS row FROM ${q(change.table)} t WHERE t."id" = $1`, [change.rowId]);
+    const row = found.rows[0]?.row as Record<string, unknown> | undefined;
+    if (change.op === 'DELETE') {
+      if (row) {
+        throw new Refusal(change, 'CASCADE_MISMATCH', `${change.table}#${change.rowId} was deleted by a cascade on the desktop but still exists in the cloud`, row);
+      }
+      continue;
+    }
+    if (!row) {
+      // Removed by a later delete in this same batch is fine.
+      if (batch.changes.some((c) => c.op === 'DELETE' && c.table === change.table && c.rowId === change.rowId)) continue;
+      throw new Refusal(change, 'CASCADE_MISMATCH', `${change.table}#${change.rowId} is missing in the cloud`);
+    }
+    const before = change.oldRow ?? {};
+    const after = change.newRow ?? {};
+    for (const col of Object.keys(after)) {
+      if (JSON.stringify(before[col]) === JSON.stringify(after[col])) continue;
+      if (JSON.stringify(row[col]) !== JSON.stringify(after[col])) {
+        throw new Refusal(change, 'CASCADE_MISMATCH', `${change.table}#${change.rowId}.${col} was changed by a cascade on the desktop but not in the cloud`, row);
+      }
+    }
+  }
+}
+
 async function applyChange(client: PoolClient, tenantId: string, change: SyncChangeRow, ctx: Ctx) {
   if (!(SYNC_ALLOWED_TABLES as readonly string[]).includes(change.table)) {
     throw new Refusal(change, 'TABLE_NOT_ALLOWED', change.table);
@@ -225,6 +303,13 @@ async function applyChange(client: PoolClient, tenantId: string, change: SyncCha
     if (row && row['tenantId'] !== tenantId) {
       throw new Refusal(change, 'TENANT_MISMATCH', `${change.table}#${change.rowId}`);
     }
+  }
+
+  // Made by ON DELETE CASCADE / SET NULL on the desktop: the cloud performs the same action when it
+  // applies the parent's delete. Replaying it would collide with that, so it is only checked afterwards.
+  if (change.op !== 'INSERT' && isCascadeInduced(change, ctx)) {
+    ctx.cascaded.push(change);
+    return;
   }
 
   const cols = await columnsOf(client, change.table, ctx.columns);
