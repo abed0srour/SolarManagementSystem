@@ -76,7 +76,10 @@ export class SyncService implements OnModuleDestroy {
         signal: AbortSignal.timeout(30_000),
       });
       if (!res.ok) throw new Error(`cloud answered ${res.status}`);
-      return (await res.json()) as T;
+      // The API wraps every reply as { success, data } (ResponseInterceptor); unwrap it.
+      const body = (await res.json()) as { success?: boolean; data?: T };
+      if (body && body.success === true && 'data' in body) return body.data as T;
+      throw new Error('cloud answered with an unexpected shape');
     };
     return {
       schema: async () => (await call<{ fingerprint: string }>('schema')).fingerprint,
