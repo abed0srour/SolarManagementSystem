@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { installNorm } from './normalize';
 import { schemaFingerprint } from './schema-fingerprint';
 import { SyncBatch, SyncChangeRow, SyncRunResult, SyncTransport } from './types';
 
@@ -87,10 +88,19 @@ export class SyncClient {
   }
 
   private async loadGroups(): Promise<Group[]> {
-    const res = await this.local.query(
-      `SELECT "seq"::int AS seq, "txid"::text AS txid, "table", "op", "rowId", "tenantId", "oldRow", "newRow"
-         FROM "SyncChange" WHERE "status" = 'PENDING' ORDER BY "seq"`,
-    );
+    // Numbers leave the database as strings so JavaScript never rounds them.
+    const conn = await this.local.connect();
+    let res;
+    try {
+      await installNorm(conn);
+      res = await conn.query(
+        `SELECT "seq"::int AS seq, "txid"::text AS txid, "table", "op", "rowId", "tenantId",
+                pg_temp.sync_norm("oldRow") AS "oldRow", pg_temp.sync_norm("newRow") AS "newRow", "meta"
+           FROM "SyncChange" WHERE "status" = 'PENDING' ORDER BY "seq"`,
+      );
+    } finally {
+      conn.release();
+    }
     const byTx = new Map<string, Group>();
     for (const r of res.rows) {
       let g = byTx.get(r.txid);
@@ -107,6 +117,7 @@ export class SyncClient {
         tenantId: r.tenantId,
         oldRow: r.oldRow,
         newRow: r.newRow,
+        meta: r.meta,
       });
     }
     return [...byTx.values()];

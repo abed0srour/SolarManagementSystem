@@ -8,6 +8,8 @@ export interface SyncChangeRow {
   tenantId: string | null;
   oldRow: Record<string, unknown> | null;
   newRow: Record<string, unknown> | null;
+  /** Facts only the desktop knew at capture time (e.g. stock on hand before a receipt). */
+  meta?: Record<string, string> | null;
 }
 
 export interface SyncBatch {

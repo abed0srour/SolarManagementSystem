@@ -1,4 +1,5 @@
 import { ChildProcess, spawn } from 'child_process';
+import { weightedAverageCost } from '../../common/costing';
 import { closeSync, existsSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, resolve } from 'path';
@@ -161,10 +162,28 @@ INSERT INTO "Product" ("id","sku","name","subCategoryId","costPrice","salePrice"
  * does: one transaction touching the order, its item, a goods receipt, stock and
  * the product's weighted-average cost.
  */
-export async function createAndReceivePo(local: Pool, n: number, qty = 10) {
+export async function createAndReceivePo(local: Pool, n: number, qty = 10, unitCost = 100 + n, withHistory = false) {
   const c = await local.connect();
   try {
     await c.query('BEGIN');
+    // Cost first, against pre-receipt stock, exactly as the service orders it.
+    const before = await c.query(
+      `SELECT p."costPrice"::float8 AS cost, (SELECT COALESCE(sum("quantity"),0) FROM "StockLevel" WHERE "productId" = p."id")::float8 AS on_hand
+         FROM "Product" p WHERE p."id" = 'p1'`,
+    );
+    const newCost = weightedAverageCost({
+      onHand: before.rows[0].on_hand,
+      oldCost: before.rows[0].cost,
+      receivedQty: qty,
+      receivedUnitCost: unitCost,
+    });
+    await c.query(`UPDATE "Product" SET "costPrice" = $1 WHERE "id" = 'p1'`, [newCost]);
+    if (withHistory) {
+      await c.query(
+        `INSERT INTO "PriceHistory" ("id","productId","oldCostPrice","newCostPrice","reason","changedById","tenantId") VALUES ($1,'p1',$2,$3,'Weighted average','u1',$4)`,
+        [`ph${n}`, before.rows[0].cost, newCost, TENANT],
+      );
+    }
     await c.query(
       `INSERT INTO "PurchaseOrder" ("id","number","supplierId","warehouseId","createdById","tenantId","total","subtotal","status")
        VALUES ($1,$2,'s1','w1','u1',$3,$4,$4,'RECEIVED')`,
@@ -172,8 +191,8 @@ export async function createAndReceivePo(local: Pool, n: number, qty = 10) {
     );
     await c.query(
       `INSERT INTO "PurchaseOrderItem" ("id","purchaseOrderId","productId","quantity","unitCost","lineTotal","receivedQty","tenantId")
-       VALUES ($1,$2,'p1',$3,100,$4,$3,$5)`,
-      [`poi${n}`, `po${n}`, qty, qty * 100, TENANT],
+       VALUES ($1,$2,'p1',$3,$6,$4,$3,$5)`,
+      [`poi${n}`, `po${n}`, qty, qty * unitCost, TENANT, unitCost],
     );
     await c.query(
       `INSERT INTO "GoodsReceipt" ("id","purchaseOrderId","items","createdById","tenantId") VALUES ($1,$2,'[]'::jsonb,'u1',$3)`,
@@ -184,7 +203,6 @@ export async function createAndReceivePo(local: Pool, n: number, qty = 10) {
        ON CONFLICT ("productId","warehouseId") DO UPDATE SET "quantity" = "StockLevel"."quantity" + EXCLUDED."quantity"`,
       [`sl${n}`, qty, TENANT],
     );
-    await c.query(`UPDATE "Product" SET "costPrice" = "costPrice" + 1 WHERE "id" = 'p1'`);
     await c.query('COMMIT');
   } catch (e) {
     await c.query('ROLLBACK').catch(() => undefined);

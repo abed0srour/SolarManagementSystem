@@ -1,4 +1,4 @@
-import { applyWeightedAverageCost } from './costing';
+import { applyWeightedAverageCost, weightedAverageCost } from './costing';
 
 /**
  * A fake transaction client holding one product and one aggregate stock figure,
@@ -107,5 +107,18 @@ describe('applyWeightedAverageCost', () => {
     const { tx, writes } = makeTx(100, -5);
     await run(tx, 10, 200);
     expect(writes.product.costPrice).toBe(200);
+  });
+});
+
+describe('weightedAverageCost (shared with offline sync)', () => {
+  const f = (onHand: number, oldCost: number, receivedQty: number, receivedUnitCost: number) =>
+    weightedAverageCost({ onHand, oldCost, receivedQty, receivedUnitCost });
+
+  it('matches the averaging example', () => expect(f(4, 730, 10, 1467)).toBe(1256.43));
+  it('adopts the inbound cost when on hand is zero', () => expect(f(0, 999, 5, 300)).toBe(300));
+  it('treats negative on-hand as zero instead of skewing the average', () => expect(f(-7, 500, 5, 300)).toBe(300));
+  it('never divides by zero when nothing is received and nothing is on hand', () => {
+    expect(f(0, 500, 0, 300)).toBe(300);
+    expect(f(-3, 500, 0, 300)).toBe(300);
   });
 });

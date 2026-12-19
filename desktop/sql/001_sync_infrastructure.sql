@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS "SyncChange" (
   "error"     text,
   "createdAt" timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE "SyncChange" ADD COLUMN IF NOT EXISTS "meta" jsonb;
 CREATE INDEX IF NOT EXISTS "SyncChange_status_seq_idx" ON "SyncChange" ("status", "seq");
 
 -- Cloud side: batches already applied. The id is what makes a resend a no-op.
@@ -84,6 +85,7 @@ DECLARE
   v_old jsonb;
   v_new jsonb;
   v_row jsonb;
+  v_meta jsonb;
 BEGIN
   -- Rows written by the sync agent itself (a pull) must not be logged again.
   IF current_setting('sync.applying', true) = 'on' THEN
@@ -97,9 +99,17 @@ BEGIN
     RETURN NULL;
   END IF;
 
+  -- A weighted-average cost change depends on how much stock was on hand when it
+  -- was made. The cloud re-derives the cost from ITS stock, so record this one.
+  IF TG_TABLE_NAME = 'Product' AND TG_OP = 'UPDATE'
+     AND (v_old ->> 'costPrice')::numeric IS DISTINCT FROM (v_new ->> 'costPrice')::numeric THEN
+    v_meta := jsonb_build_object('onHandBefore',
+      (SELECT COALESCE(sum("quantity"), 0) FROM "StockLevel" WHERE "productId" = NEW."id")::text);
+  END IF;
+
   v_row := COALESCE(v_new, v_old);
-  INSERT INTO "SyncChange" ("txid", "table", "op", "rowId", "tenantId", "oldRow", "newRow")
-  VALUES (txid_current(), TG_TABLE_NAME, TG_OP, v_row ->> 'id', v_row ->> 'tenantId', v_old, v_new);
+  INSERT INTO "SyncChange" ("txid", "table", "op", "rowId", "tenantId", "oldRow", "newRow", "meta")
+  VALUES (txid_current(), TG_TABLE_NAME, TG_OP, v_row ->> 'id', v_row ->> 'tenantId', v_old, v_new, v_meta);
   RETURN NULL;
 END
 $$;
