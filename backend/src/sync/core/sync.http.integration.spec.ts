@@ -232,4 +232,87 @@ d('offline sync over HTTP', () => {
     expect(await count(local, `SELECT count(*) n FROM "Category" WHERE "id" = 'online_cat'`)).toBe(1);
     expect((await call(desktopUrl, 'POST', 'pull', ADMIN)).json.data).toMatchObject({ status: 'OK', applied: 0 });
   });
+
+  it('auto-sync over HTTP: a burst of triggers becomes one cycle, overlapping manual syncs never double-send, and the status shows it', async () => {
+    process.env.SYNC_DEBOUNCE_MS = '60';
+    process.env.SYNC_MAX_WAIT_MS = '300';
+    try {
+      expect((await call(desktopUrl, 'POST', 'bootstrap', ADMIN)).json.data).toMatchObject({ status: 'OK' });
+      await local.query(`UPDATE "Category" SET "name" = 'Edited offline' WHERE "id" = 'c1'`);
+      expect((await call(desktopUrl, 'GET', 'status', ADMIN)).json.data).toMatchObject({ pending: 1, conflicts: 0, auto: { state: 'idle' } });
+
+      // The connection flaps: twenty "back online" signals in a row.
+      const answers = await Promise.all(Array.from({ length: 20 }, () => call(desktopUrl, 'POST', 'auto', ADMIN)));
+      expect(answers.every((a) => a.status === 201 && ['waiting', 'syncing', 'idle'].includes(a.json.data.state))).toBe(true);
+      for (let i = 0; i < 100; i++) {
+        const s = (await call(desktopUrl, 'GET', 'status', ADMIN)).json.data;
+        if (s.pending === 0 && s.auto.state === 'idle' && s.auto.outcome === 'OK') break;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      const done = (await call(desktopUrl, 'GET', 'status', ADMIN)).json.data;
+      expect(done).toMatchObject({ pending: 0, parked: 0, conflicts: 0, auto: { state: 'idle', outcome: 'OK', error: null } });
+      expect((await cloud.query(`SELECT "name" FROM "Category" WHERE "id" = 'c1'`)).rows[0].name).toBe('Edited offline');
+      expect(await count(cloud, `SELECT count(*) n FROM "SyncAppliedBatch"`)).toBe(1); // sent once, not twenty times
+
+      // Manual Sync pressed several times at once while another change is waiting: still sent exactly once.
+      await local.query(`UPDATE "Category" SET "name" = 'Edited again' WHERE "id" = 'c1'`);
+      const runs = await Promise.all(Array.from({ length: 6 }, () => call(desktopUrl, 'POST', 'run', ADMIN)));
+      expect(runs.every((r) => r.status === 201)).toBe(true);
+      expect(await count(cloud, `SELECT count(*) n FROM "SyncAppliedBatch"`)).toBe(2);
+      expect((await cloud.query(`SELECT "name" FROM "Category" WHERE "id" = 'c1'`)).rows[0].name).toBe('Edited again');
+
+      // Same guards as every other sync endpoint.
+      expect((await call(desktopUrl, 'POST', 'auto')).status).toBe(401);
+      expect((await call(desktopUrl, 'POST', 'auto', STAFF)).status).toBe(403);
+      delete process.env.DESKTOP_MODE;
+      expect((await call(desktopUrl, 'POST', 'auto', ADMIN)).status).toBe(404);
+    } finally {
+      process.env.DESKTOP_MODE = '1';
+      delete process.env.SYNC_DEBOUNCE_MS;
+      delete process.env.SYNC_MAX_WAIT_MS;
+    }
+  });
+
+  it('conflict endpoints: list with a field diff, Retry, Keep cloud, and the same guards as the rest of /sync', async () => {
+    expect((await call(desktopUrl, 'POST', 'bootstrap', ADMIN)).json.data).toMatchObject({ status: 'OK' });
+    await local.query(`UPDATE "Category" SET "name" = 'Desktop name' WHERE "id" = 'c1'`);
+    await cloud.query(`UPDATE "Category" SET "name" = 'Cloud name' WHERE "id" = 'c1'`);
+    expect((await call(desktopUrl, 'POST', 'run', ADMIN)).json.data).toMatchObject({ status: 'PARKED' });
+    expect((await call(desktopUrl, 'GET', 'status', ADMIN)).json.data).toMatchObject({ parked: 1, conflicts: 1 });
+
+    expect((await call(desktopUrl, 'GET', 'conflicts')).status).toBe(401);
+    expect((await call(desktopUrl, 'GET', 'conflicts', STAFF)).status).toBe(403);
+    const list = await call(desktopUrl, 'GET', 'conflicts', ADMIN);
+    expect(list.status).toBe(200);
+    const [item] = list.json.data;
+    expect(item).toMatchObject({ kind: 'CONFLICT', code: 'CLOUD_CHANGED', cloudChecked: true });
+    expect(item.changes[0]).toMatchObject({ table: 'Category', rowId: 'c1', refused: true });
+    expect(item.changes[0].fields).toEqual([{ column: 'name', base: 'Panels', mine: 'Desktop name', cloud: 'Cloud name', changedByMe: true, changedInCloud: true }]);
+
+    expect((await call(desktopUrl, 'POST', `conflicts/${item.id}/keep-cloud`, STAFF)).status).toBe(403);
+    expect((await call(desktopUrl, 'POST', 'conflicts/424242/keep-cloud', ADMIN)).status).toBe(404);
+    expect((await call(desktopUrl, 'POST', 'conflicts/abc/retry', ADMIN)).status).toBe(404);
+
+    // Retry without a fix: sent again, refused again, cloud untouched.
+    expect((await call(desktopUrl, 'POST', `conflicts/${item.id}/retry`, ADMIN)).json.data).toMatchObject({ status: 'OK', requeued: 1 });
+    expect((await call(desktopUrl, 'POST', 'run', ADMIN)).json.data).toMatchObject({ status: 'PARKED' });
+    expect((await cloud.query(`SELECT "name" FROM "Category" WHERE "id" = 'c1'`)).rows[0].name).toBe('Cloud name');
+
+    // Keep cloud with the cloud down: refused with 503 and nothing changes.
+    await cloudApp.close();
+    const [again] = (await call(desktopUrl, 'GET', 'conflicts', ADMIN)).json.data;
+    expect(again).toMatchObject({ cloudChecked: false });
+    expect((await call(desktopUrl, 'POST', `conflicts/${again.id}/keep-cloud`, ADMIN)).status).toBe(503);
+    expect((await call(desktopUrl, 'GET', 'status', ADMIN)).json.data).toMatchObject({ conflicts: 1 });
+
+    // Cloud back: Keep cloud finishes the job.
+    ({ app: cloudApp, url: cloudUrl } = await boot());
+    process.env.SYNC_CLOUD_URL = cloudUrl;
+    const kept = await call(desktopUrl, 'POST', `conflicts/${again.id}/keep-cloud`, ADMIN);
+    expect(kept.status).toBe(201);
+    expect(kept.json.data).toMatchObject({ status: 'OK', discarded: 1, applied: 1 });
+    expect((await local.query(`SELECT "name" FROM "Category" WHERE "id" = 'c1'`)).rows[0].name).toBe('Cloud name');
+    expect((await call(desktopUrl, 'GET', 'status', ADMIN)).json.data).toMatchObject({ parked: 0, conflicts: 0 });
+    expect((await call(desktopUrl, 'GET', 'conflicts', ADMIN)).json.data).toEqual([]);
+  });
 });

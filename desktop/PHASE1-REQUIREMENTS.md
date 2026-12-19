@@ -21,3 +21,15 @@ Decided at the end of Phase 0. None of these are optional.
 - Promote `SyncAppliedBatch` and `SyncConflict` to the cloud via a reviewed `supabase/migrations` file, only after staging validation and Phase 1 design. Not written yet, on purpose.
 - Electron app was never launched; `desktop/` was never typechecked.
 - `backup.service.ts` has no per-tenant snapshot function; Phase 1 initial-seed needs one.
+
+## Reminders for the staging migration (decided, not done)
+
+- `003_cloud_feed.sql` stays in `desktop/sql` and OUT of `supabase/migrations` until staging is ready.
+- The staging migration must add `SyncFeed` trimming: delete rows older than 30 days, and only rows every active device cursor has already passed (never trim past the oldest device's `pull.cursor`). A device that falls behind the trim point must re-bootstrap (new snapshot), so the pull needs a clear "cursor too old" answer first.
+- Benchmark the write overhead on staging before production: `SyncFeed` adds one extra row write per change, with triggers on 44 tables. Measure the busiest flows (POS sale, PO receiving) with and without the triggers.
+- `SyncAppliedBatch` / `SyncConflict` need the same reviewed migration; the cloud-side `SyncConflict` is audit only, the desktop's conflict screen works from its own parked changes.
+
+## Decisions
+
+- `profiles` stays cloud-only; offline sign-in is designed in Phase 2.
+- `backup.*` and `desktop.*` Setting keys never sync.

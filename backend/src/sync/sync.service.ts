@@ -2,6 +2,9 @@ import { Injectable, NotFoundException, OnModuleDestroy } from '@nestjs/common';
 import { Pool } from 'pg';
 import { randomUUID } from 'crypto';
 import { applyBatch, appliedBatchIds } from './core/apply';
+import { ConflictService } from './core/conflicts';
+import { CycleDetail, runCycle } from './core/cycle';
+import { CycleReport, SyncScheduler } from './core/scheduler';
 import { readFeed, readRows } from './core/feed';
 import { PullClient } from './core/pull-client';
 import { SnapshotLoader } from './core/snapshot-loader';
@@ -27,8 +30,10 @@ export const desktopMode = () => process.env.DESKTOP_MODE === '1';
 export class SyncService implements OnModuleDestroy {
   private cloudPool?: Pool;
   private localPool?: Pool;
+  private scheduler?: SyncScheduler;
 
   onModuleDestroy() {
+    this.scheduler?.dispose();
     void this.cloudPool?.end();
     void this.localPool?.end();
   }
@@ -135,19 +140,46 @@ export class SyncService implements OnModuleDestroy {
       schemaFingerprint(db),
     ]);
     const deferred = await db.query(`SELECT count(*)::int n FROM "SyncPullDeferred"`);
+    const conflicts = await db.query(`SELECT count(DISTINCT "txid")::int n FROM "SyncChange" WHERE status = 'PARKED'`);
+    const auto = this.autoSync().state();
     return {
       desktop: true,
       pending: pending.rows[0].n as number,
       parked: parked.rows[0].n as number,
+      conflicts: conflicts.rows[0].n as number,
       fingerprint,
       snapshotComplete: await snapshotComplete(db),
       deferred: deferred.rows[0].n as number,
+      auto: { state: auto.state, lastAt: auto.lastAt, outcome: auto.last?.outcome ?? null, error: auto.last?.error ?? null },
     };
   }
 
+  /**
+   * The one place automatic and manual syncing both go through, so a cycle can never overlap another one
+   * (a second window, a double click, a reconnect during a manual sync). It remembers the newest token, since
+   * a cycle may start minutes after the trigger.
+   */
+  private autoSync(): SyncScheduler {
+    return (this.scheduler ??= new SyncScheduler(
+      async (authorization): Promise<CycleReport> => runCycle(this.local(), this.http(authorization), await this.deviceId()),
+      { debounceMs: Number(process.env.SYNC_DEBOUNCE_MS ?? 3000), maxWaitMs: Number(process.env.SYNC_MAX_WAIT_MS ?? 15000) },
+    ));
+  }
+
+  /** "Something suggests syncing is worthwhile" (back online, a timer). Returns at once; the cycle starts after the debounce. */
+  trigger(authorization: string | undefined) {
+    this.local();
+    const s = this.autoSync();
+    s.trigger(authorization);
+    return s.state().state;
+  }
+
+  /** The Sync button: push, then pull, now. Joins a cycle that is already running. Answers with the push result. */
   async run(authorization: string | undefined): Promise<SyncRunResult> {
-    const client = new SyncClient(this.local(), this.http(authorization), await this.deviceId());
-    return client.run();
+    this.local();
+    const report = await this.autoSync().now(authorization);
+    const detail = report.detail as CycleDetail | undefined;
+    return detail?.push ?? { status: 'OFFLINE', error: report.error ?? 'sync did not run' };
   }
 
   /** First-time copy of this store from the cloud (see core/snapshot-loader.ts). Refuses while changes are unsent. */
@@ -158,5 +190,27 @@ export class SyncService implements OnModuleDestroy {
   /** Bring in what changed in the cloud since the last pull. */
   pull(authorization: string | undefined) {
     return new PullClient(this.local(), this.http(authorization)).pull();
+  }
+
+  /* ------------------------------- conflicts ------------------------------- */
+
+  private conflicts(authorization: string | undefined) {
+    return new ConflictService(this.local(), this.http(authorization));
+  }
+
+  listConflicts(authorization: string | undefined) {
+    return this.conflicts(authorization).list();
+  }
+
+  async keepCloud(authorization: string | undefined, id: string) {
+    const r = await this.conflicts(authorization).keepCloud(id);
+    if (r.status === 'OK') this.trigger(authorization);
+    return r;
+  }
+
+  async retryConflict(authorization: string | undefined, id: string) {
+    const r = await this.conflicts(authorization).retry(id);
+    if (r.status === 'OK') this.trigger(authorization);
+    return r;
   }
 }

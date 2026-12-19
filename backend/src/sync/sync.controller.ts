@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Headers, NotFoundException, Post, Res } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Headers, NotFoundException, Param, Post, Res, ServiceUnavailableException } from '@nestjs/common';
 import type { Response } from 'express';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
 import { FeedRequest, RowsRequestItem, SyncBatch } from './core/types';
@@ -101,6 +101,39 @@ export class SyncController {
   pull(@Headers('authorization') authorization?: string) {
     if (!desktopMode()) throw new NotFoundException();
     return this.sync.pull(authorization);
+  }
+
+  /** Back online / timer: ask for a sync. Debounced and single-flight; returns at once. */
+  @Post('auto')
+  auto(@Headers('authorization') authorization?: string) {
+    if (!desktopMode()) throw new NotFoundException();
+    return { state: this.sync.trigger(authorization) };
+  }
+
+  /** Conflicts: batches the cloud refused, with a field-by-field comparison against the cloud's current rows. */
+  @Get('conflicts')
+  conflicts(@Headers('authorization') authorization?: string) {
+    if (!desktopMode()) throw new NotFoundException();
+    return this.sync.listConflicts(authorization);
+  }
+
+  /** Discard the desktop's edit and take the cloud's rows. Never writes to the cloud. */
+  @Post('conflicts/:id/keep-cloud')
+  async keepCloud(@Param('id') id: string, @Headers('authorization') authorization?: string) {
+    if (!desktopMode()) throw new NotFoundException();
+    const r = await this.sync.keepCloud(authorization, id);
+    if (r.status === 'NOT_FOUND') throw new NotFoundException('No such conflict');
+    if (r.status === 'OFFLINE') throw new ServiceUnavailableException('The cloud cannot be reached, so nothing was changed');
+    return r;
+  }
+
+  /** Queue the batch again unchanged. */
+  @Post('conflicts/:id/retry')
+  async retryConflict(@Param('id') id: string, @Headers('authorization') authorization?: string) {
+    if (!desktopMode()) throw new NotFoundException();
+    const r = await this.sync.retryConflict(authorization, id);
+    if (r.status === 'NOT_FOUND') throw new NotFoundException('No such conflict');
+    return r;
   }
 
   /** The token's own tenant is the only one a batch may write to. Super admin has none and cannot sync. */
