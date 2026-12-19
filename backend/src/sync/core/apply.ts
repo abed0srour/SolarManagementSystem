@@ -2,6 +2,7 @@ import type { Pool, PoolClient } from 'pg';
 import { weightedAverageCost } from '../../common/costing';
 import { COUNTER_COLUMNS, installNorm } from './normalize';
 import { schemaFingerprint } from './schema-fingerprint';
+import { DEVICE_LOCAL_SETTING_KEY } from './sync-tables';
 import { PushResult, SYNC_ALLOWED_TABLES, SyncBatch, SyncChangeRow } from './types';
 
 const q = (ident: string) => `"${ident.replace(/"/g, '""')}"`;
@@ -270,7 +271,7 @@ function invariantViolation(table: string, cloud: Record<string, unknown>, local
  */
 async function verifyCascades(client: PoolClient, batch: SyncBatch, ctx: Ctx) {
   for (const change of ctx.cascaded) {
-    const found = await client.query(`SELECT pg_temp.sync_norm(to_jsonb(t)) AS row FROM ${q(change.table)} t WHERE t."id" = $1`, [change.rowId]);
+    const found = await client.query(`SELECT pg_temp.sync_encode(to_jsonb(t), $2) AS row FROM ${q(change.table)} t WHERE t."id" = $1`, [change.rowId, q(change.table)]);
     const row = found.rows[0]?.row as Record<string, unknown> | undefined;
     if (change.op === 'DELETE') {
       if (row) {
@@ -298,6 +299,11 @@ async function applyChange(client: PoolClient, tenantId: string, change: SyncCha
   if (!(SYNC_ALLOWED_TABLES as readonly string[]).includes(change.table)) {
     throw new Refusal(change, 'TABLE_NOT_ALLOWED', change.table);
   }
+  if (change.table === 'Setting') {
+    for (const row of [change.oldRow, change.newRow]) {
+      if (row && DEVICE_LOCAL_SETTING_KEY.test(String(row['key']))) throw new Refusal(change, 'TABLE_NOT_ALLOWED', `Setting ${String(row['key'])} is device-local`);
+    }
+  }
   // Every row, before and after, must belong to the caller's store.
   for (const row of [change.oldRow, change.newRow]) {
     if (row && row['tenantId'] !== tenantId) {
@@ -323,13 +329,13 @@ async function applyChange(client: PoolClient, tenantId: string, change: SyncCha
   const newJson = change.newRow ? JSON.stringify(change.newRow) : null;
 
   // Current cloud row, locked, and whether it still equals what the desktop saw.
-  // Numbers are compared as strings on both sides (see normalize.ts).
+  // Both sides are compared in the wire format (see normalize.ts): numbers as trimmed strings, JSON columns as text.
   const probe = await client.query(
-    `SELECT pg_temp.sync_norm(to_jsonb(t)) AS row,
-            ($2::jsonb IS NOT NULL AND (pg_temp.sync_norm(to_jsonb(t)) - $4::text[]) = (pg_temp.sync_norm($2::jsonb) - $4::text[])) AS same_as_old,
-            ($3::jsonb IS NOT NULL AND pg_temp.sync_norm(to_jsonb(t)) = pg_temp.sync_norm($3::jsonb)) AS same_as_new
+    `SELECT pg_temp.sync_encode(to_jsonb(t), $5) AS row,
+            ($2::jsonb IS NOT NULL AND (pg_temp.sync_encode(to_jsonb(t), $5) - $4::text[]) = (pg_temp.sync_numnorm($2::jsonb, $5) - $4::text[])) AS same_as_old,
+            ($3::jsonb IS NOT NULL AND pg_temp.sync_encode(to_jsonb(t), $5) = pg_temp.sync_numnorm($3::jsonb, $5)) AS same_as_new
        FROM ${T} t WHERE t."id" = $1 FOR UPDATE`,
-    [change.rowId, oldJson, newJson, skip],
+    [change.rowId, oldJson, newJson, skip, T],
   );
   const cloud = probe.rows[0] as { row: unknown; same_as_old: boolean; same_as_new: boolean } | undefined;
 
@@ -345,7 +351,7 @@ async function applyChange(client: PoolClient, tenantId: string, change: SyncCha
       if (hist && String(row['newCostPrice']) === hist.localNewCost) {
         row = { ...row, oldCostPrice: String(hist.cloudOldCost), newCostPrice: String(hist.cloudNewCost) };
       }
-      await client.query(`INSERT INTO ${T} SELECT (jsonb_populate_record(null::${T}, $1::jsonb)).*`, [JSON.stringify(row)]);
+      await client.query(`INSERT INTO ${T} SELECT (jsonb_populate_record(null::${T}, pg_temp.sync_decode($1::jsonb, $2))).*`, [JSON.stringify(row), T]);
       return;
     }
 
@@ -374,10 +380,10 @@ async function applyChange(client: PoolClient, tenantId: string, change: SyncCha
     ].join(', ');
     const updated = await client.query(
       `UPDATE ${T} t SET ${sets}
-         FROM (SELECT (jsonb_populate_record(null::${T}, $2::jsonb)).*) r,
-              (SELECT (jsonb_populate_record(null::${T}, $3::jsonb)).*) o
-        WHERE t."id" = $1 RETURNING pg_temp.sync_norm(to_jsonb(t)) AS row`,
-      [change.rowId, newJson, oldJson],
+         FROM (SELECT (jsonb_populate_record(null::${T}, pg_temp.sync_decode($2::jsonb, $4))).*) r,
+              (SELECT (jsonb_populate_record(null::${T}, pg_temp.sync_decode($3::jsonb, $4))).*) o
+        WHERE t."id" = $1 RETURNING pg_temp.sync_encode(to_jsonb(t), $4) AS row`,
+      [change.rowId, newJson, oldJson, T],
     );
     if (counters.length > 0) {
       const why = invariantViolation(change.table, updated.rows[0].row, change.newRow as Record<string, unknown>);

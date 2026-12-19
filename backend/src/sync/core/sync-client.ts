@@ -95,7 +95,7 @@ export class SyncClient {
       await installNorm(conn);
       res = await conn.query(
         `SELECT "seq"::int AS seq, "txid"::text AS txid, "table", "op", "rowId", "tenantId",
-                pg_temp.sync_norm("oldRow") AS "oldRow", pg_temp.sync_norm("newRow") AS "newRow", "meta"
+                pg_temp.sync_encode("oldRow", quote_ident("table")) AS "oldRow", pg_temp.sync_encode("newRow", quote_ident("table")) AS "newRow", "meta"
            FROM "SyncChange" WHERE "status" = 'PENDING' ORDER BY "seq"`,
       );
     } finally {

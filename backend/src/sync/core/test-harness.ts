@@ -5,6 +5,7 @@ import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 import { execFileSync } from 'child_process';
 import { Client, Pool } from 'pg';
+import { installNorm } from './normalize';
 
 /**
  * A throwaway Postgres 17 for the sync tests: its own data directory and port,
@@ -217,6 +218,22 @@ export async function createAndReceivePo(local: Pool, n: number, qty = 10, unitC
   } catch (e) {
     await c.query('ROLLBACK').catch(() => undefined);
     throw e;
+  } finally {
+    c.release();
+  }
+}
+
+/** The pending log in the wire format the desktop sends, for tests that build or tamper with a batch by hand. */
+export async function wireChanges(db: Pool) {
+  const c = await db.connect();
+  try {
+    await installNorm(c);
+    const r = await c.query(
+      `SELECT "seq"::int seq, "table", "op", "rowId", "tenantId",
+              pg_temp.sync_encode("oldRow", quote_ident("table")) AS "oldRow", pg_temp.sync_encode("newRow", quote_ident("table")) AS "newRow", "meta"
+         FROM "SyncChange" ORDER BY "seq"`,
+    );
+    return r.rows;
   } finally {
     c.release();
   }

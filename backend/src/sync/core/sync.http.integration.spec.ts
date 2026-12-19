@@ -9,7 +9,7 @@ import { tenantContextMiddleware } from '../../common/tenant-context.middleware'
 import { ResponseInterceptor } from '../../common/response.interceptor';
 import { SyncController } from '../sync.controller';
 import { SyncService } from '../sync.service';
-import { createAndReceivePo, OTHER_TENANT, pgAvailable, TENANT, TestCluster } from './test-harness';
+import { wireChanges, createAndReceivePo, OTHER_TENANT, pgAvailable, TENANT, TestCluster } from './test-harness';
 
 /**
  * Sync over real HTTP: two Nest apps (the "website" and the "desktop") with the
@@ -150,9 +150,7 @@ d('offline sync over HTTP', () => {
     // Push the batch by hand, as if the reply to the desktop never arrived.
     await local.query(`INSERT INTO "SyncState" ("key","value") VALUES ('deviceId','dev-lost-ack')`);
     const first = await local.query(`SELECT min("seq")::int s FROM "SyncChange"`);
-    const rows = (
-      await local.query(`SELECT "seq"::int seq, "table", "op", "rowId", "tenantId", "oldRow", "newRow", "meta" FROM "SyncChange" ORDER BY "seq"`)
-    ).rows;
+    const rows = await wireChanges(local);
     const fp = (await call(cloudUrl, 'GET', 'schema', ADMIN)).json.data.fingerprint;
     const push = await call(cloudUrl, 'POST', 'push', ADMIN, {
       id: `dev-lost-ack:${first.rows[0].s}`,

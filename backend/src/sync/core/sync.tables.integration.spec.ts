@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 import { readFileSync } from 'fs';
 import { join, resolve } from 'path';
 import type { Pool } from 'pg';
-import { CLOUD_ONLY_TABLES, dependencyOrder, PULL_ONLY_TABLES, PUSHED_TABLES, triggerSql } from './sync-tables';
+import { CLOUD_ONLY_TABLES, DEVICE_LOCAL_SETTING_KEY, dependencyOrder, PULL_ONLY_TABLES, PUSHED_TABLES, triggerSql } from './sync-tables';
 import { pgAvailable, TestCluster } from './test-harness';
 
 /**
@@ -25,6 +25,11 @@ d('sync table classification', () => {
   afterAll(async () => {
     await local?.end();
     await cluster.stop();
+  });
+
+  it('keeps the device-local Setting pattern in the capture trigger identical to the one the cloud enforces', () => {
+    const sql = readFileSync(join(resolve(__dirname, '../../../..'), 'desktop/sql/001_sync_infrastructure.sql'), 'utf8');
+    expect(sql).toContain(`~ '${DEVICE_LOCAL_SETTING_KEY.source.replace('\\.', '\\.')}'`);
   });
 
   it('puts every Prisma model in exactly one list', () => {

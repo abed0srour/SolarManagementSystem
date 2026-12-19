@@ -94,6 +94,12 @@ BEGIN
 
   IF TG_OP <> 'INSERT' THEN v_old := to_jsonb(OLD); END IF;
   IF TG_OP <> 'DELETE' THEN v_new := to_jsonb(NEW); END IF;
+
+  -- Settings that belong to this device (or to the cloud's own scheduler) never leave it.
+  -- Keep in step with DEVICE_LOCAL_SETTING_KEY in backend/src/sync/core/sync-tables.ts (a test checks).
+  IF TG_TABLE_NAME = 'Setting' AND COALESCE(v_new, v_old) ->> 'key' ~ '^(desktop|backup)\.' THEN
+    RETURN NULL;
+  END IF;
   -- An UPDATE that changed nothing (e.g. a row-lock touch) is not a change.
   IF TG_OP = 'UPDATE' AND v_old = v_new THEN
     RETURN NULL;
