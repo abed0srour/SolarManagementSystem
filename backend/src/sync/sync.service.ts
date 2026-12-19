@@ -1,4 +1,5 @@
-import { Injectable, NotFoundException, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, NotFoundException, OnModuleDestroy, Optional } from '@nestjs/common';
+import { OfflineAuthService } from '../auth/offline/offline-auth.service';
 import { Pool } from 'pg';
 import { randomUUID } from 'crypto';
 import { applyBatch, appliedBatchIds } from './core/apply';
@@ -37,6 +38,8 @@ export class SyncService implements OnModuleDestroy {
   private stopLeaseWatch = onLeaseLow(() => {
     if (desktopMode()) this.autoSync().trigger();
   });
+
+  constructor(@Optional() private offlineAuth?: OfflineAuthService) {}
 
   onModuleDestroy() {
     this.stopLeaseWatch();
@@ -174,7 +177,12 @@ export class SyncService implements OnModuleDestroy {
    */
   private autoSync(): SyncScheduler {
     return (this.scheduler ??= new SyncScheduler(
-      async (authorization): Promise<CycleReport> => runCycle(this.local(), this.http(authorization), await this.deviceId()),
+      async (authorization): Promise<CycleReport> => {
+        const report = await runCycle(this.local(), this.http(authorization), await this.deviceId());
+        // Reaching the cloud proves we are online: a good moment to re-check remembered offline sign-ins with Supabase.
+        if (report.outcome === 'OK') void this.offlineAuth?.revalidateQuietly();
+        return report;
+      },
       { debounceMs: Number(process.env.SYNC_DEBOUNCE_MS ?? 3000), maxWaitMs: Number(process.env.SYNC_MAX_WAIT_MS ?? 15000) },
     ));
   }
