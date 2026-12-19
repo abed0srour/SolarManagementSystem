@@ -42,20 +42,4 @@ export type SyncRunResult =
   | { status: 'BLOCKED'; parked: number }
   | { status: 'PARKED'; batchId: string; reason: string };
 
-/**
- * Tables the cloud will accept changes for. Anything else is refused outright:
- * a pushed batch can never reach auth, profiles, tokens or the sync tables.
- */
-export const SYNC_ALLOWED_TABLES = [
-  'PurchaseOrder',
-  'PurchaseOrderItem',
-  'GoodsReceipt',
-  'Payment',
-  'StockLevel',
-  'StockMovement',
-  'ProductUnit',
-  'ProductUnitEvent',
-  'Product',
-  'PriceHistory',
-  'AuditLog',
-] as const;
+export { SYNC_ALLOWED_TABLES } from './sync-tables';

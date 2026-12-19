@@ -124,7 +124,7 @@ export class TestCluster {
     await this.runSql('tmpl', SEED);
     await this.runSql('tmpl', readFileSync(join(ROOT, 'desktop/sql/001_sync_infrastructure.sql'), 'utf8'));
     await this.admin((c) => c.query('CREATE DATABASE tmpl_local TEMPLATE tmpl'));
-    await this.runSql('tmpl_local', readFileSync(join(ROOT, 'desktop/sql/002_sync_triggers_purchase_orders.sql'), 'utf8'));
+    await this.runSql('tmpl_local', readFileSync(join(ROOT, 'desktop/sql/002_sync_triggers.sql'), 'utf8'));
   }
 
   /** A fresh, identical cloud + local pair. */
