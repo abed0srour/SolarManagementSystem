@@ -1,8 +1,11 @@
 import type { Pool, PoolClient } from 'pg';
+import { weightedAverageCost } from '../../common/costing';
+import { COUNTER_COLUMNS, installNorm } from './normalize';
 import { schemaFingerprint } from './schema-fingerprint';
 import { PushResult, SYNC_ALLOWED_TABLES, SyncBatch, SyncChangeRow } from './types';
 
 const q = (ident: string) => `"${ident.replace(/"/g, '""')}"`;
+const num = (v: unknown) => Number(v ?? 0);
 
 /** A change that must not be applied; carries what to record about it. */
 class Refusal extends Error {
@@ -21,6 +24,19 @@ export interface ApplyHooks {
   beforeCommit?: () => Promise<void>;
 }
 
+/** The cloud's own weighted-average cost for a product that the batch received stock of. */
+interface CostPlan {
+  /** What the desktop computed. Used to find its PriceHistory row, never written. */
+  localNewCost: string;
+  cloudOldCost: number;
+  cloudNewCost: number;
+}
+
+interface Ctx {
+  columns: Map<string, Set<string>>;
+  costPlans: Map<string, CostPlan>;
+}
+
 /**
  * Apply one batch to the cloud database, all-or-nothing.
  *
@@ -31,8 +47,13 @@ export interface ApplyHooks {
  *  3. a concurrent send of the same id blocks on that insert until the first
  *     commits, then sees it.
  *
- * Nothing is ever overwritten blindly: an UPDATE or DELETE is only applied when
- * the cloud row still equals the row the desktop saw before its change.
+ * Nothing is overwritten blindly. An UPDATE or DELETE is applied only when the
+ * cloud row still equals the row the desktop saw. Two kinds of column are the
+ * exception, because "equal" is the wrong question for them:
+ *  - running totals (stock, balances, received quantities) are applied as the
+ *    difference the desktop made, so cloud-side activity in between is kept;
+ *  - a product's weighted-average cost is recomputed from the cloud's own stock,
+ *    never copied from the desktop.
  */
 export async function applyBatch(
   pool: Pool,
@@ -46,6 +67,7 @@ export async function applyBatch(
     if (cloudFp !== batch.schemaFingerprint) {
       return { status: 'SCHEMA_MISMATCH', cloud: cloudFp, client: batch.schemaFingerprint };
     }
+    await installNorm(client);
 
     await client.query('BEGIN');
     try {
@@ -62,9 +84,9 @@ export async function applyBatch(
         return { status: 'DUPLICATE' };
       }
 
-      const columnCache = new Map<string, Set<string>>();
+      const ctx: Ctx = { columns: new Map(), costPlans: await planCosts(client, batch) };
       for (const change of batch.changes) {
-        await applyChange(client, tenantId, change, columnCache);
+        await applyChange(client, tenantId, change, ctx);
       }
 
       if (hooks.beforeCommit) await hooks.beforeCommit();
@@ -85,6 +107,57 @@ export async function applyBatch(
   }
 }
 
+/**
+ * For every product whose cost the desktop changed because it received stock,
+ * work out what the cost should be against the CLOUD's stock and cost, using the
+ * same formula the website uses.
+ *
+ * The desktop's answer cannot be copied: it was averaged against the desktop's
+ * stock, which may differ from the cloud's after a sale or receipt made there.
+ * What transfers is the inbound unit cost, which is backed out of the desktop's
+ * own before/after figures.
+ */
+async function planCosts(client: PoolClient, batch: SyncBatch): Promise<Map<string, CostPlan>> {
+  const plans = new Map<string, CostPlan>();
+  for (const c of batch.changes) {
+    if (c.table !== 'Product' || c.op !== 'UPDATE' || !c.oldRow || !c.newRow || !c.meta?.onHandBefore) continue;
+    const c0 = num(c.oldRow['costPrice']);
+    const c1 = num(c.newRow['costPrice']);
+    if (c0 === c1) continue;
+
+    // Stock the desktop took in for this product within this same transaction.
+    let received = 0;
+    for (const s of batch.changes) {
+      if (s.table !== 'StockLevel' || s.newRow?.['productId'] !== c.rowId) continue;
+      received += num(s.newRow?.['quantity']) - num(s.oldRow?.['quantity']);
+    }
+    if (received <= 0) continue; // not a receipt: a plain cost edit, handled as an ordinary column
+
+    const localOnHand = Math.max(num(c.meta.onHandBefore), 0);
+    const unitCost = (c1 * (localOnHand + received) - localOnHand * c0) / received;
+
+    const row = await client.query(
+      `SELECT p."costPrice"::text AS cost,
+              (SELECT COALESCE(sum(s."quantity"), 0) FROM "StockLevel" s WHERE s."productId" = p."id")::text AS on_hand
+         FROM "Product" p WHERE p."id" = $1`,
+      [c.rowId],
+    );
+    if (!row.rows[0]) continue; // the product is gone; the UPDATE itself will be refused as ROW_MISSING
+    const cloudOld = num(row.rows[0].cost);
+    plans.set(c.rowId, {
+      localNewCost: String(c.newRow['costPrice']),
+      cloudOldCost: cloudOld,
+      cloudNewCost: weightedAverageCost({
+        onHand: num(row.rows[0].on_hand),
+        oldCost: cloudOld,
+        receivedQty: received,
+        receivedUnitCost: unitCost,
+      }),
+    });
+  }
+  return plans;
+}
+
 async function recordConflict(pool: Pool, tenantId: string, batchId: string, r: Refusal) {
   await pool.query(
     `INSERT INTO "SyncConflict" ("batchId","changeSeq","tenantId","table","rowId","op","reason","detail","oldRow","newRow","cloudRow")
@@ -98,8 +171,8 @@ async function recordConflict(pool: Pool, tenantId: string, batchId: string, r: 
       r.change.op,
       r.reason,
       r.detail ?? null,
-      JSON.stringify(r.change.oldRow),
-      JSON.stringify(r.change.newRow),
+      r.change.oldRow ? JSON.stringify(r.change.oldRow) : null,
+      r.change.newRow ? JSON.stringify(r.change.newRow) : null,
       r.cloudRow === undefined ? null : JSON.stringify(r.cloudRow),
     ],
   );
@@ -118,12 +191,32 @@ async function columnsOf(client: PoolClient, table: string, cache: Map<string, S
   return cols;
 }
 
-async function applyChange(
-  client: PoolClient,
-  tenantId: string,
-  change: SyncChangeRow,
-  columnCache: Map<string, Set<string>>,
-) {
+/**
+ * After a counter moved by a delta, the result must not be something the desktop
+ * never had. It may be negative in the cloud only if it was negative there already
+ * (the desktop would not have produced it). Refusing here parks the batch instead
+ * of letting two offline-valid edits add up to an impossible total.
+ */
+function invariantViolation(table: string, cloud: Record<string, unknown>, local: Record<string, unknown>): string | null {
+  const bad = (col: string) => num(cloud[col]) < 0 && num(local[col]) >= 0;
+  switch (table) {
+    case 'StockLevel':
+      return bad('quantity') ? 'stock would go negative' : bad('reserved') ? 'reserved stock would go negative' : null;
+    case 'Client':
+      return bad('storeCredit') ? 'store credit would go negative' : null;
+    case 'PurchaseOrderItem':
+      return bad('receivedQty') || bad('returnedQty') ? 'received/returned quantity would go negative' : null;
+    case 'PurchaseOrder':
+    case 'Invoice':
+      return num(cloud['paidAmount']) > num(cloud['total']) && num(local['paidAmount']) <= num(local['total'])
+        ? 'paid amount would exceed the total'
+        : null;
+    default:
+      return null;
+  }
+}
+
+async function applyChange(client: PoolClient, tenantId: string, change: SyncChangeRow, ctx: Ctx) {
   if (!(SYNC_ALLOWED_TABLES as readonly string[]).includes(change.table)) {
     throw new Refusal(change, 'TABLE_NOT_ALLOWED', change.table);
   }
@@ -134,15 +227,24 @@ async function applyChange(
     }
   }
 
-  const cols = await columnsOf(client, change.table, columnCache);
+  const cols = await columnsOf(client, change.table, ctx.columns);
   const T = q(change.table);
+  const counters = (COUNTER_COLUMNS[change.table] ?? []).filter((c) => cols.has(c));
+  const plan = change.table === 'Product' ? ctx.costPlans.get(change.rowId) : undefined;
+  // Columns that are not compared for "unchanged since the desktop saw it".
+  const skip = change.op === 'UPDATE' ? [...counters, ...(plan ? ['costPrice'] : [])] : [];
+
+  const oldJson = change.oldRow ? JSON.stringify(change.oldRow) : null;
+  const newJson = change.newRow ? JSON.stringify(change.newRow) : null;
 
   // Current cloud row, locked, and whether it still equals what the desktop saw.
+  // Numbers are compared as strings on both sides (see normalize.ts).
   const probe = await client.query(
-    `SELECT to_jsonb(t) AS row, ($2::jsonb IS NOT NULL AND to_jsonb(t) = $2::jsonb) AS same_as_old,
-            ($3::jsonb IS NOT NULL AND to_jsonb(t) = $3::jsonb) AS same_as_new
+    `SELECT pg_temp.sync_norm(to_jsonb(t)) AS row,
+            ($2::jsonb IS NOT NULL AND (pg_temp.sync_norm(to_jsonb(t)) - $4::text[]) = (pg_temp.sync_norm($2::jsonb) - $4::text[])) AS same_as_old,
+            ($3::jsonb IS NOT NULL AND pg_temp.sync_norm(to_jsonb(t)) = pg_temp.sync_norm($3::jsonb)) AS same_as_new
        FROM ${T} t WHERE t."id" = $1 FOR UPDATE`,
-    [change.rowId, JSON.stringify(change.oldRow), JSON.stringify(change.newRow)],
+    [change.rowId, oldJson, newJson, skip],
   );
   const cloud = probe.rows[0] as { row: unknown; same_as_old: boolean; same_as_new: boolean } | undefined;
 
@@ -152,9 +254,13 @@ async function applyChange(
         if (cloud.same_as_new) return; // already there, identical: nothing to do
         throw new Refusal(change, 'ROW_EXISTS', `${change.table}#${change.rowId} already exists with different data`, cloud.row);
       }
-      await client.query(`INSERT INTO ${T} SELECT (jsonb_populate_record(null::${T}, $1::jsonb)).*`, [
-        JSON.stringify(change.newRow),
-      ]);
+      let row = change.newRow as Record<string, unknown>;
+      // The desktop's cost-history line describes ITS averaging; record the cloud's.
+      const hist = change.table === 'PriceHistory' ? ctx.costPlans.get(String(row['productId'])) : undefined;
+      if (hist && String(row['newCostPrice']) === hist.localNewCost) {
+        row = { ...row, oldCostPrice: String(hist.cloudOldCost), newCostPrice: String(hist.cloudNewCost) };
+      }
+      await client.query(`INSERT INTO ${T} SELECT (jsonb_populate_record(null::${T}, $1::jsonb)).*`, [JSON.stringify(row)]);
       return;
     }
 
@@ -175,12 +281,23 @@ async function applyChange(
       return;
     }
 
-    const setCols = Object.keys(change.newRow ?? {}).filter((c) => cols.has(c));
-    const sets = setCols.map((c) => `${q(c)} = r.${q(c)}`).join(', ');
-    await client.query(
-      `UPDATE ${T} t SET ${sets} FROM (SELECT (jsonb_populate_record(null::${T}, $2::jsonb)).*) r WHERE t."id" = $1`,
-      [change.rowId, JSON.stringify(change.newRow)],
+    const plain = Object.keys(change.newRow ?? {}).filter((c) => cols.has(c) && !skip.includes(c));
+    const sets = [
+      ...plain.map((c) => `${q(c)} = r.${q(c)}`),
+      ...counters.map((c) => `${q(c)} = t.${q(c)} + (r.${q(c)} - o.${q(c)})`),
+      ...(plan ? [`"costPrice" = ${plan.cloudNewCost}`] : []),
+    ].join(', ');
+    const updated = await client.query(
+      `UPDATE ${T} t SET ${sets}
+         FROM (SELECT (jsonb_populate_record(null::${T}, $2::jsonb)).*) r,
+              (SELECT (jsonb_populate_record(null::${T}, $3::jsonb)).*) o
+        WHERE t."id" = $1 RETURNING pg_temp.sync_norm(to_jsonb(t)) AS row`,
+      [change.rowId, newJson, oldJson],
     );
+    if (counters.length > 0) {
+      const why = invariantViolation(change.table, updated.rows[0].row, change.newRow as Record<string, unknown>);
+      if (why) throw new Refusal(change, 'INVARIANT', `${change.table}#${change.rowId}: ${why}`, updated.rows[0].row);
+    }
   } catch (err) {
     if (err instanceof Refusal) throw err;
     // A database rule (unique, foreign key, check) refused it. Surface as a parked change.

@@ -2,6 +2,25 @@ import { Prisma } from '@prisma/client';
 import { round2 } from './calc';
 
 /**
+ * The weighted-average formula on its own, shared by the service and by offline
+ * sync (which re-derives the cost against the cloud's stock instead of copying
+ * the desktop's answer). On-hand below zero counts as zero; if nothing would be
+ * on hand afterwards the inbound cost is simply adopted, so it never divides by zero.
+ */
+export function weightedAverageCost(p: {
+  onHand: number;
+  oldCost: number;
+  receivedQty: number;
+  receivedUnitCost: number;
+}): number {
+  const onHand = Math.max(p.onHand, 0);
+  const totalQty = onHand + p.receivedQty;
+  return totalQty > 0
+    ? round2((onHand * p.oldCost + p.receivedQty * p.receivedUnitCost) / totalQty)
+    : p.receivedUnitCost;
+}
+
+/**
  * Re-cost a product using the weighted average cost method:
  *
  *   newCost = (onHandQty * currentCost + inboundQty * inboundUnitCost)
@@ -43,11 +62,12 @@ export async function applyWeightedAverageCost(
   });
   const onHand = Math.max(Number(agg._sum.quantity ?? 0), 0);
   const oldCost = Number(product.costPrice);
-  const totalQty = onHand + params.receivedQty;
-  const newCost =
-    totalQty > 0
-      ? round2((onHand * oldCost + params.receivedQty * params.receivedUnitCost) / totalQty)
-      : params.receivedUnitCost;
+  const newCost = weightedAverageCost({
+    onHand,
+    oldCost,
+    receivedQty: params.receivedQty,
+    receivedUnitCost: params.receivedUnitCost,
+  });
   if (newCost === oldCost) return;
 
   await tx.product.update({
