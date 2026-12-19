@@ -1,7 +1,8 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Headers, NotFoundException, Param, Post, Res, ServiceUnavailableException } from '@nestjs/common';
 import type { Response } from 'express';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
-import { FeedRequest, RowsRequestItem, SyncBatch } from './core/types';
+import { LeaseInputError } from './core/lease';
+import { FeedRequest, LeaseRequest, RowsRequestItem, SyncBatch } from './core/types';
 import { cloudSyncEnabled, desktopMode, SyncService } from './sync.service';
 
 @Controller('sync')
@@ -74,6 +75,18 @@ export class SyncController {
     } catch (e) {
       if (e instanceof ForbiddenException) throw e;
       throw new BadRequestException((e as Error).message);
+    }
+  }
+
+  /** Reserve blocks of document numbers for a desktop; idempotent by requestId. */
+  @Post('lease')
+  async lease(@CurrentUser() user: AuthUser, @Body() body: LeaseRequest) {
+    if (!cloudSyncEnabled()) throw new NotFoundException();
+    try {
+      return await this.sync.cloudLease(this.tenantOf(user), body);
+    } catch (e) {
+      if (e instanceof LeaseInputError) throw new BadRequestException(e.message);
+      throw e;
     }
   }
 

@@ -17,6 +17,10 @@ export const STATE = {
   /** The window being read right now, and the last change number received in it. */
   pullUpper: 'pull.upper',
   pullLastSeq: 'pull.lastSeq',
+  /** Number-block request written down before it is sent (see lease.ts), so a lost reply is retried, not repeated. */
+  leasePending: 'lease.pending',
+  /** Prefix used when the reserved blocks run out offline. Default D1-. */
+  overflowPrefix: 'lease.overflowPrefix',
 } as const;
 
 export async function getState(db: Queryable, keys: string[]): Promise<Record<string, string | undefined>> {
