@@ -75,7 +75,7 @@ export class SyncClient {
           case 'CONFLICT':
           case 'FAILED': {
             const reason = res.status === 'CONFLICT' ? res.reason : res.error;
-            await this.mark(g, 'PARKED', reason);
+            await this.mark(g, 'PARKED', reason, res.changeSeq);
             return { status: 'PARKED', batchId: g.batchId, reason };
           }
         }
@@ -123,11 +123,14 @@ export class SyncClient {
     return [...byTx.values()];
   }
 
-  private async mark(g: Group, status: 'SENT' | 'PARKED', error?: string) {
-    await this.local.query(`UPDATE "SyncChange" SET "status" = $2, "error" = $3 WHERE "seq" = ANY($1::int[])`, [
-      g.seqs,
-      status,
-      error ?? null,
-    ]);
+  /**
+   * The whole batch is parked together (it is applied all-or-nothing), but only the change the cloud
+   * refused carries the error text, so the conflict screen can show which one it was.
+   */
+  private async mark(g: Group, status: 'SENT' | 'PARKED', error?: string, failingSeq?: number) {
+    await this.local.query(
+      `UPDATE "SyncChange" SET "status" = $2, "error" = CASE WHEN $4::int IS NULL OR "seq" = $4::int THEN $3 ELSE NULL END WHERE "seq" = ANY($1::int[])`,
+      [g.seqs, status, error ?? null, failingSeq ?? null],
+    );
   }
 }

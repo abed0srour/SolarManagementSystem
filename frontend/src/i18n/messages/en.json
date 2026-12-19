@@ -1415,7 +1415,53 @@
     "schemaMismatch": "This app and the server are on different versions. Update the app, then sync.",
     "blocked": "{count} change needs attention before syncing can continue.",
     "parked": "A change was not accepted: {reason}",
-    "needsAttention": "{count} need attention"
+    "needsAttention": "{count} need attention",
+    "syncing": "Syncing…",
+    "upToDate": "Synced",
+    "queued": "{count} queued",
+    "deferred": "{count} waiting for your changes to send",
+    "syncError": "Sync problem"
+  },
+  "syncConflicts": {
+    "title": "Sync conflicts",
+    "subtitle": "Changes made offline that the server did not accept. Nothing here has been lost.",
+    "refresh": "Refresh",
+    "empty": "No conflicts. Everything is in sync.",
+    "desktopOnly": "This page is only available in the desktop app.",
+    "retry": "Retry",
+    "keepCloud": "Keep cloud version",
+    "keepCloudTitle": "Discard your offline changes?",
+    "keepCloudHint": "Your {count} offline change(s) in this group will be removed from this computer and replaced with what the server has. The server data is not changed. This cannot be undone.",
+    "retried": "Queued again. It will be sent on the next sync.",
+    "kept": "Done. This computer now matches the server for these records.",
+    "cloudUnavailable": "The server could not be reached, so its current values are unknown. Keep cloud version is unavailable until you are online.",
+    "refused": "Refused",
+    "goneFromCloud": "Deleted on the server",
+    "noDifference": "No field differences.",
+    "field": "Field",
+    "base": "Before",
+    "mine": "Your change",
+    "cloud": "Server now",
+    "unknown": "Unknown",
+    "kind": {
+      "CONFLICT": "Changed on the server too",
+      "INVARIANT": "Breaks a business rule",
+      "CASCADE_LOSS": "Delete would remove online records",
+      "DB_ERROR": "Rejected by the database",
+      "OTHER": "Not allowed"
+    },
+    "kindHint": {
+      "CONFLICT": "The record was edited, deleted or created online while you worked offline. Compare the values, then retry once they are fixed, or keep the server version.",
+      "INVARIANT": "Applying this would break a rule, for example stock going below zero. Fix the cause, then retry, or keep the server version.",
+      "CASCADE_LOSS": "Deleting this would also delete records that were added online and that this computer never saw. Keep the server version, then delete again if you still want to.",
+      "DB_ERROR": "The server database refused this change (for example a duplicate or a missing link). Fix the cause, then retry, or keep the server version.",
+      "OTHER": "The server does not accept this change for this store."
+    },
+    "op": {
+      "INSERT": "Added",
+      "UPDATE": "Edited",
+      "DELETE": "Deleted"
+    }
   },
   "receive": {
     "readyTitle": "Ready — scan a serial",

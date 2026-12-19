@@ -203,10 +203,19 @@ export class PullClient {
         WHERE NOT EXISTS (SELECT 1 FROM "SyncChange" s WHERE s."table" = d."table" AND s."rowId" = d."rowId" AND s."status" IN ('PENDING', 'PARKED'))
         ORDER BY d."since"`,
     );
-    if (ready.rows.length === 0) return 0;
+    return this.applyCurrent(ready.rows.map((r) => ({ table: r.table as string, rowId: r.rowId as string })));
+  }
 
+  /**
+   * Make the local copy of these rows equal to the cloud's CURRENT rows (a row the cloud no longer has is
+   * deleted locally). Used for deferred rows and for "Keep cloud" on a conflict. A row that still has its
+   * own pending change, or that the database refuses, stays deferred instead of being forced.
+   */
+  async applyCurrent(items: Array<{ table: string; rowId: string }>): Promise<number> {
+    if (items.length === 0) return 0;
+    for (const i of items) if (!(SNAPSHOT_TABLES as readonly string[]).includes(i.table)) throw new Error(`${i.table} is not a synced table`);
     const byTable = new Map<string, string[]>();
-    for (const r of ready.rows) byTable.set(r.table, [...(byTable.get(r.table) ?? []), r.rowId]);
+    for (const r of items) byTable.set(r.table, [...(byTable.get(r.table) ?? []), r.rowId]);
     const current = await this.net(() => this.transport.rows([...byTable].map(([table, ids]) => ({ table, ids }))));
 
     // Parents before children for rows that exist; children before parents for deletions.
