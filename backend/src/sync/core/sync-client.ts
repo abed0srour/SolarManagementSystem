@@ -1,0 +1,122 @@
+import type { Pool } from 'pg';
+import { schemaFingerprint } from './schema-fingerprint';
+import { SyncBatch, SyncChangeRow, SyncRunResult, SyncTransport } from './types';
+
+interface Group {
+  batchId: string;
+  txid: string;
+  seqs: number[];
+  changes: SyncChangeRow[];
+}
+
+/**
+ * The desktop half of sync: reads the local change log and pushes it, in order,
+ * one transaction (one batch) at a time.
+ *
+ * Rules that make it safe to kill at any moment:
+ *  - a change is marked SENT only after the cloud has acknowledged its batch;
+ *  - if the acknowledgement is lost, the next run asks the cloud which batch ids
+ *    it already holds and marks those SENT instead of sending them again;
+ *  - the first refused batch is PARKED and everything after it waits, so a later
+ *    change can never land without the earlier one it depends on.
+ */
+export class SyncClient {
+  constructor(
+    private readonly local: Pool,
+    private readonly transport: SyncTransport,
+    private readonly deviceId: string,
+  ) {}
+
+  async pending(): Promise<number> {
+    const r = await this.local.query(`SELECT count(*)::int AS n FROM "SyncChange" WHERE "status" = 'PENDING'`);
+    return r.rows[0].n;
+  }
+
+  async parked(): Promise<number> {
+    const r = await this.local.query(`SELECT count(*)::int AS n FROM "SyncChange" WHERE "status" = 'PARKED'`);
+    return r.rows[0].n;
+  }
+
+  async run(): Promise<SyncRunResult> {
+    const parked = await this.parked();
+    if (parked > 0) return { status: 'BLOCKED', parked };
+
+    const groups = await this.loadGroups();
+    if (groups.length === 0) return { status: 'NOTHING' };
+
+    const fingerprint = await schemaFingerprint(this.local);
+    try {
+      const cloudFp = await this.transport.schema();
+      if (cloudFp !== fingerprint) return { status: 'SCHEMA_MISMATCH', cloud: cloudFp, client: fingerprint };
+
+      // Crash recovery: anything the cloud already applied must not be sent again.
+      const already = new Set(await this.transport.applied(groups.map((g) => g.batchId)));
+      let sent = 0;
+      let batches = 0;
+      for (const g of groups) {
+        if (already.has(g.batchId)) {
+          await this.mark(g, 'SENT');
+          sent += g.seqs.length;
+          batches++;
+          continue;
+        }
+        const batch: SyncBatch = { id: g.batchId, deviceId: this.deviceId, schemaFingerprint: fingerprint, changes: g.changes };
+        const res = await this.transport.push(batch);
+        switch (res.status) {
+          case 'APPLIED':
+          case 'DUPLICATE':
+            await this.mark(g, 'SENT');
+            sent += g.seqs.length;
+            batches++;
+            break;
+          case 'SCHEMA_MISMATCH':
+            return { status: 'SCHEMA_MISMATCH', cloud: res.cloud, client: res.client };
+          case 'CONFLICT':
+          case 'FAILED': {
+            const reason = res.status === 'CONFLICT' ? res.reason : res.error;
+            await this.mark(g, 'PARKED', reason);
+            return { status: 'PARKED', batchId: g.batchId, reason };
+          }
+        }
+      }
+      return { status: 'OK', sent, batches };
+    } catch (err) {
+      // No answer is not a refusal: everything not yet acknowledged stays PENDING.
+      return { status: 'OFFLINE', error: (err as Error).message };
+    }
+  }
+
+  private async loadGroups(): Promise<Group[]> {
+    const res = await this.local.query(
+      `SELECT "seq"::int AS seq, "txid"::text AS txid, "table", "op", "rowId", "tenantId", "oldRow", "newRow"
+         FROM "SyncChange" WHERE "status" = 'PENDING' ORDER BY "seq"`,
+    );
+    const byTx = new Map<string, Group>();
+    for (const r of res.rows) {
+      let g = byTx.get(r.txid);
+      if (!g) {
+        g = { batchId: `${this.deviceId}:${r.seq}`, txid: r.txid, seqs: [], changes: [] };
+        byTx.set(r.txid, g);
+      }
+      g.seqs.push(r.seq);
+      g.changes.push({
+        seq: r.seq,
+        table: r.table,
+        op: r.op,
+        rowId: r.rowId,
+        tenantId: r.tenantId,
+        oldRow: r.oldRow,
+        newRow: r.newRow,
+      });
+    }
+    return [...byTx.values()];
+  }
+
+  private async mark(g: Group, status: 'SENT' | 'PARKED', error?: string) {
+    await this.local.query(`UPDATE "SyncChange" SET "status" = $2, "error" = $3 WHERE "seq" = ANY($1::int[])`, [
+      g.seqs,
+      status,
+      error ?? null,
+    ]);
+  }
+}

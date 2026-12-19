@@ -1404,6 +1404,19 @@
     },
     "name": "Name"
   },
+  "desktopSync": {
+    "online": "Online",
+    "offline": "Offline",
+    "pending": "{count} pending",
+    "sync": "Sync",
+    "synced": "{count} changes synced",
+    "nothing": "Nothing to sync",
+    "offlineError": "Could not reach the server. Your changes are safe and will sync later.",
+    "schemaMismatch": "This app and the server are on different versions. Update the app, then sync.",
+    "blocked": "{count} change needs attention before syncing can continue.",
+    "parked": "A change was not accepted: {reason}",
+    "needsAttention": "{count} need attention"
+  },
   "receive": {
     "readyTitle": "Ready — scan a serial",
     "readyHint": "Point the scanner at the barcode or QR on the unit",
