@@ -2,11 +2,14 @@ import type { Pool } from 'pg';
 import { PullClient, PullResult } from './pull-client';
 import { CycleReport } from './scheduler';
 import { SyncClient } from './sync-client';
-import { PullTransport, SyncRunResult, SyncTransport } from './types';
+import { refillLeases, RefillResult } from './lease';
+import { LeaseTransport, PullTransport, SyncRunResult, SyncTransport } from './types';
 
 export interface CycleDetail {
   push: SyncRunResult;
   pull: PullResult | { status: 'SKIPPED'; why: string };
+  /** Number blocks topped up after a good pull. A failure here never fails the cycle. */
+  leases?: RefillResult;
 }
 
 /**
@@ -16,7 +19,7 @@ export interface CycleDetail {
  * settled. A parked batch does not stop the pull: pull defers any row that still has a local change.
  * Nothing here ever loads a snapshot, because that wipes local data and is always a deliberate action.
  */
-export async function runCycle(local: Pool, transport: SyncTransport & PullTransport, deviceId: string): Promise<CycleReport> {
+export async function runCycle(local: Pool, transport: SyncTransport & PullTransport & Partial<LeaseTransport>, deviceId: string): Promise<CycleReport> {
   const push = await new SyncClient(local, transport, deviceId).run();
   if (push.status === 'OFFLINE') return { outcome: 'OFFLINE', detail: { push, pull: { status: 'SKIPPED', why: 'offline' } } as CycleDetail, error: push.error };
   if (push.status === 'SCHEMA_MISMATCH') {
@@ -27,5 +30,11 @@ export async function runCycle(local: Pool, transport: SyncTransport & PullTrans
   const detail: CycleDetail = { push, pull };
   if (pull.status === 'OFFLINE') return { outcome: 'OFFLINE', detail, error: pull.error };
   if (pull.status === 'SCHEMA_MISMATCH') return { outcome: 'ERROR', detail, error: 'SCHEMA_MISMATCH' };
+  // Online and in step with the cloud: the right moment to top up document-number blocks.
+  try {
+    detail.leases = await refillLeases(local, transport);
+  } catch (e) {
+    detail.leases = { status: 'OFFLINE', granted: 0, error: (e as Error).message };
+  }
   return { outcome: 'OK', detail };
 }

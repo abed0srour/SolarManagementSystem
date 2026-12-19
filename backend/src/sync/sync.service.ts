@@ -12,7 +12,9 @@ import { SnapshotService } from './core/snapshot';
 import { snapshotComplete } from './core/sync-state';
 import { schemaFingerprint } from './core/schema-fingerprint';
 import { SyncClient } from './core/sync-client';
-import { FeedRequest, FeedResponse, PullTransport, PushResult, RowsRequestItem, RowsResponse, SyncBatch, SyncRunResult, SyncTransport } from './core/types';
+import { grantLease, refillLeases } from './core/lease';
+import { onLeaseLow } from './core/lease-signal';
+import { LeaseRequest, LeaseResponse, LeaseTransport, FeedRequest, FeedResponse, PullTransport, PushResult, RowsRequestItem, RowsResponse, SyncBatch, SyncRunResult, SyncTransport } from './core/types';
 
 /** Cloud endpoints exist only where SYNC_CLOUD_ENABLED=1 (never set on the production website yet). */
 export const cloudSyncEnabled = () => process.env.SYNC_CLOUD_ENABLED === '1';
@@ -31,8 +33,13 @@ export class SyncService implements OnModuleDestroy {
   private cloudPool?: Pool;
   private localPool?: Pool;
   private scheduler?: SyncScheduler;
+  /** A numbering block running low asks for a cycle (which tops the blocks up when online). */
+  private stopLeaseWatch = onLeaseLow(() => {
+    if (desktopMode()) this.autoSync().trigger();
+  });
 
   onModuleDestroy() {
+    this.stopLeaseWatch();
     this.scheduler?.dispose();
     void this.cloudPool?.end();
     void this.localPool?.end();
@@ -68,6 +75,11 @@ export class SyncService implements OnModuleDestroy {
     return readFeed(this.cloud(), tenantId, req);
   }
 
+  /** Reserve blocks of document numbers for a desktop (see core/lease.ts). */
+  cloudLease(tenantId: string, req: LeaseRequest): Promise<LeaseResponse> {
+    return grantLease(this.cloud(), tenantId, req);
+  }
+
   cloudRows(tenantId: string, items: RowsRequestItem[]): Promise<RowsResponse> {
     return readRows(this.cloud(), tenantId, items);
   }
@@ -89,7 +101,7 @@ export class SyncService implements OnModuleDestroy {
   }
 
   /** Talks to the cloud API with the signed-in user's own token, so the cloud checks the tenant itself. */
-  private http(authorization: string | undefined): SyncTransport & PullTransport {
+  private http(authorization: string | undefined): SyncTransport & PullTransport & LeaseTransport {
     const base = process.env.SYNC_CLOUD_URL;
     if (!base) throw new Error('SYNC_CLOUD_URL is not set');
     const request = (path: string, init?: RequestInit, timeoutMs = 30_000) =>
@@ -113,6 +125,7 @@ export class SyncService implements OnModuleDestroy {
       push: (batch) => call<PushResult>('push', { method: 'POST', body: JSON.stringify(batch) }),
       feed: (req) => post<FeedResponse>('feed', req),
       rows: async (items) => (await post<{ rows: RowsResponse }>('rows', { items })).rows,
+      lease: (req) => post<LeaseResponse>('lease', req),
       // The snapshot is a raw NDJSON stream (not wrapped), read line by line as it arrives.
       snapshot: async function* () {
         const res = await request('snapshot', undefined, 30 * 60_000);
@@ -183,8 +196,14 @@ export class SyncService implements OnModuleDestroy {
   }
 
   /** First-time copy of this store from the cloud (see core/snapshot-loader.ts). Refuses while changes are unsent. */
-  bootstrap(authorization: string | undefined) {
-    return new SnapshotLoader(this.local(), this.http(authorization)).bootstrap();
+  async bootstrap(authorization: string | undefined) {
+    const transport = this.http(authorization);
+    const result = await new SnapshotLoader(this.local(), transport).bootstrap();
+    if (result.status !== 'OK') return result;
+    // First blocks of document numbers, so the very first offline invoice already has a number. A failure here
+    // does not undo the snapshot: the next cycle retries.
+    const leases = await refillLeases(this.local(), transport).catch((e: Error) => ({ status: 'OFFLINE' as const, granted: 0, error: e.message }));
+    return { ...result, leases };
   }
 
   /** Bring in what changed in the cloud since the last pull. */

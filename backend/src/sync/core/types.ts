@@ -94,3 +94,29 @@ export interface PullTransport {
   feed(req: FeedRequest): Promise<FeedResponse>;
   rows(items: RowsRequestItem[]): Promise<RowsResponse>;
 }
+
+/* ------------------------------ number blocks ------------------------------ */
+
+export interface LeaseItem {
+  entity: string;
+  count: number;
+}
+export interface LeaseRequest {
+  requestId: string;
+  deviceId: string;
+  items: LeaseItem[];
+}
+/** One reserved block: numbers rangeStart..rangeEnd of `entity` belong to the requesting device. */
+export interface LeaseGrant {
+  entity: string;
+  rangeStart: number;
+  rangeEnd: number;
+}
+export interface LeaseResponse {
+  grants: LeaseGrant[];
+  /** Entities the store has no counter for (nothing was reserved). */
+  missing: string[];
+}
+export interface LeaseTransport {
+  lease(req: LeaseRequest): Promise<LeaseResponse>;
+}
