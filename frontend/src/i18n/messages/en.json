@@ -1419,6 +1419,7 @@
     "toReceive": "To receive",
     "allReceived": "Every line on this order has already been received.",
     "noSerials": "No serial tracking",
+    "receiveRemaining": "Receive remaining",
     "serialTooLong": "Serial numbers must be {max} characters or less",
     "lineFull": "All {count} units are already scanned",
     "duplicateInBatch": "Already scanned in this receipt ({product})",

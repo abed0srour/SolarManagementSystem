@@ -1419,6 +1419,7 @@
     "toReceive": "سيتم استلام",
     "allReceived": "تم استلام جميع بنود هذا الطلب.",
     "noSerials": "بدون تتبع تسلسلي",
+    "receiveRemaining": "استلام الباقي",
     "serialTooLong": "يجب ألا يتجاوز الرقم التسلسلي {max} حرفاً",
     "lineFull": "تم مسح جميع الوحدات ({count})",
     "duplicateInBatch": "تم مسح هذا الرقم في هذا الاستلام ({product})",
