@@ -29,11 +29,19 @@ export class TestCluster {
   proc: ChildProcess | null = null;
   private dbCount = 0;
 
-  async start(port = 54000 + Math.floor(Math.random() * 900)) {
+  async start(port?: number) {
     this.dir = mkdtempSync(join(tmpdir(), 'sync-pg-'));
-    this.port = port;
     execFileSync(join(PG_BIN, 'initdb'), ['-D', this.dir, '-U', 'postgres', '-A', 'trust', '-E', 'UTF8'], { stdio: 'ignore' });
-    await this.boot();
+    // Test files run in parallel and Windows reserves some port ranges: if a port cannot be bound, try another.
+    for (let attempt = 1; ; attempt++) {
+      this.port = port ?? 54000 + Math.floor(Math.random() * 900);
+      try {
+        await this.boot();
+        break;
+      } catch (e) {
+        if (attempt >= 8 || port !== undefined) throw e;
+      }
+    }
     await this.buildTemplate();
   }
 
@@ -44,7 +52,9 @@ export class TestCluster {
       stdio: ['ignore', log, log],
     });
     closeSync(log);
-    for (let i = 0; i < 300; i++) {
+    let exited = false;
+    this.proc.once('exit', () => (exited = true));
+    for (let i = 0; i < 300 && !exited; i++) {
       try {
         const c = new Client({ host: '127.0.0.1', port: this.port, user: 'postgres', database: 'postgres' });
         await c.connect();
