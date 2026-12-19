@@ -3,6 +3,7 @@ import { PDFDocument, PDFFont, PDFPage, StandardFonts, degrees, rgb } from 'pdf-
 import { basename } from 'path';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../common/storage';
+import { buildStatement, liveInvoiceWhere, livePaymentWhere } from '../common/statement';
 
 export type HeaderLayout = 'MODERN_SPLIT' | 'CENTERED_BANNER' | 'CLEAN_MINIMAL';
 export type TableStyle = 'STRIPED' | 'BORDERED' | 'MINIMAL_DIVIDERS';
@@ -638,7 +639,8 @@ export class InvoicePdfService {
       [
         { label: 'Invoice #', value: inv.number.replace(/^\D+/, '') || inv.number },
         { label: 'Issue Date', value: this.fmtDate(inv.issueDate) },
-        { label: 'Due Date', value: inv.dueDate ? this.fmtDate(inv.dueDate) : 'Upon Receipt' },
+        // No due date set: leave the row out rather than print "Upon Receipt".
+        ...(inv.dueDate ? [{ label: 'Due Date', value: this.fmtDate(inv.dueDate) }] : []),
       ],
       'Invoice Details',
       theme,
@@ -970,8 +972,8 @@ export class InvoicePdfService {
     const within = (from?: Date, to?: Date) => (from || to ? { ...(from && { gte: from }), ...(to && { lte: to }) } : undefined);
     // Same books as the client page: cancelled invoices don't count, and
     // neither do payments that were taken against them.
-    const liveInvoice = { type: 'SALE' as const, status: { not: 'CANCELLED' as const }, deletedAt: null };
-    const livePayment = { OR: [{ invoiceId: null }, { invoice: { status: { not: 'CANCELLED' as const } } }] };
+    const liveInvoice = liveInvoiceWhere;
+    const livePayment = livePaymentWhere;
     const client = await this.prisma.client.findUnique({
       where: { id: clientId },
       include: { addresses: true },
@@ -1059,40 +1061,8 @@ export class InvoicePdfService {
       }),
     ]);
 
-    const raw: any[] = [
-      ...invoices.map((inv) => ({
-        type: 'INVOICE',
-        ref: inv.number,
-        date: inv.issueDate,
-        debit: Number(inv.total),
-        credit: 0,
-      })),
-      // A refund paid back to the client puts money back on their account.
-      ...payments.map((p) => ({
-        type: p.direction === 'OUTGOING' ? 'REFUND' : 'PAYMENT',
-        ref: p.number,
-        invoiceNumber: p.invoice?.number,
-        date: p.paymentDate,
-        debit: p.direction === 'OUTGOING' ? Number(p.amount) : 0,
-        credit: p.direction === 'OUTGOING' ? 0 : Number(p.amount),
-      })),
-    ];
-
-    // Same-day entries: the invoice comes first, so a payment made the day an
-    // invoice was issued never shows the account as overpaid.
-    const dayKey = (d: any) => new Date(d).toISOString().slice(0, 10);
-    raw.sort(
-      (a, b) =>
-        dayKey(a.date).localeCompare(dayKey(b.date)) ||
-        ((a.type === 'INVOICE' ? 0 : 1) - (b.type === 'INVOICE' ? 0 : 1)) ||
-        new Date(a.date).getTime() - new Date(b.date).getTime(),
-    );
-
-    let current = openingBalance;
-    const entries = raw.map((r) => {
-      current = current + r.debit - r.credit;
-      return { ...r, runningBalance: current };
-    });
+    // A refund paid back to the client puts money back on their account.
+    const built = buildStatement(invoices, payments as any, openingBalance);
 
     return {
       client,
@@ -1100,10 +1070,7 @@ export class InvoicePdfService {
       startDate: startDate ? startDate.toISOString() : null,
       endDate: endDate ? endDate.toISOString() : null,
       openingBalance,
-      entries,
-      totalBilled: entries.reduce((s, e) => s + e.debit, 0),
-      totalPaid: entries.reduce((s, e) => s + e.credit, 0),
-      closingBalance: current,
+      ...built,
     };
   }
 

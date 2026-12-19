@@ -7,6 +7,7 @@ import { StockService } from '../inventory/stock.service';
 import { round2 } from '../common/calc';
 import { dateWhere } from '../common/date-range';
 import { applyWeightedAverageCost } from '../common/costing';
+import { isFullyReceived, receiptDiscrepancies } from '../common/receiving';
 import { isUnused, SafeDeleteResult, UsageReport, usedBy } from '../common/safe-delete';
 
 /**
@@ -333,19 +334,21 @@ export class PurchaseOrdersService {
     if (['RECEIVED', 'CLOSED', 'CANCELLED'].includes(po.status))
       throw new BadRequestException(`Cannot receive against a ${po.status} order`);
 
-    const discrepancies: string[] = [];
+    let discrepancies: string[] = [];
     const deliveryCostPerUnit = this.deliveryCostPerUnit(po);
 
     await this.prisma.$transaction(async (tx) => {
+      // Touching the PO row takes its row lock: a second receipt for the same
+      // order waits here, then re-reads the counts the first one committed.
+      // Without it two concurrent receipts both pass the check on stale counts.
+      const locked = await tx.purchaseOrder.update({ where: { id }, data: { total: { increment: 0 } }, select: { status: true } });
+      if (['RECEIVED', 'CLOSED', 'CANCELLED'].includes(locked.status))
+        throw new BadRequestException(`Cannot receive against a ${locked.status} order`);
+      const items = await tx.purchaseOrderItem.findMany({ where: { purchaseOrderId: id } });
+      discrepancies = receiptDiscrepancies(items, dto.lines);
+
       for (const line of dto.lines) {
-        const item = po.items.find((i) => i.productId === line.productId);
-        if (!item) {
-          discrepancies.push(`Product #${line.productId} was not on the PO`);
-        } else if (item.receivedQty + line.quantity > item.quantity) {
-          discrepancies.push(
-            `Product #${line.productId}: received ${item.receivedQty + line.quantity} exceeds ordered ${item.quantity}`,
-          );
-        }
+        const item = items.find((i) => i.productId === line.productId);
         if (line.serialNumbers && line.serialNumbers.length !== line.quantity) {
           throw new BadRequestException(
             `Product #${line.productId}: ${line.serialNumbers.length} serials provided for ${line.quantity} units`,
@@ -404,7 +407,7 @@ export class PurchaseOrdersService {
       });
 
       const updatedItems = await tx.purchaseOrderItem.findMany({ where: { purchaseOrderId: id } });
-      const fullyReceived = updatedItems.every((i) => i.receivedQty >= i.quantity);
+      const fullyReceived = isFullyReceived(updatedItems);
       await tx.purchaseOrder.update({
         where: { id },
         data: { status: fullyReceived ? 'RECEIVED' : 'PARTIALLY_RECEIVED' },

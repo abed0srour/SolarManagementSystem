@@ -544,10 +544,21 @@ export default function ReceivePurchaseOrderPage() {
                       >
                         <Minus className="h-4 w-4" />
                       </Button>
-                      <span className="w-14 text-center text-base font-semibold tabular-nums">
-                        {l.qty}
-                        <span className="text-xs font-normal text-muted-foreground">/{l.outstanding}</span>
-                      </span>
+                      {/* Type or paste the whole quantity; clamped to what is still outstanding. */}
+                      <Input
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        max={l.outstanding}
+                        step={1}
+                        value={l.qty === 0 ? '' : l.qty}
+                        placeholder="0"
+                        aria-label={l.name}
+                        onFocus={(e) => e.target.select()}
+                        onChange={(e) => setQty(l.productId, Math.floor(Number(e.target.value) || 0))}
+                        className="h-10 w-20 text-center text-base font-semibold tabular-nums"
+                      />
+                      <span className="w-10 text-xs text-muted-foreground tabular-nums">/{l.outstanding}</span>
                       <Button
                         variant="outline"
                         size="icon"
@@ -556,6 +567,15 @@ export default function ReceivePurchaseOrderPage() {
                         onClick={() => setQty(l.productId, l.qty + 1)}
                       >
                         <Plus className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className="h-10"
+                        disabled={l.qty >= l.outstanding}
+                        onClick={() => setQty(l.productId, l.outstanding)}
+                      >
+                        {t('receive.receiveRemaining')}
                       </Button>
                     </div>
                   </div>
