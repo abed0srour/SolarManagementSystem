@@ -48,8 +48,35 @@ Copy `desktop/.env.example` into the environment, or into `desktop-config.json` 
 ## Build steps (nothing below is committed: `desktop/pgsql`, `desktop/app` are git-ignored)
 1. **Postgres 17**: `node desktop/scripts/setup-pgsql.mjs --from "C:\Program Files\PostgreSQL\17"` (copies bin, lib, share; checks it is 17). Or `--zip <file> --sha256 <hash>` / `--url <link> --sha256 <hash>` for the EnterpriseDB binaries zip; a file whose hash does not match is never unpacked.
 2. **UI**: `SUPABASE_URL=... SUPABASE_ANON_KEY=... node desktop/scripts/build-frontend.mjs`. Builds with `NEXT_PUBLIC_DESKTOP=1`, `API_URL=http://127.0.0.1:4010` and output `standalone` into its own folder (`frontend/.next-desktop`, so a running `next dev` is not disturbed), then copies the self-contained server to `desktop/app/frontend`. These values are fixed into the build: a different backend port needs a rebuild (`DESKTOP_BACKEND_PORT=... `).
-3. **Backend**: `cd backend && npm run build` (the shell runs `backend/dist/main.js`).
-4. `cd desktop && npm start`.
+3. `cd desktop && npm start` runs from source: the shell uses `backend/dist/src/main.js` (so run `cd backend && npm run build` first).
+
+## Making the Windows installer
+Windows only. Steps 1 and 2 above must be done first (Postgres and UI), then, inside `desktop/`:
+
+    SYNC_CLOUD_URL=https://<your-cloud-api> SUPABASE_URL=https://<project>.supabase.co SUPABASE_ANON_KEY=<public anon key> npm run dist:win
+
+(The three values are optional here; see "Settings after install".) The script does three things:
+- `npm run build` compiles the shell.
+- `scripts/stage-package.mjs` fills `desktop/stage/`: the backend compiled there (the running dev server's `backend/dist` is not touched), its production-only `node_modules` and a fresh Prisma client, the UI, Postgres, the SQL files and `desktop-config.json`. It fails if any `.env` file ends up in there.
+- `electron-builder` packs that into `desktop/release/SolarStore-Setup-<version>.exe` (NSIS, per-user: no admin rights, installs under the user's own programs folder).
+
+`npm run dist:dir` builds the unpacked app only (`desktop/release/win-unpacked/`), good for a quick first launch without making the installer. `stage/` and `release/` are git-ignored.
+
+Installed layout: the program files sit in `resources/` laid out like the repo (`backend/dist`, `desktop/pgsql`, `desktop/app/frontend`, `desktop/sql`, `supabase/migrations`). Data lives in `%APPDATA%\solar-store-desktop\`: `pgdata`, `backups`, `files` (uploads), logs, `vault.key`, `desktop-config.json`. Uninstalling keeps that folder.
+
+### Settings after install (no rebuild, no secrets in the installer)
+`desktop-config.json` is read from two places; the later one wins, and environment variables win over both:
+1. `resources/desktop-config.json`: public defaults written at build time from the three variables above (or `{}`).
+2. `%APPDATA%\solar-store-desktop\desktop-config.json`: edit by hand, e.g. `{"SYNC_CLOUD_URL": "https://...", "SUPABASE_URL": "https://...", "SUPABASE_ANON_KEY": "..."}`. Restart the app after editing.
+Only public values go in either file. The Supabase URL and anon key are also baked into the UI build (step 2); the file values are for the offline sign-in on the local server.
+
+### Unsigned installer and Windows SmartScreen
+The installer is **not code-signed**. Windows SmartScreen will say "Windows protected your PC": click **More info**, then **Run anyway**. Expected until a code-signing certificate is bought; it is not a virus warning. Do this only for the installer you built yourself.
+
+### Handing it to the PC
+- **USB**: copy `SolarStore-Setup-<version>.exe` to a stick and run it on the PC.
+- **GitHub Releases** (when you choose to publish): put the `.exe` on a private repository release and download it on the PC. Do not attach `desktop-config.json` from your machine or any `.env` file. Nothing here publishes anything by itself.
+- First launch needs internet once (sign in online, which sets up offline sign-in).
 
 ## Updating an existing install (migrations)
 Every start runs the migration runner. It never wipes data.

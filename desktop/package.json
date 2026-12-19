@@ -8,7 +8,10 @@
     "build": "tsc -p .",
     "start": "npm run build && electron .",
     "typecheck": "tsc --noEmit -p .",
-    "test": "tsc -p . && node --test dist/desktop.test.js dist/migrations.test.js"
+    "test": "tsc -p . && node --test dist/desktop.test.js dist/migrations.test.js",
+    "stage": "node scripts/stage-package.mjs",
+    "dist:dir": "npm run build && node scripts/stage-package.mjs && electron-builder --win --dir",
+    "dist:win": "npm run build && node scripts/stage-package.mjs && electron-builder --win nsis"
   },
   "dependencies": {
     "pg": "^8.23.1"
@@ -17,6 +20,48 @@
     "@types/node": "^22.10.0",
     "@types/pg": "^8.23.1",
     "electron": "^33.2.0",
+    "electron-builder": "^25.1.8",
     "typescript": "^5.7.0"
+  },
+  "build": {
+    "appId": "com.solarstore.desktop",
+    "productName": "Solar Store",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json",
+      "!dist/**/*.test.*",
+      "!dist/**/*.map"
+    ],
+    "extraResources": [
+      {
+        "from": "stage",
+        "to": ".",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "SolarStore-Setup-${version}.exe"
+    }
   }
 }

@@ -27,20 +27,21 @@ function port(raw: string | undefined, fallback: number): number {
 }
 
 /**
- * Settings, lowest to highest priority: `desktop-config.json` in the app data folder (written by the installer
- * or by hand), then environment variables. Only public values belong here (URLs, the Supabase anon key).
+ * Settings, lowest to highest priority: the `desktop-config.json` shipped with the install (public defaults), the
+ * `desktop-config.json` in the app data folder (edited by hand), then environment variables. Only public values belong here (URLs, the Supabase anon key).
  * Secrets are never read from this file: the vault key comes from Windows secure storage.
  */
-export function loadConfig(userDataDir: string, env: NodeJS.ProcessEnv): DesktopConfig {
-  let file: Record<string, unknown> = {};
-  const path = join(userDataDir, 'desktop-config.json');
-  if (existsSync(path)) {
+export function loadConfig(userDataDir: string, env: NodeJS.ProcessEnv, defaultsDir?: string): DesktopConfig {
+  const read = (path: string): Record<string, unknown> => {
+    if (!existsSync(path)) return {};
     try {
-      file = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+      return JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
     } catch {
       throw new Error(`desktop-config.json is not valid JSON (${path})`);
     }
-  }
+  };
+  // The installer ships public defaults next to the app; the user's own file in app data overrides them.
+  const file = { ...(defaultsDir ? read(join(defaultsDir, 'desktop-config.json')) : {}), ...read(join(userDataDir, 'desktop-config.json')) };
   const pick = (k: (typeof FILE_KEYS)[number]): string => {
     const fromEnv = env[k];
     if (fromEnv) return fromEnv;
