@@ -13,7 +13,7 @@ import { SnapshotService } from './core/snapshot';
 import { snapshotComplete } from './core/sync-state';
 import { schemaFingerprint } from './core/schema-fingerprint';
 import { SyncClient } from './core/sync-client';
-import { grantLease, refillLeases } from './core/lease';
+import { ensureOverflowPrefix, grantLease, refillLeases } from './core/lease';
 import { onLeaseLow } from './core/lease-signal';
 import { LeaseRequest, LeaseResponse, LeaseTransport, FeedRequest, FeedResponse, PullTransport, PushResult, RowsRequestItem, RowsResponse, SyncBatch, SyncRunResult, SyncTransport } from './core/types';
 
@@ -100,7 +100,9 @@ export class SyncService implements OnModuleDestroy {
     if (found.rows[0]) return found.rows[0].value as string;
     const id = randomUUID();
     await db.query(`INSERT INTO "SyncState" ("key","value") VALUES ('deviceId',$1) ON CONFLICT ("key") DO NOTHING`, [id]);
-    return (await db.query(`SELECT "value" FROM "SyncState" WHERE "key" = 'deviceId'`)).rows[0].value as string;
+    const stored = (await db.query(`SELECT "value" FROM "SyncState" WHERE "key" = 'deviceId'`)).rows[0].value as string;
+    await ensureOverflowPrefix(db, stored); // assigned together with the id, so it never changes later
+    return stored;
   }
 
   /** Talks to the cloud API with the signed-in user's own token, so the cloud checks the tenant itself. */

@@ -13,6 +13,11 @@ const nextConfig: NextConfig = {
    * app compiles for production while someone is still using the dev server.
    */
   distDir: process.env.NEXT_DIST_DIR || '.next',
+  /**
+   * The desktop app ships a self-contained server (`node server.js`, no node_modules needed) built with
+   * DESKTOP_BUILD=1 by desktop/scripts/build-frontend.mjs. Normal web builds are unaffected.
+   */
+  ...(process.env.DESKTOP_BUILD === '1' ? { output: 'standalone' as const } : {}),
   async rewrites() {
     return [
       {

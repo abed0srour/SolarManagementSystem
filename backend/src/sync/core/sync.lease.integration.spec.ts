@@ -1,10 +1,13 @@
 import { Pool } from 'pg';
 import { NumberingService } from '../../common/numbering.service';
 import { runAsTenant } from '../../common/tenant-context';
-import { grantLease, LeaseInputError, refillLeases, takeNumber } from './lease';
+import { grantLease, LeaseInputError, overflowPrefixFor, refillLeases, takeNumber } from './lease';
 import { onLeaseLow } from './lease-signal';
 import { pgAvailable, OTHER_TENANT, TENANT, TestCluster } from './test-harness';
 import { LeaseRequest, LeaseTransport } from './types';
+
+/** The test device's own overflow prefix (its device id is 'dev1'). */
+const DP = overflowPrefixFor('dev1');
 
 /** Document-number blocks (NumberLease), real Postgres 17: reserve, use, run out, retry, crash. */
 const d = pgAvailable ? describe : describe.skip;
@@ -252,11 +255,28 @@ d('document-number blocks', () => {
       for (let i = 0; i < 12; i++) rest.push((await take()).number);
       expect(rest[8]).toBe('INV-00040');
       expect(rest[9]).toBe('INV-00041'); // continues into the next block
-      expect(rest.every((n) => !n.startsWith('D1-'))).toBe(true);
+      expect(rest.every((n) => !n.startsWith(DP))).toBe(true);
     });
   });
 
   describe('running out offline', () => {
+    it('gives each device its own prefix, stored once and never changed', async () => {
+      expect(DP).toMatch(/^D[0-9A-F]{6}-$/);
+      expect(overflowPrefixFor('dev1')).toBe(DP); // stable
+      expect(overflowPrefixFor('dev2')).not.toBe(DP); // a second PC differs
+      expect((await take()).number).toBe(`${DP}INV-00001`);
+      const stored = await local.query(`SELECT "value" FROM "SyncState" WHERE "key" = 'lease.overflowPrefix'`);
+      expect(stored.rows[0].value).toBe(DP);
+    });
+
+    it('two PCs that both run out offline never produce the same number', async () => {
+      const a = overflowPrefixFor('pc-office');
+      const b = overflowPrefixFor('pc-home');
+      const nums = new Set<string>();
+      for (const p of [a, b]) for (let i = 1; i <= 50; i++) nums.add(`${p}INV-${String(i).padStart(5, '0')}`);
+      expect(nums.size).toBe(100);
+    });
+
     it('keeps selling under the overflow prefix and never repeats a number', async () => {
       await grantLease(cloud, TENANT, req('tiny', 2)).then((g) =>
         local.query(
@@ -266,13 +286,13 @@ d('document-number blocks', () => {
       );
       const got: Awaited<ReturnType<typeof take>>[] = [];
       for (let i = 0; i < 5; i++) got.push(await take());
-      expect(got.map((g) => g.number)).toEqual(['INV-00001', 'INV-00002', 'D1-INV-00001', 'D1-INV-00002', 'D1-INV-00003']);
+      expect(got.map((g) => g.number)).toEqual(['INV-00001', 'INV-00002', `${DP}INV-00001`, `${DP}INV-00002`, `${DP}INV-00003`]);
       expect(got.map((g) => g.overflow)).toEqual([false, false, true, true, true]);
     });
 
     it('goes back to real blocks as soon as the cloud grants one, and never reuses an overflow number', async () => {
       await take(); // no block at all yet: overflow
-      expect((await take()).number).toBe('D1-INV-00002');
+      expect((await take()).number).toBe(`${DP}INV-00002`);
       await refillLeases(local, toCloud());
       expect((await take()).number).toBe('INV-00001');
       expect((await take()).overflow).toBe(false);

@@ -77,7 +77,8 @@ describe('config', () => {
     const c = loadConfig(tmp(), { DESKTOP_BACKEND_PORT: 'abc', DESKTOP_PG_PORT: '99999' });
     assert.equal(c.backendPort, 4010);
     assert.equal(c.pgPort, 54329);
-    assert.equal(c.frontendUrl, 'http://localhost:3000');
+    assert.equal(c.frontendUrl, 'http://localhost:4011'); // the shell serves the built UI itself
+    assert.equal(c.serveFrontend, true);
     assert.equal(c.missing.length, 3);
   });
 

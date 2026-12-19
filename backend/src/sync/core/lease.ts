@@ -1,4 +1,4 @@
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import type { Pool } from 'pg';
 import { getState, setState, STATE } from './sync-state';
 import { LeaseGrant, LeaseRequest, LeaseResponse, LeaseTransport } from './types';
@@ -14,14 +14,28 @@ import { LeaseGrant, LeaseRequest, LeaseResponse, LeaseTransport } from './types
  *   desktop takeNumber()    use the next number of a block, inside the document's own transaction
  *   desktop refillLeases()  ask for new blocks when one is running low (never inside a document transaction)
  *
- * Running out while offline never blocks a sale: numbers continue under an overflow prefix ("D1-INV-00001"),
- * which can never equal a cloud number because cloud numbers never start with it.
+ * Running out while offline never blocks a sale: numbers continue under this device's own overflow prefix
+ * ("DA1B2C3-INV-00001"). The prefix comes from the device id and is stored in SyncState, so two PCs that both run
+ * out offline can never produce the same number; it never equals a cloud number because those never start with it.
  */
 
 export const LEASE_BLOCK = 40;
 export const LEASE_LOW = 10;
 export const MAX_LEASE_COUNT = 100;
-export const DEFAULT_OVERFLOW_PREFIX = 'D1-';
+/** Only for a device with no id yet (not seen in real use: the id exists before the first sale). */
+export const DEFAULT_OVERFLOW_PREFIX = 'D0-';
+
+/** 'D' + 6 hex characters of the device id's hash + '-': 16 million possibilities, stable for the device's life. */
+export function overflowPrefixFor(deviceId: string): string {
+  return 'D' + createHash('sha256').update(deviceId).digest('hex').slice(0, 6).toUpperCase() + '-';
+}
+
+/** Reads this device's overflow prefix, assigning and storing it the first time. Safe to call repeatedly and at once. */
+export async function ensureOverflowPrefix(db: Queryable, deviceId: string | undefined): Promise<string> {
+  if (!deviceId) return DEFAULT_OVERFLOW_PREFIX;
+  await db.query(`INSERT INTO "SyncState" ("key","value") VALUES ('lease.overflowPrefix',$1) ON CONFLICT ("key") DO NOTHING`, [overflowPrefixFor(deviceId)]);
+  return (await db.query(`SELECT "value" FROM "SyncState" WHERE "key" = 'lease.overflowPrefix'`)).rows[0].value as string;
+}
 // The table checks nextValue <= rangeEnd + 1 in a 32-bit integer, so stay clear of the very top.
 const OVERFLOW_END = 2000000000;
 
@@ -142,7 +156,7 @@ export async function takeNumber(db: Queryable, tenantId: string, entity: string
 
   // Blocks used up and the cloud cannot be asked: keep selling under the overflow prefix.
   const st = await getState(db as never, [STATE.deviceId, STATE.overflowPrefix]);
-  const prefix = st[STATE.overflowPrefix] || DEFAULT_OVERFLOW_PREFIX;
+  const prefix = st[STATE.overflowPrefix] || (await ensureOverflowPrefix(db, st[STATE.deviceId]));
   await db.query(
     `INSERT INTO "NumberLease" ("tenantId","entity","prefix","rangeStart","rangeEnd","nextValue","deviceId") VALUES ($1,$2,$3,1,$4,1,$5)
      ON CONFLICT ("tenantId","entity","prefix","rangeStart") DO NOTHING`,
