@@ -8,7 +8,7 @@ to the cloud.
 - `sql/000_auth_stub.sql`: minimal `auth` schema so the real Supabase migrations apply locally.
 - `sql/001_sync_infrastructure.sql`: the 5 sync tables (`SyncChange`, `SyncAppliedBatch`, `SyncState`,
   `SyncConflict`, `NumberLease`) and the capture trigger function.
-- `sql/002_sync_triggers_purchase_orders.sql`: triggers on the 11 tables a PO receipt writes.
+- `sql/002_sync_triggers.sql`: GENERATED capture triggers for every pushed table (see `backend/src/sync/core/sync-tables.ts`).
 - `src/`: Electron main process, bundled-Postgres manager, preload. **Not yet launched** (Electron is not installed).
 - Backend: `backend/src/sync/` (cloud apply, desktop client, endpoints). Endpoints 404 unless
   `SYNC_CLOUD_ENABLED=1` (cloud) or `DESKTOP_MODE=1` (desktop) is set.
