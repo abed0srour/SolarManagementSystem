@@ -38,13 +38,34 @@ function log(line: string) {
 }
 
 // One copy per Windows user: a second would fight over the same ports and data folder.
-if (!app.requestSingleInstanceLock()) app.exit(0);
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  // Never exit silently: this looks exactly like "the app does not open". It also happens when the previous copy is
+  // still closing (stopping the database can take a while), so say so.
+  try {
+    appendFileSync(join(app.getPath('userData'), 'desktop.log'), `${new Date().toISOString()} another copy holds the lock; this one exits\n`);
+  } catch {
+    /* ignore */
+  }
+  dialog.showErrorBox('Solar Store is already running', 'Another copy is open or still closing (closing can take up to a minute). Look for it in the taskbar or system tray, or wait a moment and open it again.');
+  app.exit(0);
+}
 app.on('second-instance', () => {
-  if (win) {
-    if (win.isMinimized()) win.restore();
-    win.focus();
+  const w = win ?? splash;
+  if (w) {
+    if (w.isMinimized()) w.restore();
+    w.focus();
   }
 });
+
+/** Shown at once so a slow first start (database setup) never looks like nothing happened. */
+let splash: BrowserWindow | null = null;
+function showSplash() {
+  splash = new BrowserWindow({ width: 420, height: 220, frame: false, resizable: false, alwaysOnTop: true, webPreferences: { sandbox: true } });
+  const html = '<body style="margin:0;font-family:Segoe UI,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;background:#111827;color:#f9fafb"><div style="font-size:22px;font-weight:600">Solar Store</div><div style="margin-top:10px;font-size:14px;opacity:.8">Starting the local server&hellip;</div></body>';
+  void splash.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+  splash.on('closed', () => (splash = null));
+}
 
 /** Any HTTP answer (even 404 or 401) means the backend is up and listening. */
 async function backendReady(port: number, timeoutMs = 90_000) {
@@ -131,6 +152,8 @@ function pushStatus(s: SupervisorStatus) {
 }
 
 async function boot() {
+  if (!gotLock) return;
+  showSplash();
   const userData = app.getPath('userData');
   cfg = loadConfig(userData, process.env, app.isPackaged ? process.resourcesPath : undefined);
   if (cfg.missing.length) log(`not set (offline sign-in and Sync need them): ${cfg.missing.join(', ')}`);
@@ -192,6 +215,7 @@ async function boot() {
   });
   win.on('closed', () => (win = null));
   await win.loadURL(cfg.frontendUrl);
+  splash?.close();
 
   // Last, and never fatal: the app is already usable by now.
   try {
@@ -270,6 +294,8 @@ app.on('before-quit', async (e) => {
 app.on('window-all-closed', () => app.quit());
 
 app.whenReady().then(boot).catch(async (err) => {
+  log(`startup failed: ${String(err?.message ?? err)}`);
+  splash?.close();
   dialog.showErrorBox('Could not start', String(err?.message ?? err));
   quitting = true;
   try {
