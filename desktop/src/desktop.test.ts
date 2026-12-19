@@ -73,6 +73,18 @@ describe('config', () => {
     assert.deepEqual(c.missing, ['SUPABASE_ANON_KEY']);
   });
 
+  it('layers the installed defaults under the user file', () => {
+    const shipped = tmp();
+    const user = tmp();
+    writeFileSync(join(shipped, 'desktop-config.json'), JSON.stringify({ SYNC_CLOUD_URL: 'https://shipped.example', SUPABASE_URL: 'https://sb.example', SUPABASE_ANON_KEY: 'anon' }));
+    writeFileSync(join(user, 'desktop-config.json'), JSON.stringify({ SYNC_CLOUD_URL: 'https://mine.example' }));
+    const c = loadConfig(user, {}, shipped);
+    assert.equal(c.syncCloudUrl, 'https://mine.example');
+    assert.equal(c.supabaseUrl, 'https://sb.example');
+    assert.deepEqual(c.missing, []);
+    assert.equal(loadConfig(tmp(), {}, shipped).syncCloudUrl, 'https://shipped.example');
+  });
+
   it('works with no file, uses default ports, and ignores bad port values', () => {
     const c = loadConfig(tmp(), { DESKTOP_BACKEND_PORT: 'abc', DESKTOP_PG_PORT: '99999' });
     assert.equal(c.backendPort, 4010);

@@ -1,6 +1,6 @@
 import { randomBytes } from 'crypto';
 import { spawn } from 'child_process';
-import { closeSync, existsSync, openSync } from 'fs';
+import { closeSync, existsSync, mkdirSync, openSync } from 'fs';
 import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } from 'electron';
 import { join } from 'path';
 import { DesktopConfig, loadConfig } from './config';
@@ -15,7 +15,8 @@ import { loadOrCreateVaultKey } from './vault-key';
  * Secrets: the vault key is unwrapped from Windows secure storage (DPAPI) and handed to the backend through its
  * environment only. It is never written to a log, a file in plain text, or the renderer.
  */
-const ROOT = join(__dirname, '..', '..');
+// Installed: files sit in the resources folder, laid out like the repo (backend/dist, desktop/pgsql, ...).
+const ROOT = app.isPackaged ? process.resourcesPath : join(__dirname, '..', '..');
 
 let cfg: DesktopConfig;
 let pg: PostgresManager;
@@ -54,8 +55,11 @@ async function backendReady(port: number, timeoutMs = 90_000) {
 
 function startBackend(vaultKey: string) {
   const out = openSync(join(app.getPath('userData'), 'backend.log'), 'a');
+  // Uploads are written relative to the working folder; the install folder may be read-only, so use app data.
+  const cwd = join(app.getPath('userData'), 'files');
+  mkdirSync(cwd, { recursive: true });
   try {
-    return spawn(process.execPath, [join(ROOT, 'backend', 'dist', 'main.js')], {
+    return spawn(process.execPath, [join(ROOT, 'backend', 'dist', 'src', 'main.js')], {
       env: {
         ...process.env,
         ELECTRON_RUN_AS_NODE: '1',
@@ -71,6 +75,7 @@ function startBackend(vaultKey: string) {
       },
       // The fourth channel is IPC: when this process ends, the backend sees it drop and closes itself.
       stdio: ['ignore', out, out, 'ipc'],
+      cwd,
       windowsHide: true,
     });
   } finally {
@@ -120,7 +125,7 @@ function pushStatus(s: SupervisorStatus) {
 
 async function boot() {
   const userData = app.getPath('userData');
-  cfg = loadConfig(userData, process.env);
+  cfg = loadConfig(userData, process.env, app.isPackaged ? process.resourcesPath : undefined);
   if (cfg.missing.length) log(`not set (offline sign-in and Sync need them): ${cfg.missing.join(', ')}`);
 
   const vault = loadOrCreateVaultKey(userData, safeStorage);
