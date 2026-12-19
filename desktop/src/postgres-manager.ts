@@ -1,7 +1,8 @@
 import { ChildProcess, execFileSync, spawn } from 'child_process';
 import { randomBytes } from 'crypto';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs';
+import { dirname, join } from 'path';
+import { applyMigrations, collectMigrations } from './migrations';
 import { Client } from 'pg';
 
 /**
@@ -77,35 +78,36 @@ export class PostgresManager {
   }
 
   /**
-   * Apply, in order and once each: the auth stub, then every supabase/migrations
-   * file (the schema source of truth), then the sync infrastructure and triggers.
+   * Bring the database up to date (see migrations.ts). Before the first change to a database that already holds
+   * data, a full backup is written next to the data folder (the last 3 are kept), so a bad update can be undone.
    */
-  async migrate(sqlDirs: { desktopSql: string; supabaseMigrations: string }) {
-    const files = [
-      ...readdirSync(sqlDirs.desktopSql).filter((f) => /^000_/.test(f)).sort().map((f) => join(sqlDirs.desktopSql, f)),
-      ...readdirSync(sqlDirs.supabaseMigrations).filter((f) => f.endsWith('.sql')).sort().map((f) => join(sqlDirs.supabaseMigrations, f)),
-      ...readdirSync(sqlDirs.desktopSql).filter((f) => /^00[1-9]_/.test(f)).sort().map((f) => join(sqlDirs.desktopSql, f)),
-    ];
+  async migrate(sqlDirs: { desktopSql: string; supabaseMigrations: string }, log?: (line: string) => void) {
+    const files = collectMigrations(sqlDirs);
     const c = new Client({ connectionString: this.url });
     await c.connect();
     try {
-      await c.query(`CREATE TABLE IF NOT EXISTS desktop_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`);
-      for (const file of files) {
-        const name = file.split(/[\\/]/).slice(-2).join('/');
-        if ((await c.query('SELECT 1 FROM desktop_migrations WHERE name = $1', [name])).rowCount) continue;
-        await c.query('BEGIN');
-        try {
-          await c.query(readFileSync(file, 'utf8'));
-          await c.query('INSERT INTO desktop_migrations (name) VALUES ($1)', [name]);
-          await c.query('COMMIT');
-        } catch (e) {
-          await c.query('ROLLBACK');
-          throw new Error(`Migration ${name} failed: ${(e as Error).message}`);
-        }
-      }
+      return await applyMigrations(c, files, { log, beforeApply: () => this.backup(log) });
     } finally {
       await c.end();
     }
+  }
+
+  /** pg_dump into <app data>/backups, keeping the newest 3. A failed backup stops the update: data comes first. */
+  private async backup(log?: (line: string) => void) {
+    const dir = join(dirname(this.dataDir), 'backups');
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, `pre-update-${new Date().toISOString().replace(/[:.]/g, '-')}.dump`);
+    try {
+      execFileSync(join(this.binDir, 'pg_dump'), ['-Fc', '-h', '127.0.0.1', '-p', String(this.port), '-U', 'postgres', '-d', 'solar_store', '-f', file], {
+        stdio: 'ignore',
+        env: { ...process.env, PGPASSWORD: this.password },
+      });
+    } catch (e) {
+      throw new Error(`Could not back up the database before updating it, so the update was not started: ${(e as Error).message}`);
+    }
+    const old = readdirSync(dir).filter((f) => /^pre-update-.*\.dump$/.test(f)).sort();
+    for (const f of old.slice(0, Math.max(0, old.length - 3))) rmSync(join(dir, f), { force: true });
+    log?.(`backup written: ${file}`);
   }
 
   stop() {

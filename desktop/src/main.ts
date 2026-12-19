@@ -1,6 +1,6 @@
 import { randomBytes } from 'crypto';
 import { spawn } from 'child_process';
-import { closeSync, openSync } from 'fs';
+import { closeSync, existsSync, openSync } from 'fs';
 import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } from 'electron';
 import { join } from 'path';
 import { DesktopConfig, loadConfig } from './config';
@@ -20,6 +20,7 @@ const ROOT = join(__dirname, '..', '..');
 let cfg: DesktopConfig;
 let pg: PostgresManager;
 let backend: Supervisor;
+let frontend: Supervisor | null = null;
 let win: BrowserWindow | null = null;
 let quitting = false;
 let controlToken = '';
@@ -77,6 +78,42 @@ function startBackend(vaultKey: string) {
   }
 }
 
+/** The UI server is a Next.js standalone build made by desktop/scripts/build-frontend.mjs. */
+function startFrontend() {
+  const server = join(ROOT, 'desktop', 'app', 'frontend', 'server.js');
+  if (!existsSync(server)) throw new Error('The built UI is missing. Run: node desktop/scripts/build-frontend.mjs');
+  const out = openSync(join(app.getPath('userData'), 'frontend.log'), 'a');
+  try {
+    return spawn(process.execPath, [join(__dirname, 'serve-frontend.js')], {
+      env: {
+        ...process.env,
+        ELECTRON_RUN_AS_NODE: '1',
+        DESKTOP_FRONTEND_SERVER: server,
+        PORT: String(cfg.frontendPort),
+        HOSTNAME: '127.0.0.1', // loopback only
+      },
+      stdio: ['ignore', out, out, 'ipc'],
+      windowsHide: true,
+    });
+  } finally {
+    closeSync(out);
+  }
+}
+
+/** Any HTTP answer (a redirect to sign-in counts) means the UI server is up. */
+async function frontendReady(port: number, timeoutMs = 60_000) {
+  const until = Date.now() + timeoutMs;
+  while (Date.now() < until) {
+    try {
+      await fetch(`http://127.0.0.1:${port}/`, { redirect: 'manual', signal: AbortSignal.timeout(3000) });
+      return;
+    } catch {
+      await new Promise((r) => setTimeout(r, 400));
+    }
+  }
+  throw new Error('The app screen did not start');
+}
+
 function pushStatus(s: SupervisorStatus) {
   win?.webContents.send('desktop:backend-status', s);
 }
@@ -92,7 +129,7 @@ async function boot() {
 
   pg = new PostgresManager(process.env.DESKTOP_PG_BIN ?? join(ROOT, 'desktop', 'pgsql', 'bin'), join(userData, 'pgdata'), cfg.pgPort);
   await pg.start();
-  await pg.migrate({ desktopSql: join(ROOT, 'desktop', 'sql'), supabaseMigrations: join(ROOT, 'supabase', 'migrations') });
+  await pg.migrate({ desktopSql: join(ROOT, 'desktop', 'sql'), supabaseMigrations: join(ROOT, 'supabase', 'migrations') }, log);
 
   backend = new Supervisor({
     name: 'backend',
@@ -100,11 +137,24 @@ async function boot() {
     ready: () => backendReady(cfg.backendPort),
     onStatus: (s) => {
       pushStatus(s);
-      if (s.state === 'failed' && !quitting) void offerRestart(s);
+      if (s.state === 'failed' && !quitting) void offerRestart('local server', backend, s);
     },
     log,
   });
   await backend.start();
+
+  if (cfg.serveFrontend) {
+    frontend = new Supervisor({
+      name: 'frontend',
+      start: startFrontend,
+      ready: () => frontendReady(cfg.frontendPort),
+      onStatus: (s) => {
+        if (s.state === 'failed' && !quitting) void offerRestart('app screen server', frontend!, s);
+      },
+      log,
+    });
+    await frontend.start();
+  }
 
   ipcMain.handle('desktop:backend-status', () => backend.status());
   ipcMain.handle('desktop:backend-restart', async () => {
@@ -118,9 +168,11 @@ async function boot() {
     webPreferences: { preload: join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   // The page has a bridge to this app, so it may only ever show our own UI.
-  const ours = new URL(cfg.frontendUrl).origin;
+  const home = new URL(cfg.frontendUrl);
+  const loopback = (h: string) => h === 'localhost' || h === '127.0.0.1';
+  const isOurs = (u: URL) => u.protocol === home.protocol && u.port === home.port && (u.hostname === home.hostname || (loopback(u.hostname) && loopback(home.hostname)));
   win.webContents.on('will-navigate', (e, url) => {
-    if (new URL(url).origin !== ours) e.preventDefault();
+    if (!isOurs(new URL(url))) e.preventDefault();
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
@@ -130,16 +182,16 @@ async function boot() {
   await win.loadURL(cfg.frontendUrl);
 }
 
-async function offerRestart(s: SupervisorStatus) {
+async function offerRestart(what: string, sup: Supervisor, s: SupervisorStatus) {
   const { response } = await dialog.showMessageBox({
     type: 'error',
     buttons: ['Try again', 'Close'],
     defaultId: 0,
     cancelId: 1,
-    message: 'The local server keeps stopping',
-    detail: `Your data is safe on this computer. Last stop: ${s.lastExit ?? 'unknown'}. Details are in backend.log in the app data folder.`,
+    message: `The ${what} keeps stopping`,
+    detail: `Your data is safe on this computer. Last stop: ${s.lastExit ?? 'unknown'}. Details are in the .log files in the app data folder.`,
   });
-  if (response === 0) await backend.restart().catch((e) => dialog.showErrorBox('Could not restart', String(e?.message ?? e)));
+  if (response === 0) await sup.restart().catch((e) => dialog.showErrorBox('Could not restart', String(e?.message ?? e)));
   else app.quit();
 }
 
@@ -176,7 +228,8 @@ app.on('before-quit', async (e) => {
   }
   quitting = true;
   try {
-    await backend?.stop(); // backend first, so it is not mid-write when the database goes
+    await frontend?.stop(); // screen server first, then the backend, so nothing is mid-write when the database goes
+    await backend?.stop();
   } finally {
     try {
       pg?.stop();
@@ -192,6 +245,7 @@ app.whenReady().then(boot).catch(async (err) => {
   dialog.showErrorBox('Could not start', String(err?.message ?? err));
   quitting = true;
   try {
+    await frontend?.stop();
     await backend?.stop();
     pg?.stop();
   } finally {

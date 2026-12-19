@@ -8,7 +8,7 @@
     "build": "tsc -p .",
     "start": "npm run build && electron .",
     "typecheck": "tsc --noEmit -p .",
-    "test": "tsc -p . && node --test dist/desktop.test.js"
+    "test": "tsc -p . && node --test dist/desktop.test.js dist/migrations.test.js"
   },
   "dependencies": {
     "pg": "^8.23.1"

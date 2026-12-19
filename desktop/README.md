@@ -30,6 +30,8 @@ Set `SYNC_TEST_PG_BIN` if Postgres is not in `C:\Program Files\PostgreSQL\17\bin
 | `vault-key.ts` | Per-device key (32 random bytes) wrapped by Electron `safeStorage` (Windows DPAPI) in `vault.key`. Refuses to run if DPAPI is unavailable. An unreadable key is replaced (old file kept aside); offline sign-in then needs one online sign-in to be set up again |
 | `supervisor.ts` | Restarts the backend after a crash (1 s doubling to 30 s, gives up after 6 in a row and offers "Try again"). Stops it politely, then force-kills the whole process tree |
 | `config.ts` | Reads `desktop-config.json` (app data folder) and environment variables. Public values only |
+| `serve-frontend.ts` | Child process that runs the built UI server and exits when the shell's IPC channel drops (no orphan holding the port) |
+| `migrations.ts` / `postgres-manager.ts` | Local migration runner (see "Updating an existing install") and the bundled Postgres |
 | `preload.ts` | `window.desktop`: `isDesktop`, `platform`, `backend.status()`, `backend.restart()`, `backend.onStatus(cb)` |
 
 How the backend is kept from being orphaned: it is started with an IPC channel, and closes itself when that channel drops (the shell quits, or dies). The Postgres server is stopped with `pg_ctl` on quit; if the shell is killed hard, the next start finds the old server still running and reuses it.
@@ -41,7 +43,22 @@ Copy `desktop/.env.example` into the environment, or into `desktop-config.json` 
 - `SYNC_CLOUD_URL`: where Sync pushes to.
 - `SUPABASE_URL` and `SUPABASE_ANON_KEY` (the public key): needed for offline sign-in. Without them enroll answers "not configured" and the app still works online.
 - `DESKTOP_VAULT_KEY` and `DESKTOP_CONTROL_TOKEN` are set by the shell. Never set or log them by hand.
-- The UI must be built with `NEXT_PUBLIC_DESKTOP=1` (it is inlined at build time) and served with `API_URL=http://127.0.0.1:4010` so `/api` reaches the local backend.
+- `DESKTOP_FRONTEND_PORT` (default 4011): port of the UI server the shell starts. Set `DESKTOP_FRONTEND_URL` instead to use a dev server; the shell then starts none.
+
+## Build steps (nothing below is committed: `desktop/pgsql`, `desktop/app` are git-ignored)
+1. **Postgres 17**: `node desktop/scripts/setup-pgsql.mjs --from "C:\Program Files\PostgreSQL\17"` (copies bin, lib, share; checks it is 17). Or `--zip <file> --sha256 <hash>` / `--url <link> --sha256 <hash>` for the EnterpriseDB binaries zip; a file whose hash does not match is never unpacked.
+2. **UI**: `SUPABASE_URL=... SUPABASE_ANON_KEY=... node desktop/scripts/build-frontend.mjs`. Builds with `NEXT_PUBLIC_DESKTOP=1`, `API_URL=http://127.0.0.1:4010` and output `standalone` into its own folder (`frontend/.next-desktop`, so a running `next dev` is not disturbed), then copies the self-contained server to `desktop/app/frontend`. These values are fixed into the build: a different backend port needs a rebuild (`DESKTOP_BACKEND_PORT=... `).
+3. **Backend**: `cd backend && npm run build` (the shell runs `backend/dist/main.js`).
+4. `cd desktop && npm start`.
+
+## Updating an existing install (migrations)
+Every start runs the migration runner. It never wipes data.
+- Order: `sql/000` (auth stub), then every `supabase/migrations` file, then the other desktop files in number order. Each runs once in its own transaction and is recorded in `desktop_migrations` with a checksum. A failing file rolls back completely and the app does not start; nothing already applied is touched.
+- `desktop/sql/targets.json` says which files are for the PC (`desktop`) and which for the cloud only (`cloud`: 003, 004, 005). A new file in `desktop/sql` that is not listed stops the app on purpose, so every file gets a decision. Cloud-only files are never applied on a PC.
+- `*_triggers.sql` files are repeatable: they re-run whenever their content changed or any other migration just ran, so a table added by a later schema update gets its capture trigger (after `sync-tables.ts` lists it and the file is regenerated).
+- Before the first change to a database that already has data, a `pg_dump` backup is written to `backups/` next to `pgdata` (newest 3 kept). If the backup fails the update does not start.
+- An applied file that was edited afterwards is reported in the log and not re-run.
+- Developer installs from before this runner may already have the cloud-only 003-005 tables; they are harmless but a fresh `pgdata` is cleaner.
 
 ## Tests
-    cd desktop && npm test        # vault key, config, supervisor (real child processes)
+    cd desktop && npm test        # vault key, config, supervisor (real child processes), migration runner (throwaway Postgres 17; set SYNC_TEST_PG_BIN if not at the default path)
