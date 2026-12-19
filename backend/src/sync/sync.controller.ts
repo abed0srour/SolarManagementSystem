@@ -1,5 +1,7 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Headers, NotFoundException, Param, Post, Res, ServiceUnavailableException } from '@nestjs/common';
+import { timingSafeEqual } from 'crypto';
 import type { Response } from 'express';
+import { Public } from '../auth/public.decorator';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
 import { LeaseInputError } from './core/lease';
 import { FeedRequest, LeaseRequest, RowsRequestItem, SyncBatch } from './core/types';
@@ -91,6 +93,21 @@ export class SyncController {
   }
 
   /* Desktop side. 404 unless DESKTOP_MODE=1. */
+
+  /**
+   * Unsent-change count for the Electron shell's quit guard. The shell has no user token, so it proves
+   * itself with a random per-launch secret (DESKTOP_CONTROL_TOKEN) that only it and this backend know.
+   * Anything else, including a missing secret, gets the same 404 as a website build.
+   */
+  @Public()
+  @Get('pending')
+  async pending(@Headers('x-desktop-control') given?: string) {
+    const want = process.env.DESKTOP_CONTROL_TOKEN;
+    const a = Buffer.from(given ?? '');
+    const b = Buffer.from(want ?? '');
+    if (!desktopMode() || !want || a.length !== b.length || !timingSafeEqual(a, b)) throw new NotFoundException();
+    return { pending: (await this.sync.status()).pending };
+  }
 
   @Get('status')
   status() {

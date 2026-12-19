@@ -6,5 +6,14 @@ async function bootstrap() {
   const port = process.env.PORT || 3000;
   await app.listen(port);
   console.log(`Fagot Systems API running on http://localhost:${port}/api (docs at /api/docs)`);
+
+  // Desktop: the Electron shell starts this process with an IPC channel. When the shell closes it, or dies
+  // for any reason, the channel drops, and this process closes cleanly instead of being left running.
+  if (process.env.DESKTOP_MODE === '1' && typeof process.send === 'function') {
+    process.once('disconnect', () => {
+      setTimeout(() => process.exit(0), 4000).unref();
+      app.close().finally(() => process.exit(0));
+    });
+  }
 }
 bootstrap();
