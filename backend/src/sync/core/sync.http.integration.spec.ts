@@ -197,4 +197,39 @@ d('offline sync over HTTP', () => {
     expect(again.json.data.status).toBe('OK');
     expect(await count(cloud, `SELECT count(*) n FROM "PurchaseOrder"`)).toBe(1);
   });
+
+  it('snapshot, feed and rows over HTTP: auth, tenant isolation, then bootstrap and pull through the desktop endpoints', async () => {
+    expect((await call(cloudUrl, 'POST', 'feed', undefined, { cursor: '1' })).status).toBe(401);
+    expect((await call(cloudUrl, 'POST', 'feed', STAFF, { cursor: '1' })).status).toBe(403);
+    expect((await call(cloudUrl, 'POST', 'feed', ADMIN, { cursor: 'abc' })).status).toBe(400);
+    // Credentials and sessions never leave the cloud, even when asked for by name.
+    expect((await call(cloudUrl, 'POST', 'rows', ADMIN, { items: [{ table: 'RefreshToken', ids: ['x'] }] })).status).toBe(400);
+    const raw = (auth?: string) => fetch(`${cloudUrl}/api/sync/snapshot`, { headers: auth ? { authorization: auth } : {} });
+    expect((await raw()).status).toBe(401);
+    expect((await raw(STAFF)).status).toBe(403);
+    expect((await raw(SUPER)).status).toBe(403);
+
+    // The stream is raw NDJSON (no envelope) and holds only the caller's own store.
+    const own = await raw(ADMIN);
+    expect(own.status).toBe(200);
+    expect(own.headers.get('content-type')).toContain('application/x-ndjson');
+    const recs = (await own.text()).trim().split('\n').map((l) => JSON.parse(l));
+    expect(recs[0]).toMatchObject({ t: 'begin', tenantId: TENANT });
+    expect(recs[recs.length - 1].t).toBe('end');
+    const ownRows = recs.filter((r) => r.t === 'chunk').flatMap((r) => r.rows) as Array<Record<string, unknown>>;
+    expect(ownRows.length).toBeGreaterThan(0);
+    expect(ownRows.every((r) => r.tenantId === TENANT || r.slug === 'alpha')).toBe(true);
+    const other = (await (await raw(OTHER_ADMIN)).text()).trim().split('\n').map((l) => JSON.parse(l));
+    expect(other[0]).toMatchObject({ tenantId: OTHER_TENANT });
+    const otherRows = other.filter((r) => r.t === 'chunk').flatMap((r) => r.rows) as Array<Record<string, unknown>>;
+    expect(otherRows.some((r) => r.tenantId === TENANT)).toBe(false);
+
+    // The desktop endpoints, end to end.
+    expect((await call(desktopUrl, 'POST', 'bootstrap', ADMIN)).json.data).toMatchObject({ status: 'OK' });
+    expect((await call(desktopUrl, 'GET', 'status', ADMIN)).json.data).toMatchObject({ snapshotComplete: true, deferred: 0 });
+    await cloud.query(`INSERT INTO "Category" ("id","name","tenantId") VALUES ('online_cat','Online','${TENANT}')`);
+    expect((await call(desktopUrl, 'POST', 'pull', ADMIN)).json.data).toMatchObject({ status: 'OK', applied: 1, deferred: 0 });
+    expect(await count(local, `SELECT count(*) n FROM "Category" WHERE "id" = 'online_cat'`)).toBe(1);
+    expect((await call(desktopUrl, 'POST', 'pull', ADMIN)).json.data).toMatchObject({ status: 'OK', applied: 0 });
+  });
 });

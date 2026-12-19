@@ -55,7 +55,6 @@ export const PUSHED_TABLES = [
  */
 export const PULL_ONLY_TABLES = [
   'Tenant',
-  'Profile',
   'User',
   // Document numbers: offline numbering will use NumberLease blocks (Phase 2), not these rows.
   'NumberSequence',
@@ -63,6 +62,9 @@ export const PULL_ONLY_TABLES = [
 
 /** Never leave the cloud: credentials, sessions and server-side housekeeping. */
 export const CLOUD_ONLY_TABLES = [
+  // Table `profiles`: one row per Supabase Auth account (id references auth.users, which holds the credentials and
+  // never leaves the cloud). Offline sign-in is a separate decision; until then the desktop does not carry it.
+  'Profile',
   'RefreshToken',
   'PasswordResetToken',
   'VerificationCode',
@@ -72,6 +74,9 @@ export const CLOUD_ONLY_TABLES = [
 ] as const;
 
 export const SYNC_ALLOWED_TABLES = PUSHED_TABLES;
+
+/** Everything the desktop holds a copy of: what a snapshot carries and what the cloud change feed covers. */
+export const SNAPSHOT_TABLES = [...PUSHED_TABLES, ...PULL_ONLY_TABLES] as const;
 
 /**
  * Setting keys that belong to one device (desktop.*) or to the cloud's own scheduler (backup.*).
@@ -107,6 +112,18 @@ export function triggerSql(): string {
 --   cd backend && npx ts-node src/sync/core/generate-trigger-sql.ts
 -- A test fails if this file is out of date.
 SELECT sync_install_triggers(ARRAY[
+${list}
+]);
+`;
+}
+
+/** SQL that installs the cloud change-feed trigger on every snapshot table. Written to desktop/sql/004. */
+export function feedTriggerSql(): string {
+  const list = [...SNAPSHOT_TABLES].sort().map((t) => `  '${t}'`).join(',\n');
+  return `-- GENERATED from backend/src/sync/core/sync-tables.ts. Do not edit by hand:
+--   cd backend && npx ts-node src/sync/core/generate-trigger-sql.ts
+-- Cloud / staging only (see 003). A test fails if this file is out of date.
+SELECT sync_feed_install_triggers(ARRAY[
 ${list}
 ]);
 `;
