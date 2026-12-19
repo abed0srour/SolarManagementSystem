@@ -8,12 +8,13 @@
     "build": "tsc -p .",
     "start": "npm run build && electron .",
     "typecheck": "tsc --noEmit -p .",
-    "test": "tsc -p . && node --test dist/desktop.test.js dist/migrations.test.js",
+    "test": "tsc -p . && node --test dist/desktop.test.js dist/migrations.test.js dist/updater.test.js",
     "stage": "node scripts/stage-package.mjs",
-    "dist:dir": "npm run build && node scripts/stage-package.mjs && electron-builder --win --dir",
-    "dist:win": "npm run build && node scripts/stage-package.mjs && electron-builder --win nsis"
+    "dist:dir": "npm run build && node scripts/stage-package.mjs && electron-builder --win --dir --publish never",
+    "dist:win": "npm run build && node scripts/stage-package.mjs && electron-builder --win nsis --publish never"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "pg": "^8.23.1"
   },
   "devDependencies": {
@@ -45,6 +46,13 @@
       }
     ],
     "asar": true,
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "abed0srour",
+        "repo": "SolarManagementSystem"
+      }
+    ],
     "win": {
       "target": [
         {

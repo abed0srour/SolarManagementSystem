@@ -73,6 +73,16 @@ Only public values go in either file. The Supabase URL and anon key are also bak
 ### Unsigned installer and Windows SmartScreen
 The installer is **not code-signed**. Windows SmartScreen will say "Windows protected your PC": click **More info**, then **Run anyway**. Expected until a code-signing certificate is bought; it is not a virus warning. Do this only for the installer you built yourself.
 
+### Auto-update (opt-in, off by default)
+- Turn it on per PC in `desktop-config.json`: `{"AUTO_UPDATE": "1"}`. Without it, or in a dev run, the app never contacts an update server.
+- It checks once, 30 seconds after launch. Nothing downloads or installs by itself: the app asks "Download?" and then "Restart and install?". Offline, a missing release or a bad feed is one line in `desktop.log` (app data folder), never an error screen. Unsigned installers update fine.
+- Feed: GitHub Releases of this repository (written into the installer as `app-update.yml`), or a plain https folder via `UPDATE_FEED_URL` in the config (http is ignored). **A private GitHub repository cannot serve updates to the PC without a token, and a token must not be put on the PC: use a public releases repo or `UPDATE_FEED_URL`.**
+- To ship an update: raise `version` in `desktop/package.json`, run `npm run dist:win` (it never publishes; `--publish never`), then upload `SolarStore-Setup-<version>.exe`, its `.blockmap` and `latest.yml` from `desktop/release/` to a release (or the folder). Installing restarts through the normal quit path (unsent-changes warning included); a pre-update database backup is taken on the next start if the schema changed.
+- Not tested end to end yet: it needs two real released versions.
+
+### Soak test
+`SOAK-TEST.md` is the 4-hour offline checklist (BitLocker check, UI rebuild with the real public values, the timed steps, pass criteria). `scripts/soak-monitor.mjs` records pending changes, conflicts, number-lease blocks and backend/UI health into the test data folder, read-only, and prints a pass/check report. The shell's own notes (migrations, restarts, updates) are in `desktop.log` in the app data folder.
+
 ### Handing it to the PC
 - **USB**: copy `SolarStore-Setup-<version>.exe` to a stick and run it on the PC.
 - **GitHub Releases** (when you choose to publish): put the `.exe` on a private repository release and download it on the PC. Do not attach `desktop-config.json` from your machine or any `.env` file. Nothing here publishes anything by itself.
