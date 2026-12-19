@@ -3,7 +3,7 @@ import { applyBatch, appliedBatchIds, ApplyHooks } from './apply';
 import { schemaFingerprint } from './schema-fingerprint';
 import { SyncClient } from './sync-client';
 import { PushResult, SYNC_ALLOWED_TABLES, SyncBatch, SyncTransport } from './types';
-import { createAndReceivePo, OTHER_TENANT, pgAvailable, TENANT, TestCluster } from './test-harness';
+import { wireChanges, createAndReceivePo, OTHER_TENANT, pgAvailable, TENANT, TestCluster } from './test-harness';
 
 /**
  * Phase 0 sync, against real Postgres 17 instances started just for this file.
@@ -82,7 +82,7 @@ d('offline sync, phase 0', () => {
       await client.run();
 
       const before = await count(cloud, `SELECT (SELECT count(*) FROM "PurchaseOrder") + (SELECT count(*) FROM "StockLevel") + (SELECT count(*) FROM "GoodsReceipt") n`);
-      const rows = (await local.query(`SELECT "seq"::int seq,"table","op","rowId","tenantId","oldRow","newRow" FROM "SyncChange" ORDER BY seq`)).rows;
+      const rows = await wireChanges(local);
       const batch: SyncBatch = { id: `${DEVICE}:${rows[0].seq}`, deviceId: DEVICE, schemaFingerprint: await schemaFingerprint(local), changes: rows };
 
       expect(await applyBatch(cloud, TENANT, batch)).toEqual({ status: 'DUPLICATE' });
@@ -95,7 +95,7 @@ d('offline sync, phase 0', () => {
 
     it('two simultaneous sends of the same batch apply it exactly once', async () => {
       await createAndReceivePo(local, 1);
-      const rows = (await local.query(`SELECT "seq"::int seq,"table","op","rowId","tenantId","oldRow","newRow" FROM "SyncChange" ORDER BY seq`)).rows;
+      const rows = await wireChanges(local);
       const batch: SyncBatch = { id: `${DEVICE}:${rows[0].seq}`, deviceId: DEVICE, schemaFingerprint: await schemaFingerprint(local), changes: rows };
 
       const results = await Promise.all([applyBatch(cloud, TENANT, batch), applyBatch(cloud, TENANT, batch)]);
@@ -312,7 +312,7 @@ d('offline sync, phase 0', () => {
 
     it('the cloud enforces it too, not just the client', async () => {
       await createAndReceivePo(local, 1);
-      const rows = (await local.query(`SELECT "seq"::int seq,"table","op","rowId","tenantId","oldRow","newRow" FROM "SyncChange" ORDER BY seq`)).rows;
+      const rows = await wireChanges(local);
       const res = await applyBatch(cloud, TENANT, { id: 'x:1', deviceId: 'x', schemaFingerprint: 'stale-client-build', changes: rows });
       expect(res.status).toBe('SCHEMA_MISMATCH');
       expect(await count(cloud, `SELECT count(*) n FROM "PurchaseOrder"`)).toBe(0);
@@ -326,7 +326,7 @@ d('offline sync, phase 0', () => {
   describe('what the cloud will accept', () => {
     const base = async (): Promise<SyncBatch> => {
       await createAndReceivePo(local, 1);
-      const rows = (await local.query(`SELECT "seq"::int seq,"table","op","rowId","tenantId","oldRow","newRow" FROM "SyncChange" ORDER BY seq`)).rows;
+      const rows = await wireChanges(local);
       return { id: 'x:1', deviceId: 'x', schemaFingerprint: await schemaFingerprint(local), changes: rows };
     };
 

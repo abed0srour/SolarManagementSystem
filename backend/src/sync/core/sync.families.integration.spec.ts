@@ -280,6 +280,42 @@ d('offline sync, one push test per table family', () => {
     expect(pairs.length - skipped.length).toBeGreaterThan(3);
   });
 
+  it('JSON columns arrive exactly: scalars, arrays, null, nested decimals and numbers beyond 53 bits', async () => {
+    const values: Array<[string, string]> = [
+      ['num', '5'],
+      ['dec', '12.50'],
+      ['str', '"hello"'],
+      ['bool', 'true'],
+      ['arr', '[1, 2.50, "x", null, {"k": 3.10}]'],
+      ['obj', '{"price": 12.50, "qty": 3, "nested": {"big": 12345678901234567890, "tiny": 0.000000000000000000123}}'],
+    ];
+    // (A JSON null in a NOT NULL column is the one value a row-as-JSON cannot carry: it reads back as SQL NULL. The app never stores one.)
+    const sql = values.map(([k, v]) => `INSERT INTO "Setting" ("id","key","value","tenantId") VALUES ('set_${k}', 'k.${k}', '${v.replace(/'/g, "''")}'::jsonb, '${TENANT}')`);
+    await step('insert json settings', sql);
+    await step('update json settings', values.map(([k]) => `UPDATE "Setting" SET "value" = '{"changed": 1.0}'::jsonb WHERE "id" = 'set_${k}'`));
+  });
+
+  it('device-local settings (desktop.*, backup.*) are never logged or pushed', async () => {
+    await local.query(`INSERT INTO "Setting" ("id","key","value","tenantId") VALUES ('s_dev','desktop.window','{"w":1}','${TENANT}'), ('s_bak','backup.schedule','{"on":true}','${TENANT}'), ('s_co','company','{"name":"X"}','${TENANT}')`);
+    await local.query(`UPDATE "Setting" SET "value" = '{"w":2}' WHERE "id" = 's_dev'`);
+    await local.query(`DELETE FROM "Setting" WHERE "id" = 's_bak'`);
+    const logged = (await local.query(`SELECT "rowId" FROM "SyncChange" ORDER BY "seq"`)).rows.map((r) => r.rowId);
+    expect(logged).toEqual(['s_co']);
+    expect((await pushOnce('devF')).status).toBe('OK');
+    expect((await cloud.query(`SELECT "key" FROM "Setting" ORDER BY "key"`)).rows.map((r) => r.key)).toEqual(['company']);
+
+    // Defence in depth: a hand-made batch carrying one is refused by the cloud too.
+    const row = { id: 's_forged', key: 'desktop.forged', value: {}, tenantId: TENANT };
+    const forged = await applyBatch(cloud, TENANT, {
+      id: 'forged:1',
+      deviceId: 'forged',
+      schemaFingerprint: await schemaFingerprint(cloud),
+      changes: [{ seq: 1, table: 'Setting', op: 'INSERT', rowId: 's_forged', tenantId: TENANT, oldRow: null, newRow: row }],
+    });
+    expect(forged.status).not.toBe('APPLIED');
+    expect(Number((await cloud.query(`SELECT count(*) n FROM "Setting" WHERE "key" = 'desktop.forged'`)).rows[0].n)).toBe(0);
+  });
+
   for (const [family, members] of Object.entries(FAMILIES)) {
     it(`${family}: inserts, updates, NULL transitions and deletes reach the cloud identically`, async () => {
       const order = closureOrder(members);

@@ -72,6 +72,12 @@ export const CLOUD_ONLY_TABLES = [
 ] as const;
 
 export const SYNC_ALLOWED_TABLES = PUSHED_TABLES;
+
+/**
+ * Setting keys that belong to one device (desktop.*) or to the cloud's own scheduler (backup.*).
+ * They are neither pushed nor pulled. The same pattern is in sync_capture() in 001_sync_infrastructure.sql.
+ */
+export const DEVICE_LOCAL_SETTING_KEY = /^(desktop|backup)\./;
 export type PushedTable = (typeof PUSHED_TABLES)[number];
 
 /** Parents before children, so a snapshot or pull can insert with foreign keys enforced. */
