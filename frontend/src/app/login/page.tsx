@@ -11,6 +11,14 @@ import { supabaseBrowser } from '../../lib/supabase/client';
 import { claimsFromToken, homeRouteFor, isSuperAdmin } from '../../lib/claims';
 import { getRememberedEmail, purgeLegacySession, setRememberedEmail } from '../../lib/auth';
 import { SESSION_EXPIRED_REASON, startSessionClock } from '../../lib/session';
+import {
+  DESKTOP,
+  clearOfflineSession,
+  enrollOffline,
+  isNetworkFailure,
+  offlineErrorMessage,
+  offlineLogin,
+} from '../../lib/offline-session';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
@@ -48,6 +56,16 @@ export default function LoginPage() {
     else if (reason === SESSION_EXPIRED_REASON) setNotice(t('auth.sessionExpired'));
   }, [t]);
 
+  /**
+   * Role decides the destination. The claim was signed by the token hook (or by this device, offline), so
+   * this needs no lookup — and `?next=` is honoured only for tenant users, since a deep link into a store
+   * page means nothing to the platform owner.
+   */
+  const destinationFor = (claims: NonNullable<ReturnType<typeof claimsFromToken>>) => {
+    const next = new URLSearchParams(window.location.search).get('next');
+    return !isSuperAdmin(claims) && next?.startsWith('/') && !next.startsWith('/superadmin') ? next : homeRouteFor(claims);
+  };
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
@@ -78,22 +96,35 @@ export default function LoginPage() {
        * requested. See `lib/session`.
        */
       startSessionClock(claims.sessionId);
+      if (DESKTOP) {
+        // Online again: the Supabase session takes over, and this device remembers the person for the next outage.
+        clearOfflineSession();
+        if (data.session) void enrollOffline(data.session.access_token, password);
+      }
       // Supabase has no notion of this app's own sign-in log, so it is recorded
       // here. Failure is not worth blocking the login over.
       api.post('/auth/session').catch(() => {});
 
-      /*
-       * Role decides the destination. The claim was signed by the token hook,
-       * so this needs no lookup — and `?next=` is honoured only for tenant
-       * users, since a deep link into a store page means nothing to the
-       * platform owner.
-       */
-      const home = homeRouteFor(claims);
-      const next = new URLSearchParams(window.location.search).get('next');
-      const target = !isSuperAdmin(claims) && next?.startsWith('/') && !next.startsWith('/superadmin') ? next : home;
-      router.replace(target);
+      router.replace(destinationFor(claims));
       router.refresh();
     } catch (err: any) {
+      /*
+       * Desktop app, and Supabase could not be reached: try the device's own offline sign-in instead.
+       * A wrong password is NOT a network failure, so it never reaches this branch.
+       */
+      if (DESKTOP && isNetworkFailure(err)) {
+        try {
+          const session = await offlineLogin(email, password);
+          const offlineClaims = claimsFromToken(session.token);
+          if (!offlineClaims) throw new Error(t('auth.sessionFailed'));
+          setRememberedEmail(remember ? email : null);
+          router.replace(destinationFor(offlineClaims));
+          router.refresh();
+        } catch (offlineErr) {
+          toast.error(offlineErrorMessage(offlineErr));
+        }
+        return;
+      }
       toast.error(err?.message ?? t('auth.invalidCredentials'));
     } finally {
       setLoading(false);
