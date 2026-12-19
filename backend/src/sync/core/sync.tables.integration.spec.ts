@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 import { readFileSync } from 'fs';
 import { join, resolve } from 'path';
 import type { Pool } from 'pg';
-import { CLOUD_ONLY_TABLES, DEVICE_LOCAL_SETTING_KEY, dependencyOrder, PULL_ONLY_TABLES, PUSHED_TABLES, triggerSql } from './sync-tables';
+import { CLOUD_ONLY_TABLES, DEVICE_LOCAL_SETTING_KEY, dependencyOrder, feedTriggerSql, PULL_ONLY_TABLES, PUSHED_TABLES, SNAPSHOT_TABLES, triggerSql } from './sync-tables';
 import { pgAvailable, TestCluster } from './test-harness';
 
 /**
@@ -14,16 +14,21 @@ jest.setTimeout(120_000);
 
 const cluster = new TestCluster();
 let local: Pool;
+let cloud: Pool;
 const synced = [...PUSHED_TABLES, ...PULL_ONLY_TABLES];
 
 d('sync table classification', () => {
   beforeAll(async () => {
     await cluster.start();
-    local = (await cluster.pair()).local;
+    const p = await cluster.pair();
+    local = p.local;
+    cloud = p.cloud;
     local.on('error', () => undefined);
+    cloud.on('error', () => undefined);
   }, 240_000);
   afterAll(async () => {
     await local?.end();
+    await cloud?.end();
     await cluster.stop();
   });
 
@@ -87,5 +92,29 @@ d('sync table classification', () => {
   it('keeps desktop/sql/002_sync_triggers.sql in step with the list', () => {
     const file = readFileSync(resolve(join(__dirname, '../../../../desktop/sql/002_sync_triggers.sql')), 'utf8');
     expect(file.replace(/\r\n/g, '\n')).toBe(triggerSql());
+  });
+
+  it('keeps desktop/sql/004_cloud_feed_triggers.sql in step with the list', () => {
+    const file = readFileSync(resolve(join(__dirname, '../../../../desktop/sql/004_cloud_feed_triggers.sql')), 'utf8');
+    expect(file.replace(/\r\n/g, '\n')).toBe(feedTriggerSql());
+  });
+
+  it('has a change-feed trigger on exactly the snapshot tables of the cloud, and none on the desktop', async () => {
+    const sql = `SELECT c.relname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid WHERE t.tgname = 'sync_feed_trg' ORDER BY 1`;
+    expect((await cloud.query(sql)).rows.map((r) => r.relname)).toEqual([...SNAPSHOT_TABLES].sort());
+    expect((await local.query(sql)).rows).toEqual([]);
+  });
+
+  it('every snapshot table is a real table named like its model, filterable by one tenant column, with single-column foreign keys', async () => {
+    const res = await local.query(
+      `SELECT table_name, array_agg(column_name::text) cols FROM information_schema.columns WHERE table_schema='public' AND table_name = ANY($1) GROUP BY table_name`,
+      [[...SNAPSHOT_TABLES]],
+    );
+    expect(res.rows.map((r) => r.table_name).sort()).toEqual([...SNAPSHOT_TABLES].sort());
+    for (const r of res.rows) expect(r.cols).toContain(r.table_name === 'Tenant' ? 'id' : 'tenantId');
+    const multi = await local.query(
+      `SELECT c.conrelid::regclass::text t FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace WHERE c.contype = 'f' AND n.nspname = 'public' AND array_length(c.conkey, 1) > 1`,
+    );
+    expect(multi.rows).toEqual([]); // the loader's foreign-key check and the cascade guard handle single-column keys
   });
 });

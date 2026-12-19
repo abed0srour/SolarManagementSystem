@@ -114,6 +114,8 @@ export async function applyBatch(
     try {
       // `true` = transaction-local, so it cannot leak to the next user of the pooled connection.
       await client.query(`SELECT set_config('sync.applying', 'on', true)`);
+      // The cloud's change feed records who caused a change, so a pull can tell a device's own echo from a website edit.
+      await client.query(`SELECT set_config('sync.origin', $1, true)`, [batch.deviceId]);
 
       const claim = await client.query(
         `INSERT INTO "SyncAppliedBatch" ("id", "deviceId", "tenantId", "changeCount", "schemaFingerprint")
@@ -133,6 +135,7 @@ export async function applyBatch(
         deletes,
         fks: deletes.size > 0 ? await loadForeignKeys(client) : new Map(),
       };
+      await guardParentDeletes(client, batch, ctx);
       for (const change of batch.changes) {
         await applyChange(client, tenantId, change, ctx);
       }
@@ -262,6 +265,39 @@ function invariantViolation(table: string, cloud: Record<string, unknown>, local
         : null;
     default:
       return null;
+  }
+}
+
+/**
+ * A parent's foreign key will cascade (or null) every child row the cloud has, including rows created or
+ * changed on the website while the desktop was offline, which the desktop never saw. Those would vanish
+ * silently, so the batch is refused when the cloud holds a child that the batch does not itself delete
+ * (or, for SET NULL, update). The desktop's own children are always accounted for: the desktop deleted
+ * or nulled them too, and that is in the batch.
+ */
+async function guardParentDeletes(client: PoolClient, batch: SyncBatch, ctx: Ctx) {
+  if (ctx.deletes.size === 0) return;
+  const childrenOf = new Map<string, Array<{ child: string; col: string; rule: string }>>();
+  for (const [child, list] of ctx.fks) {
+    for (const fk of list) childrenOf.set(fk.parent, [...(childrenOf.get(fk.parent) ?? []), { child, col: fk.col, rule: fk.rule }]);
+  }
+  const updated = new Set(batch.changes.filter((c) => c.op === 'UPDATE').map((c) => `${c.table}#${c.rowId}`));
+  for (const change of batch.changes) {
+    if (change.op !== 'DELETE') continue;
+    for (const fk of childrenOf.get(change.table) ?? []) {
+      const found = await client.query(`SELECT "id" FROM ${q(fk.child)} WHERE ${q(fk.col)} = $1 AND "id" <> $1 LIMIT 100`, [change.rowId]);
+      const unknown = (found.rows as Array<{ id: string }>)
+        .map((r) => r.id)
+        .filter((id) => !ctx.deletes.has(`${fk.child}#${id}`) && !(fk.rule === 'n' && updated.has(`${fk.child}#${id}`)));
+      if (unknown.length > 0) {
+        throw new Refusal(
+          change,
+          'CASCADE_LOSS',
+          `deleting ${change.table}#${change.rowId} would also ${fk.rule === 'c' ? 'delete' : 'detach'} ${unknown.length}+ ${fk.child} row(s) that exist only in the cloud`,
+          { child: fk.child, column: fk.col, ids: unknown.slice(0, 20) },
+        );
+      }
+    }
   }
 }
 

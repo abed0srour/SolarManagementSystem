@@ -12,7 +12,7 @@ import { installNorm } from './normalize';
  * never the developer database and never anything remote.
  *
  *   template  = Supabase migrations + auth stub + seed rows + sync tables
- *   cloud     = copy of template
+ *   cloud     = copy of template + the cloud change feed (SyncFeed and its triggers)
  *   local     = copy of template + capture triggers
  *
  * Copying a template makes each test start from an identical, clean pair.
@@ -135,6 +135,10 @@ export class TestCluster {
     await this.runSql('tmpl', SEED);
     await this.runSql('tmpl', readFileSync(join(ROOT, 'desktop/sql/001_sync_infrastructure.sql'), 'utf8'));
     await this.admin((c) => c.query('CREATE DATABASE tmpl_local TEMPLATE tmpl'));
+    await this.admin((c) => c.query('CREATE DATABASE tmpl_cloud TEMPLATE tmpl'));
+    // The cloud also keeps a change feed (staging only until promoted; see 003).
+    await this.runSql('tmpl_cloud', readFileSync(join(ROOT, 'desktop/sql/003_cloud_feed.sql'), 'utf8'));
+    await this.runSql('tmpl_cloud', readFileSync(join(ROOT, 'desktop/sql/004_cloud_feed_triggers.sql'), 'utf8'));
     await this.runSql('tmpl_local', readFileSync(join(ROOT, 'desktop/sql/002_sync_triggers.sql'), 'utf8'));
   }
 
@@ -144,7 +148,7 @@ export class TestCluster {
     const cloudName = `cloud_${n}`;
     const localName = `local_${n}`;
     await this.admin(async (c) => {
-      await c.query(`CREATE DATABASE ${cloudName} TEMPLATE tmpl`);
+      await c.query(`CREATE DATABASE ${cloudName} TEMPLATE tmpl_cloud`);
       await c.query(`CREATE DATABASE ${localName} TEMPLATE tmpl_local`);
     });
     return {

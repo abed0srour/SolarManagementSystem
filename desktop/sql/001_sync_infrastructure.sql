@@ -133,3 +133,15 @@ BEGIN
   END LOOP;
 END
 $$;
+
+-- Desktop side: cloud changes the pull could not apply yet because the local row has an unsent
+-- change of its own (or a database rule refused it). Once nothing is pending for the row, the
+-- CURRENT cloud row is fetched and applied instead of the stale feed entry.
+CREATE TABLE IF NOT EXISTS "SyncPullDeferred" (
+  "table"  text        NOT NULL,
+  "rowId"  text        NOT NULL,
+  "reason" text        NOT NULL,
+  "error"  text,
+  "since"  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY ("table", "rowId")
+);

@@ -2,9 +2,14 @@ import { Injectable, NotFoundException, OnModuleDestroy } from '@nestjs/common';
 import { Pool } from 'pg';
 import { randomUUID } from 'crypto';
 import { applyBatch, appliedBatchIds } from './core/apply';
+import { readFeed, readRows } from './core/feed';
+import { PullClient } from './core/pull-client';
+import { SnapshotLoader } from './core/snapshot-loader';
+import { SnapshotService } from './core/snapshot';
+import { snapshotComplete } from './core/sync-state';
 import { schemaFingerprint } from './core/schema-fingerprint';
 import { SyncClient } from './core/sync-client';
-import { PushResult, SyncBatch, SyncRunResult, SyncTransport } from './core/types';
+import { FeedRequest, FeedResponse, PullTransport, PushResult, RowsRequestItem, RowsResponse, SyncBatch, SyncRunResult, SyncTransport } from './core/types';
 
 /** Cloud endpoints exist only where SYNC_CLOUD_ENABLED=1 (never set on the production website yet). */
 export const cloudSyncEnabled = () => process.env.SYNC_CLOUD_ENABLED === '1';
@@ -49,6 +54,19 @@ export class SyncService implements OnModuleDestroy {
     return applyBatch(this.cloud(), tenantId, batch);
   }
 
+  /** One store's data as of one instant, as NDJSON lines (see core/snapshot.ts). */
+  cloudSnapshot(tenantId: string): AsyncGenerator<string> {
+    return new SnapshotService(this.cloud()).stream(tenantId);
+  }
+
+  cloudFeed(tenantId: string, req: FeedRequest): Promise<FeedResponse> {
+    return readFeed(this.cloud(), tenantId, req);
+  }
+
+  cloudRows(tenantId: string, items: RowsRequestItem[]): Promise<RowsResponse> {
+    return readRows(this.cloud(), tenantId, items);
+  }
+
   /* ----------------------------- desktop side ----------------------------- */
 
   private local(): Pool {
@@ -66,25 +84,46 @@ export class SyncService implements OnModuleDestroy {
   }
 
   /** Talks to the cloud API with the signed-in user's own token, so the cloud checks the tenant itself. */
-  private http(authorization: string | undefined): SyncTransport {
+  private http(authorization: string | undefined): SyncTransport & PullTransport {
     const base = process.env.SYNC_CLOUD_URL;
     if (!base) throw new Error('SYNC_CLOUD_URL is not set');
-    const call = async <T>(path: string, init?: RequestInit): Promise<T> => {
-      const res = await fetch(`${base.replace(/\/$/, '')}/api/sync/${path}`, {
+    const request = (path: string, init?: RequestInit, timeoutMs = 30_000) =>
+      fetch(`${base.replace(/\/$/, '')}/api/sync/${path}`, {
         ...init,
         headers: { 'content-type': 'application/json', ...(authorization ? { authorization } : {}) },
-        signal: AbortSignal.timeout(30_000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
+    const call = async <T>(path: string, init?: RequestInit): Promise<T> => {
+      const res = await request(path, init);
       if (!res.ok) throw new Error(`cloud answered ${res.status}`);
       // The API wraps every reply as { success, data } (ResponseInterceptor); unwrap it.
       const body = (await res.json()) as { success?: boolean; data?: T };
       if (body && body.success === true && 'data' in body) return body.data as T;
       throw new Error('cloud answered with an unexpected shape');
     };
+    const post = <T>(path: string, body: unknown) => call<T>(path, { method: 'POST', body: JSON.stringify(body) });
     return {
       schema: async () => (await call<{ fingerprint: string }>('schema')).fingerprint,
       applied: async (ids) => (await call<{ applied: string[] }>('applied', { method: 'POST', body: JSON.stringify({ ids }) })).applied,
       push: (batch) => call<PushResult>('push', { method: 'POST', body: JSON.stringify(batch) }),
+      feed: (req) => post<FeedResponse>('feed', req),
+      rows: async (items) => (await post<{ rows: RowsResponse }>('rows', { items })).rows,
+      // The snapshot is a raw NDJSON stream (not wrapped), read line by line as it arrives.
+      snapshot: async function* () {
+        const res = await request('snapshot', undefined, 30 * 60_000);
+        if (!res.ok || !res.body) throw new Error(`cloud answered ${res.status}`);
+        const decoder = new TextDecoder();
+        let rest = '';
+        for await (const part of res.body as unknown as AsyncIterable<Uint8Array>) {
+          rest += decoder.decode(part, { stream: true });
+          let nl: number;
+          while ((nl = rest.indexOf('\n')) >= 0) {
+            yield rest.slice(0, nl);
+            rest = rest.slice(nl + 1);
+          }
+        }
+        if (rest.trim()) yield rest;
+      },
     };
   }
 
@@ -95,11 +134,29 @@ export class SyncService implements OnModuleDestroy {
       db.query(`SELECT count(*)::int n FROM "SyncChange" WHERE status = 'PARKED'`),
       schemaFingerprint(db),
     ]);
-    return { desktop: true, pending: pending.rows[0].n as number, parked: parked.rows[0].n as number, fingerprint };
+    const deferred = await db.query(`SELECT count(*)::int n FROM "SyncPullDeferred"`);
+    return {
+      desktop: true,
+      pending: pending.rows[0].n as number,
+      parked: parked.rows[0].n as number,
+      fingerprint,
+      snapshotComplete: await snapshotComplete(db),
+      deferred: deferred.rows[0].n as number,
+    };
   }
 
   async run(authorization: string | undefined): Promise<SyncRunResult> {
     const client = new SyncClient(this.local(), this.http(authorization), await this.deviceId());
     return client.run();
+  }
+
+  /** First-time copy of this store from the cloud (see core/snapshot-loader.ts). Refuses while changes are unsent. */
+  bootstrap(authorization: string | undefined) {
+    return new SnapshotLoader(this.local(), this.http(authorization)).bootstrap();
+  }
+
+  /** Bring in what changed in the cloud since the last pull. */
+  pull(authorization: string | undefined) {
+    return new PullClient(this.local(), this.http(authorization)).pull();
   }
 }
