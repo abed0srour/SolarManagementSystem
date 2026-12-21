@@ -3,8 +3,11 @@ import type { Pool, PoolClient } from 'pg';
 
 type Queryable = Pick<Pool | PoolClient, 'query'>;
 
-/** Sync's own bookkeeping differs by side by design and is not part of the business schema. */
-const EXCLUDED = `(table_name NOT LIKE 'Sync%' AND table_name NOT IN ('NumberLease', 'DeviceCredential'))`;
+/**
+ * Sync's own bookkeeping differs by side by design and is not part of the business schema. `desktop_migrations`
+ * is the PC's record of applied files (desktop/src/migrations.ts). Exact names only, so no business table can hide.
+ */
+const EXCLUDED = `(table_name NOT LIKE 'Sync%' AND table_name NOT IN ('NumberLease', 'DeviceCredential', 'desktop_migrations'))`;
 
 /**
  * SHA-256 over a canonical description of the `public` schema: columns (type,
@@ -30,7 +33,7 @@ export async function schemaFingerprint(db: Queryable): Promise<string> {
   );
   const idx = await db.query(
     `SELECT tablename, indexname, indexdef FROM pg_indexes
-      WHERE schemaname = 'public' AND tablename NOT LIKE 'Sync%' AND tablename NOT IN ('NumberLease', 'DeviceCredential')
+      WHERE schemaname = 'public' AND tablename NOT LIKE 'Sync%' AND tablename NOT IN ('NumberLease', 'DeviceCredential', 'desktop_migrations')
       ORDER BY tablename, indexname`,
   );
   // Foreign keys (with their ON DELETE / ON UPDATE actions) and CHECK rules: the cloud replays a
