@@ -34,7 +34,7 @@ export class PostgresManager {
       execFileSync(
         join(this.binDir, 'initdb'),
         ['-D', this.dataDir, '-U', 'postgres', '-E', 'UTF8', '--auth=scram-sha-256', `--pwfile=${secretFile}`],
-        { stdio: 'ignore' },
+        { stdio: 'ignore', windowsHide: true },
       );
     } else {
       this.password = readFileSync(secretFile, 'utf8').trim();
@@ -43,7 +43,7 @@ export class PostgresManager {
     const log = openSync(join(this.dataDir, 'server.log'), 'a');
     // Listens on loopback only: nothing on the network can reach the local copy.
     this.proc = spawn(join(this.binDir, 'postgres'), ['-D', this.dataDir, '-p', String(this.port), '-c', 'listen_addresses=127.0.0.1'], {
-      stdio: ['ignore', log, log],
+      stdio: ['ignore', log, log], windowsHide: true,
     });
     closeSync(log);
     await this.waitReady();
@@ -99,7 +99,7 @@ export class PostgresManager {
     const file = join(dir, `pre-update-${new Date().toISOString().replace(/[:.]/g, '-')}.dump`);
     try {
       execFileSync(join(this.binDir, 'pg_dump'), ['-Fc', '-h', '127.0.0.1', '-p', String(this.port), '-U', 'postgres', '-d', 'solar_store', '-f', file], {
-        stdio: 'ignore',
+        stdio: 'ignore', windowsHide: true,
         env: { ...process.env, PGPASSWORD: this.password },
       });
     } catch (e) {
@@ -112,7 +112,7 @@ export class PostgresManager {
 
   stop() {
     try {
-      execFileSync(join(this.binDir, 'pg_ctl'), ['-D', this.dataDir, '-m', 'fast', 'stop'], { stdio: 'ignore' });
+      execFileSync(join(this.binDir, 'pg_ctl'), ['-D', this.dataDir, '-m', 'fast', 'stop'], { stdio: 'ignore', windowsHide: true });
     } catch {
       this.proc?.kill();
     }
