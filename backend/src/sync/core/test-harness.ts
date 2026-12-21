@@ -55,7 +55,8 @@ export class TestCluster {
     closeSync(log);
     let exited = false;
     this.proc.once('exit', () => (exited = true));
-    for (let i = 0; i < 300 && !exited; i++) {
+    // About 5 minutes: recovering from a kill took ~75 s on Windows once a whole test file had filled the cluster.
+    for (let i = 0; i < 1500 && !exited; i++) {
       try {
         const c = new Client({ host: '127.0.0.1', port: this.port, user: 'postgres', database: 'postgres' });
         await c.connect();

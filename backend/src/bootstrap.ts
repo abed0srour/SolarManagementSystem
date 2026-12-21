@@ -11,6 +11,7 @@ import { HttpExceptionFilter } from './common/http-exception.filter';
 import { ResponseInterceptor } from './common/response.interceptor';
 import { isServerless } from './common/runtime';
 import { tenantContextMiddleware } from './common/tenant-context.middleware';
+import { useSyncBodyLimit } from './sync/sync-body-limit';
 
 /**
  * Builds the configured Nest application without starting a listener.
@@ -37,6 +38,7 @@ export async function createApp(): Promise<NestExpressApplication> {
   app.enableCors({ origin: corsOrigins(), credentials: true });
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   app.use(compression());
+  useSyncBodyLimit(app);
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,

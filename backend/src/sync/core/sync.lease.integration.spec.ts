@@ -380,6 +380,6 @@ d('document-number blocks', () => {
 
       expect((await take()).number).toBe('INV-00002');
       expect((await take()).number).toBe('INV-00003');
-    }, 300_000); // recovery after a kill is slow when the other suites are hammering the disk
+    }, 420_000); // recovery after a kill is slow when the other suites are hammering the disk
   });
 });

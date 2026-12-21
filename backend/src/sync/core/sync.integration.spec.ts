@@ -233,7 +233,7 @@ d('offline sync, phase 0', () => {
 
       expect(await new SyncClient(local, direct(), DEVICE).run()).toEqual({ status: 'OK', sent: 5, batches: 1 });
       await expectIdentical();
-    });
+    }, 420_000); // recovery after a kill is slow when the other suites are hammering the disk
   });
 
   describe('conflicts', () => {
