@@ -1,7 +1,9 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Param, Patch, Post, Query, Res } from '@nestjs/common';
+import { Response } from 'express';
 import { Type } from 'class-transformer';
 import { IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Min, ValidateNested } from 'class-validator';
 import { PurchaseOrdersService } from './purchase-orders.service';
+import { InvoicePdfService } from '../invoices/invoice-pdf.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
 
 class PoItemDto {
@@ -131,11 +133,22 @@ class PayDto {
 
 @Controller('purchase-orders')
 export class PurchaseOrdersController {
-  constructor(private service: PurchaseOrdersService) {}
+  constructor(
+    private service: PurchaseOrdersService,
+    private pdfService: InvoicePdfService,
+  ) {}
 
   @Get()
   findAll(@Query() query: any) {
     return this.service.findAll(query);
+  }
+
+  @Get(':id/pdf')
+  @Header('Content-Type', 'application/pdf')
+  async pdf(@Param('id') id: string, @Res() res: Response) {
+    const bytes = await this.pdfService.purchaseOrder(id);
+    res.setHeader('Content-Disposition', `inline; filename=purchase-order-${id}.pdf`);
+    res.send(Buffer.from(bytes));
   }
 
   @Get(':id')

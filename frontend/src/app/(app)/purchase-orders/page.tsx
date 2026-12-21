@@ -5,8 +5,8 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
-import { Plus, PackageCheck, Banknote, CreditCard, Undo2, XCircle, Trash2, RotateCcw } from 'lucide-react';
-import { api, errMsg, fmtMoney, fmtDate } from '../../../lib/api';
+import { Plus, PackageCheck, Banknote, CreditCard, Undo2, XCircle, Trash2, RotateCcw, Printer } from 'lucide-react';
+import { api, errMsg, fmtMoney, fmtDate, printPdf } from '../../../lib/api';
 import DataTable from '../../../components/data-table';
 import DateRangeFilter, { EMPTY_RANGE, DateRangeValue, rangeParams } from '../../../components/date-range-filter';
 import ConfirmDialog from '../../../components/confirm-dialog';
@@ -138,6 +138,12 @@ export default function PurchaseOrdersPage() {
                     <Banknote />
                   </Button>
                 )}
+                <Button
+                  variant="ghost" size="icon" className="h-8 w-8" title={t('orders.printPurchaseOrder')}
+                  onClick={(e) => { e.stopPropagation(); printPdf(`/purchase-orders/${r.id}/pdf`).catch((err) => toast.error(errMsg(err))); }}
+                >
+                  <Printer />
+                </Button>
                 <Button
                   variant="ghost" size="icon" className="h-8 w-8" title={t('orders.viewPayments')}
                   onClick={(e) => { e.stopPropagation(); router.push(`/payments?purchaseOrderId=${r.id}&orderNumber=${encodeURIComponent(r.number)}`); }}

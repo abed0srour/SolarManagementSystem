@@ -748,6 +748,109 @@ export class InvoicePdfService {
     return pdf.save();
   }
 
+  /** Purchase order, laid out like the invoice. Shows no payment figures: the supplier may receive it. */
+  async purchaseOrder(purchaseOrderId: string): Promise<Uint8Array> {
+    const po = await this.prisma.purchaseOrder.findUnique({
+      relationLoadStrategy: 'join',
+      where: { id: purchaseOrderId },
+      include: {
+        supplier: true,
+        items: { orderBy: { id: 'asc' }, include: { product: { select: { name: true } } } },
+      },
+    });
+    if (!po) throw new NotFoundException('Purchase order not found');
+    const company = await this.company();
+    const theme = await this.getTheme();
+
+    const pdf = await PDFDocument.create();
+    let page = pdf.addPage([595, 842]);
+    const fonts = await this.embedFonts(pdf, theme.fontFamily);
+    const { font, bold } = fonts;
+    const width = page.getWidth();
+
+    const symbol = !po.currency || po.currency === 'USD' ? '$' : `${po.currency} `;
+    const money = (n: any) => `${symbol}${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const rightAt = (str: string, x: number, y: number, size: number, f: PDFFont, color = theme.dark) =>
+      page.drawText(str, { x: x - f.widthOfTextAtSize(str, size), y, size, font: f, color });
+
+    let y = await this.header(pdf, page, fonts, 'Purchase Order', company, theme);
+
+    const partyRows: { text: string; bold?: boolean }[] = [{ text: po.supplier?.name ?? '—', bold: true }];
+    if (po.supplier?.phone) partyRows.push({ text: po.supplier.phone });
+
+    y = this.band(
+      page,
+      fonts,
+      y,
+      { label: 'Supplier info', rows: partyRows },
+      [
+        { label: 'Order #', value: po.number },
+        { label: 'Order Date', value: this.fmtDate(po.createdAt) },
+        ...(po.expectedDelivery ? [{ label: 'Expected', value: this.fmtDate(po.expectedDelivery) }] : []),
+      ],
+      'Order Details',
+      theme,
+    );
+
+    const colQty = 340;
+    const colPrice = 440;
+    const colAmount = width - 40;
+
+    if (theme.tableStyle === 'STRIPED' || theme.tableStyle === 'BORDERED') {
+      page.drawRectangle({ x: 35, y: y - 20, width: width - 70, height: 22, color: theme.band });
+    }
+    page.drawLine({ start: { x: 35, y: y + 2 }, end: { x: width - 35, y: y + 2 }, thickness: 1, color: theme.primary });
+    y -= 14;
+    page.drawText('Description / Items', { x: 45, y, size: 9.5, font: bold, color: theme.primary });
+    rightAt('Qty', colQty, y, 9.5, bold, theme.primary);
+    rightAt('Unit Price', colPrice, y, 9.5, bold, theme.primary);
+    rightAt('Line Total', colAmount, y, 9.5, bold, theme.primary);
+    y -= 8;
+    page.drawLine({ start: { x: 35, y }, end: { x: width - 35, y }, thickness: 0.5, color: theme.light });
+    y -= 18;
+
+    let rowIndex = 0;
+    for (const item of po.items) {
+      if (y < 160) {
+        page = pdf.addPage([595, 842]);
+        y = 780;
+      }
+      if (theme.tableStyle === 'STRIPED' && rowIndex % 2 === 1) {
+        page.drawRectangle({ x: 35, y: y - 8, width: width - 70, height: 20, color: theme.band });
+      }
+      const name = item.product?.name ?? '—';
+      page.drawText(name.length > 50 ? name.slice(0, 50) + '…' : name, { x: 45, y, size: 10, font, color: theme.dark });
+      rightAt(String(item.quantity), colQty, y, 10, font, theme.dark);
+      rightAt(money(item.unitCost), colPrice, y, 10, font, theme.dark);
+      rightAt(money(item.lineTotal), colAmount, y, 10, bold, theme.dark);
+      y -= 10;
+      const inset = theme.tableStyle === 'BORDERED' ? 35 : 45;
+      page.drawLine({ start: { x: inset, y: y + 2 }, end: { x: width - inset, y: y + 2 }, thickness: 0.5, color: theme.light });
+      y -= 16;
+      rowIndex++;
+    }
+
+    if (y < 220) {
+      page = pdf.addPage([595, 842]);
+      y = 780;
+    }
+    y -= 6;
+    const totalRow = (label: string, value: string, isTotal = false) => {
+      rightAt(label, colPrice, y, isTotal ? 12 : 10, isTotal ? bold : font, isTotal ? theme.primary : theme.gray);
+      rightAt(value, colAmount, y, isTotal ? 12 : 10, bold, isTotal ? theme.primary : theme.dark);
+      y -= 6;
+      page.drawLine({ start: { x: colQty - 20, y }, end: { x: width - 35, y }, thickness: isTotal ? 1 : 0.5, color: isTotal ? theme.primary : theme.light });
+      y -= 16;
+    };
+    totalRow('Subtotal', money(po.subtotal));
+    if (Number(po.deliveryCost) > 0) totalRow('Shipping & Delivery', money(po.deliveryCost));
+    totalRow('Total Amount', money(po.total), true);
+
+    this.footer(page, fonts, company, `Purchase order from ${company.name ?? 'us'}.`, theme);
+
+    return pdf.save();
+  }
+
   /** Universal Payment Receipt */
   async receipt(paymentId: string, themeOverride?: Partial<PdfThemeConfig>): Promise<Uint8Array> {
     const p = await this.prisma.payment.findUnique({
