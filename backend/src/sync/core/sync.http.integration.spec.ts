@@ -1,12 +1,14 @@
-import { INestApplication, Module } from '@nestjs/common';
+import { Body, Controller, INestApplication, Module, Post } from '@nestjs/common';
 import { APP_GUARD, NestFactory } from '@nestjs/core';
 import type { AddressInfo } from 'net';
 import type { Pool } from 'pg';
 import { JwtAuthGuard } from '../../auth/jwt.guard';
 import { PermissionsGuard } from '../../auth/permissions.guard';
+import { Public } from '../../auth/public.decorator';
 import { SupabaseTokenService } from '../../auth/supabase-token.service';
 import { tenantContextMiddleware } from '../../common/tenant-context.middleware';
 import { ResponseInterceptor } from '../../common/response.interceptor';
+import { useSyncBodyLimit } from '../sync-body-limit';
 import { SyncController } from '../sync.controller';
 import { SyncService } from '../sync.service';
 import { wireChanges, createAndReceivePo, OTHER_TENANT, pgAvailable, TENANT, TestCluster } from './test-harness';
@@ -38,8 +40,18 @@ const fakeTokens = {
   verify: async (t: string) => JSON.parse(Buffer.from(t, 'base64').toString('utf8')),
 };
 
+/** A route outside /sync, to show the raised limit does not reach the rest of the API. */
+@Controller('echo')
+class EchoController {
+  @Public()
+  @Post()
+  echo(@Body() body: unknown) {
+    return body;
+  }
+}
+
 @Module({
-  controllers: [SyncController],
+  controllers: [SyncController, EchoController],
   providers: [
     SyncService,
     { provide: SupabaseTokenService, useValue: fakeTokens },
@@ -53,6 +65,7 @@ async function boot(): Promise<{ app: INestApplication; url: string }> {
   const app = await NestFactory.create(TestSyncModule, { logger: false });
   app.use(tenantContextMiddleware);
   app.setGlobalPrefix('api');
+  useSyncBodyLimit(app);
   app.useGlobalInterceptors(new ResponseInterceptor());
   await app.listen(0, '127.0.0.1');
   const port = (app.getHttpServer().address() as AddressInfo).port;
@@ -143,6 +156,27 @@ d('offline sync over HTTP', () => {
 
     const again = await call(desktopUrl, 'POST', 'run', ADMIN);
     expect(again.json.data).toEqual({ status: 'NOTHING' });
+  });
+
+  it('accepts a large upload in one batch, and still has a ceiling', async () => {
+    // One transaction, so one batch: far more than the 100 KB that used to be the limit.
+    await local.query(
+      `INSERT INTO "Category" ("id","name","tenantId") SELECT 'big_' || g, 'Category ' || g || repeat('x', 500), '${TENANT}' FROM generate_series(1, 1500) g`,
+    );
+    expect(Buffer.byteLength(JSON.stringify(await wireChanges(local)))).toBeGreaterThan(1_000_000);
+
+    const run = await call(desktopUrl, 'POST', 'run', ADMIN);
+    expect(run.json.data).toMatchObject({ status: 'OK', batches: 1 });
+    expect(await count(cloud, `SELECT count(*) n FROM "Category" WHERE "id" LIKE 'big\\_%'`)).toBe(1500);
+
+    const tooBig = { id: 'x', changes: [], pad: 'x'.repeat(5 * 1024 * 1024) };
+    expect((await call(cloudUrl, 'POST', 'push', ADMIN, tooBig)).status).toBe(413);
+
+    // Outside /sync, JSON is still parsed and still capped at the default.
+    const echo = (body: unknown) => fetch(`${cloudUrl}/api/echo`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const small = await echo({ hello: 'world' });
+    expect((await small.json()).data).toEqual({ hello: 'world' });
+    expect((await echo({ pad: 'x'.repeat(200_000) })).status).toBe(413);
   });
 
   it('does not send a batch twice when the cloud applied it but the acknowledgement was lost', async () => {
