@@ -1,0 +1,75 @@
+{
+  "name": "solar-store-desktop",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Offline-capable desktop shell: bundled Postgres + NestJS backend + Next.js UI (Phase 0 scaffold).",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p .",
+    "start": "npm run build && electron .",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "tsc -p . && node --test dist/desktop.test.js dist/migrations.test.js dist/updater.test.js",
+    "stage": "node scripts/stage-package.mjs",
+    "dist:dir": "npm run build && node scripts/stage-package.mjs && electron-builder --win --dir --publish never",
+    "dist:win": "npm run build && node scripts/stage-package.mjs && electron-builder --win nsis --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/pg": "^8.23.1",
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8",
+    "typescript": "^5.7.0"
+  },
+  "build": {
+    "appId": "com.solarstore.desktop",
+    "productName": "Solar Store",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json",
+      "!dist/**/*.test.*",
+      "!dist/**/*.map"
+    ],
+    "extraResources": [
+      {
+        "from": "stage",
+        "to": ".",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "asar": true,
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "abed0srour",
+        "repo": "SolarManagementSystem"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "SolarStore-Setup-${version}.exe"
+    }
+  }
+}

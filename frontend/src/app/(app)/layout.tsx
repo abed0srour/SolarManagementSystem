@@ -21,6 +21,7 @@ import { Badge } from '../../components/ui/badge';
 import { Skeleton } from '../../components/ui/skeleton';
 import DailyCsvBackup from '../../components/daily-csv-backup';
 import SessionGuard from '../../components/session-guard';
+import SyncBadge from '../../components/sync-badge';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '../../components/ui/dropdown-menu';
@@ -362,6 +363,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             )}
           </div>
           <div className="flex-1" />
+          {/* Desktop app only: online/offline, unsynced count, Sync. Renders nothing on the website. */}
+          <SyncBadge />
           {/* Sync now — drops every cached module and refetches from the database */}
           <Button
             variant="ghost"

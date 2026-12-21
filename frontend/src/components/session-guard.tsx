@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabaseBrowser } from '../lib/supabase/client';
 import { claimsFromToken } from '../lib/claims';
+import { DESKTOP, clearOfflineSession, offlineTokenExpiry, readOfflineToken, renewOfflineIfNeeded } from '../lib/offline-session';
 import {
   SESSION_EXPIRED_REASON,
   SESSION_MAX_AGE_MS,
@@ -61,6 +62,28 @@ export default function SessionGuard() {
 
       const { data } = await supabaseBrowser().auth.getSession();
       const token = data.session?.access_token;
+      if (!token && DESKTOP) {
+        /*
+         * Desktop, no Supabase session: this may be an offline session, which has its own 4-hour life instead
+         * of the 2-hour cap. Top it up while it is still valid; when it ends, go back to the login page.
+         */
+        const offline = readOfflineToken();
+        if (!offline) return;
+        await renewOfflineIfNeeded(offline);
+        const exp = offlineTokenExpiry(readOfflineToken() ?? offline) ?? 0;
+        const left = exp - Date.now();
+        if (left <= 0) {
+          ended = true;
+          clearOfflineSession();
+          router.replace(`/login?reason=${SESSION_EXPIRED_REASON}`);
+          router.refresh();
+          return;
+        }
+        // Wake up shortly before the renewal window opens; inside it, look again every minute (and at the very end).
+        const THIRTY_MIN = 30 * 60 * 1000;
+        timer = setTimeout(() => void check(), left > THIRTY_MIN ? left - 25 * 60 * 1000 : Math.min(left + 250, 60_000));
+        return;
+      }
       if (!token) return; // Signed out already; nothing to police.
 
       const sessionId = claimsFromToken(token)?.sessionId ?? null;
