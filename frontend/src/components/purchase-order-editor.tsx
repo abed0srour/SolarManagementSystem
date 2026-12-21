@@ -3,8 +3,8 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
-import { ArrowLeft, CreditCard, Plus, Trash2, Truck, PackagePlus, XCircle } from 'lucide-react';
-import { api, errMsg, fmtMoney } from '../lib/api';
+import { ArrowLeft, CreditCard, Plus, Trash2, Truck, PackagePlus, XCircle, Printer } from 'lucide-react';
+import { api, errMsg, fmtMoney, printPdf } from '../lib/api';
 import StatusChip from './status-chip';
 import ConfirmDialog from './confirm-dialog';
 import Field from './form-field';
@@ -153,9 +153,18 @@ export default function PurchaseOrderEditor({ editing }: { editing: any | null }
         </Button>
         <h1 className="text-xl font-bold md:text-2xl">{editing ? editing.number : t('orders.newPurchaseOrder')}</h1>
         {editing && <StatusChip status={editing.status} />}
+        {/* Prints the saved order, not unsaved edits on screen. */}
         {editing && (
           <Button
             size="sm" variant="outline" className="ms-auto"
+            onClick={() => printPdf(`/purchase-orders/${editing.id}/pdf`).catch((err) => toast.error(errMsg(err)))}
+          >
+            <Printer /> {t('orders.printPurchaseOrder')}
+          </Button>
+        )}
+        {editing && (
+          <Button
+            size="sm" variant="outline"
             onClick={() => router.push(`/payments?purchaseOrderId=${editing.id}&orderNumber=${encodeURIComponent(editing.number)}`)}
           >
             <CreditCard /> {t('orders.viewPayments')}
