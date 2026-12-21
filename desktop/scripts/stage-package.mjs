@@ -88,7 +88,8 @@ cpSync(join(desktop, 'sql'), join(stage, 'desktop', 'sql'), { recursive: true })
 cpSync(join(repo, 'supabase', 'migrations'), join(stage, 'supabase', 'migrations'), { recursive: true });
 
 // 4. Public defaults. Edited later in %APPDATA%\solar-store-desktop\desktop-config.json (that file wins).
-const defaults = {};
+// Installed copies check GitHub Releases for a newer version and ask before installing it.
+const defaults = { AUTO_UPDATE: '1' };
 for (const k of ['SYNC_CLOUD_URL', 'SUPABASE_URL', 'SUPABASE_ANON_KEY']) if (process.env[k]) defaults[k] = process.env[k];
 writeFileSync(join(stage, 'desktop-config.json'), JSON.stringify(defaults, null, 2) + '\n');
 
