@@ -2,7 +2,7 @@
 import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { CheckCircle2, CircleAlert, CloudOff, CloudUpload, RefreshCw, TriangleAlert } from 'lucide-react';
+import { CheckCircle2, CircleAlert, CloudDownload, CloudOff, CloudUpload, RefreshCw, TriangleAlert } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, errMsg } from '../lib/api';
 import { Button } from './ui/button';
@@ -11,6 +11,7 @@ import { cn } from '../lib/utils';
 type Auto = { state: 'idle' | 'waiting' | 'syncing'; lastAt: number | null; outcome: 'OK' | 'OFFLINE' | 'ERROR' | null; error: string | null };
 type Status = { pending: number; parked: number; conflicts: number; snapshotComplete: boolean; deferred: number; auto: Auto };
 type RunResult = { status: string; sent?: number; reason?: string; parked?: number };
+type BootstrapResult = { status: string; rows?: number; error?: string };
 
 const EMPTY: Status = { pending: 0, parked: 0, conflicts: 0, snapshotComplete: true, deferred: 0, auto: { state: 'idle', lastAt: null, outcome: null, error: null } };
 
@@ -20,7 +21,7 @@ const RETRY_OFFLINE_MS = 60_000;
 /** While online and idle, still look for changes made on the website. */
 const PERIODIC_MS = 120_000;
 
-type View = 'conflict' | 'error' | 'syncing' | 'offline' | 'pending' | 'synced';
+type View = 'conflict' | 'error' | 'empty' | 'downloading' | 'syncing' | 'offline' | 'pending' | 'synced';
 
 /**
  * Sync state and a Sync button, for the desktop app only. The website never sets `window.desktop`, so
@@ -36,6 +37,7 @@ export default function SyncBadge() {
   const [online, setOnline] = useState(true);
   const [status, setStatus] = useState<Status>(EMPTY);
   const [busy, setBusy] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const lastAsk = useRef(0);
 
   const ask = useCallback(async () => {
@@ -103,15 +105,37 @@ export default function SyncBadge() {
     }
   };
 
+  /** The first copy of the store's data. Nothing else starts it, so without this the desktop stays empty. */
+  const download = async () => {
+    if (!window.confirm(t('downloadConfirm'))) return;
+    setDownloading(true);
+    try {
+      const r = (await api.post<BootstrapResult>('/sync/bootstrap')).data;
+      if (r.status === 'OK') {
+        toast.success(t('downloaded', { count: r.rows ?? 0 }));
+        window.location.reload(); // every screen was loaded while the database was empty
+        return;
+      }
+      if (r.status === 'SCHEMA_MISMATCH') toast.error(t('schemaMismatch'));
+      else toast.error(t('downloadFailed', { reason: r.error ?? r.status }));
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
+    setDownloading(false);
+    void load();
+  };
+
   // The browser's "online" flag only says there is a network; a failed sync says the cloud is out of reach.
   const unreachable = !online || status.auto.outcome === 'OFFLINE';
   const syncing = busy || status.auto.state === 'syncing';
-  const view: View = status.conflicts > 0 ? 'conflict' : status.auto.outcome === 'ERROR' ? 'error' : syncing ? 'syncing' : unreachable ? 'offline' : status.pending > 0 ? 'pending' : 'synced';
+  const view: View = downloading ? 'downloading' : !status.snapshotComplete ? 'empty' : status.conflicts > 0 ? 'conflict' : status.auto.outcome === 'ERROR' ? 'error' : syncing ? 'syncing' : unreachable ? 'offline' : status.pending > 0 ? 'pending' : 'synced';
 
   const tone: Record<View, string> = {
     conflict: 'border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-400',
     error: 'border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-400',
     syncing: 'border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-400',
+    downloading: 'border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-400',
+    empty: 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400',
     offline: 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400',
     pending: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
     synced: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
@@ -120,6 +144,8 @@ export default function SyncBadge() {
     conflict: <TriangleAlert className="h-3.5 w-3.5" />,
     error: <CircleAlert className="h-3.5 w-3.5" />,
     syncing: <RefreshCw className="h-3.5 w-3.5 animate-spin" />,
+    downloading: <RefreshCw className="h-3.5 w-3.5 animate-spin" />,
+    empty: <CloudDownload className="h-3.5 w-3.5" />,
     offline: <CloudOff className="h-3.5 w-3.5" />,
     pending: <CloudUpload className="h-3.5 w-3.5" />,
     synced: <CheckCircle2 className="h-3.5 w-3.5" />,
@@ -128,6 +154,8 @@ export default function SyncBadge() {
     conflict: t('needsAttention', { count: status.conflicts }),
     error: t('syncError'),
     syncing: t('syncing'),
+    downloading: t('downloading'),
+    empty: t('noData'),
     offline: t('offline'),
     pending: t('online'),
     synced: t('upToDate'),
@@ -151,7 +179,13 @@ export default function SyncBadge() {
       ) : (
         pill
       )}
-      {(status.pending > 0 || view === 'error') && view !== 'conflict' && (
+      {view === 'empty' && (
+        <Button size="sm" className="h-8" disabled={!online} onClick={download}>
+          <CloudDownload className="h-3.5 w-3.5" />
+          {t('download')}
+        </Button>
+      )}
+      {(status.pending > 0 || view === 'error') && view !== 'conflict' && view !== 'empty' && view !== 'downloading' && (
         <Button variant="outline" size="sm" className="h-8" disabled={!online || syncing} onClick={sync}>
           <RefreshCw className={cn('h-3.5 w-3.5', syncing && 'animate-spin')} />
           {t('sync')}
