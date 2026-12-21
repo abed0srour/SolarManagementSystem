@@ -8,6 +8,7 @@ import {
   isSessionStartValid,
   readSessionStart,
 } from './session';
+import { DESKTOP, clearOfflineSession, isOfflineToken, readOfflineToken, renewOfflineIfNeeded } from './offline-session';
 
 export const api = axios.create({ baseURL: '/api' });
 
@@ -21,7 +22,18 @@ export const api = axios.create({ baseURL: '/api' });
  */
 api.interceptors.request.use(async (config) => {
   const { data } = await supabaseBrowser().auth.getSession();
-  const token = data.session?.access_token;
+  let token = data.session?.access_token;
+  if (DESKTOP) {
+    // No usable Supabase session (no internet): use the offline session, topping it up before it ends.
+    const live = claimsFromToken(token);
+    if (!(live && (!live.exp || live.exp * 1000 > Date.now()))) {
+      const offline = readOfflineToken();
+      if (offline) {
+        void renewOfflineIfNeeded(offline);
+        token = offline;
+      }
+    }
+  }
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
@@ -44,6 +56,7 @@ async function sessionCapReached(): Promise<boolean> {
 /** Sign out and send the browser to the login page, saying why. */
 async function endSession(reason?: string) {
   clearSessionStart();
+  clearOfflineSession();
   await supabaseBrowser().auth.signOut().catch(() => {});
   window.location.href = reason ? `/login?reason=${reason}` : '/login';
 }
@@ -60,6 +73,13 @@ api.interceptors.response.use(
     const original = err.config as InternalAxiosRequestConfig & { _retried?: boolean };
     if (typeof window !== 'undefined' && err.response?.status === 401 && original && !original._retried) {
       original._retried = true;
+      // An offline session that the local backend no longer accepts (expired, account turned off, store changed)
+      // cannot be refreshed: sign in again.
+      if (DESKTOP && isOfflineToken(String(original.headers?.Authorization ?? '').slice(7))) {
+        clearOfflineSession();
+        window.location.href = `/login?reason=${SESSION_EXPIRED_REASON}`;
+        return Promise.reject(err);
+      }
       /*
        * One retry against a freshly refreshed session.
        *

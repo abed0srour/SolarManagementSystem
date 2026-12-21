@@ -1,9 +1,11 @@
-import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import { CanActivate, ExecutionContext, Injectable, Optional, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { IS_PUBLIC_KEY } from './public.decorator';
 import { effectivePermissions } from './permissions';
 import { SupabaseTokenService } from './supabase-token.service';
 import { isSuperAdmin } from './supabase-claims';
+import { OfflineAuthService } from './offline/offline-auth.service';
+import { OfflineAuthError } from './offline/offline-core';
 import { setTenantContext } from '../common/tenant-context';
 
 /**
@@ -22,6 +24,8 @@ export class JwtAuthGuard implements CanActivate {
   constructor(
     private tokens: SupabaseTokenService,
     private reflector: Reflector,
+    /** Desktop only: accepts the 4-hour offline session. Absent or idle everywhere else. */
+    @Optional() private offline?: OfflineAuthService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -36,7 +40,7 @@ export class JwtAuthGuard implements CanActivate {
     const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : undefined;
     if (!token) throw new UnauthorizedException('Missing access token');
 
-    const claims = await this.tokens.verify(token);
+    const claims = this.offline?.isOffline(token) ? await this.verifyOffline(token) : await this.tokens.verify(token);
     const superAdmin = isSuperAdmin(claims);
 
     request.user = {
@@ -67,5 +71,14 @@ export class JwtAuthGuard implements CanActivate {
     });
 
     return true;
+  }
+
+  private async verifyOffline(token: string) {
+    try {
+      return await this.offline!.verify(token);
+    } catch (e) {
+      if (e instanceof OfflineAuthError) throw new UnauthorizedException(e.message);
+      throw e;
+    }
   }
 }

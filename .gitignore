@@ -26,6 +26,7 @@ dist/
 build/
 .next/
 .next-verify/
+.next-desktop/
 next-env.d.ts
 out/
 
@@ -59,3 +60,11 @@ Thumbs.db
 .idea/
 *.swp
 *.swo
+
+# Desktop app: built UI/backend bundle and the downloaded Postgres binaries (never committed)
+desktop/app/
+desktop/pgsql/
+
+# Desktop installer outputs
+desktop/stage/
+desktop/release/

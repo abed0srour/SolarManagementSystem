@@ -1,0 +1,10 @@
+{
+  "_comment": "Which database each file in this folder is for. The desktop runner applies only 'desktop' files and refuses to start if a file here is not listed, so a new file always needs a decision. 'cloud' files are for the cloud/staging database only (the backend tests use them) and are never applied on a PC.",
+  "000_auth_stub.sql": "desktop",
+  "001_sync_infrastructure.sql": "desktop",
+  "002_sync_triggers.sql": "desktop",
+  "003_cloud_feed.sql": "cloud",
+  "004_cloud_feed_triggers.sql": "cloud",
+  "005_number_grant_cloud.sql": "cloud",
+  "006_device_credential.sql": "desktop"
+}

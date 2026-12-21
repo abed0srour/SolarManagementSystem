@@ -61,6 +61,8 @@ const ROUTE_MODULE: Record<string, PermissionModule> = {
   backup: 'settings',
   audit: 'settings',
   uploads: 'settings',
+  // Offline sync pushes writes for every module, so only a role that may write settings (the tenant admin) can drive it.
+  sync: 'settings',
   users: 'users',
 };
 

@@ -10,6 +10,7 @@ import {
   isSessionStartValid,
   parseSessionStart,
 } from './lib/session';
+import { DESKTOP, OFFLINE_COOKIE, validOfflineToken } from './lib/offline-session';
 
 /**
  * Route guarding and role-based redirection.
@@ -58,7 +59,23 @@ const isPublic = (pathname: string) =>
 export async function middleware(request: NextRequest) {
   try {
     const { pathname, search } = request.nextUrl;
-    const { response, accessToken } = await updateSession(request);
+    const { response, accessToken: supabaseToken } = await updateSession(request);
+    let accessToken = supabaseToken;
+    /*
+     * Desktop app only: with no usable Supabase session (no internet, so it could not be refreshed), a valid
+     * offline session takes its place. Online, the Supabase session always wins, and on the website this
+     * block never runs. The offline token is its own 4-hour cap, so the 2-hour cap below skips it.
+     */
+    let offline = false;
+    if (DESKTOP) {
+      const live = claimsFromToken(supabaseToken);
+      const supabaseUsable = live !== null && (!live.exp || live.exp * 1000 > Date.now());
+      const offlineToken = supabaseUsable ? null : validOfflineToken(request.cookies.get(OFFLINE_COOKIE)?.value);
+      if (offlineToken) {
+        accessToken = offlineToken;
+        offline = true;
+      }
+    }
     const claims = claimsFromToken(accessToken);
 
     /*
@@ -74,7 +91,7 @@ export async function middleware(request: NextRequest) {
      * just thrown out of.
      */
     const started = parseSessionStart(request.cookies.get(SESSION_START_COOKIE)?.value);
-    const capReached = claims !== null && isSessionStartValid(started, claims.sessionId) && isSessionOverAge(started);
+    const capReached = !offline && claims !== null && isSessionStartValid(started, claims.sessionId) && isSessionOverAge(started);
 
     if (capReached) {
       const url = request.nextUrl.clone();

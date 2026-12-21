@@ -17,6 +17,7 @@
 import { supabaseBrowser } from './supabase/client';
 import { claimsFromToken, homeRouteFor, SessionClaims } from './claims';
 import { clearSessionStart } from './session';
+import { DESKTOP, clearOfflineSession, readOfflineToken } from './offline-session';
 
 const REMEMBER_EMAIL_KEY = 'rememberedEmail';
 /** Keys written by the pre-Supabase session. Purged on sight. */
@@ -29,7 +30,11 @@ export { homeRouteFor };
 /** The current access token, or null when signed out. */
 export async function getToken(): Promise<string | null> {
   const { data } = await supabaseBrowser().auth.getSession();
-  return data.session?.access_token ?? null;
+  // Desktop app, no usable Supabase session (offline): the offline session stands in.
+  const online = data.session?.access_token ?? null;
+  const live = claimsFromToken(online);
+  if (DESKTOP && !(live && (!live.exp || live.exp * 1000 > Date.now()))) return readOfflineToken() ?? online;
+  return online;
 }
 
 /** Identity decoded from the live token. */
@@ -39,6 +44,7 @@ export async function getClaims(): Promise<SessionClaims | null> {
 
 export async function signOut(): Promise<void> {
   await supabaseBrowser().auth.signOut();
+  clearOfflineSession();
   // Leaving the start behind would have the next sign-in inherit this
   // session's clock until the middleware noticed the id no longer matches.
   clearSessionStart();
