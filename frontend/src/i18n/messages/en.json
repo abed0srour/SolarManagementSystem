@@ -1420,7 +1420,13 @@
     "upToDate": "Synced",
     "queued": "{count} queued",
     "deferred": "{count} waiting for your changes to send",
-    "syncError": "Sync problem"
+    "syncError": "Sync problem",
+    "noData": "No data yet",
+    "download": "Download data",
+    "downloading": "Downloading…",
+    "downloadConfirm": "Download your store data to this PC?\n\nThis also reserves 40 document numbers of each type for offline use, so the website skips ahead by 40. This cannot be undone.",
+    "downloaded": "{count} records downloaded",
+    "downloadFailed": "The download did not finish: {reason}"
   },
   "syncConflicts": {
     "title": "Sync conflicts",
