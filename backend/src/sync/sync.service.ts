@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, OnModuleDestroy, Optional } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, OnModuleDestroy, Optional } from '@nestjs/common';
 import { OfflineAuthService } from '../auth/offline/offline-auth.service';
 import { Pool } from 'pg';
 import { randomUUID } from 'crypto';
@@ -31,6 +31,7 @@ export const desktopMode = () => process.env.DESKTOP_MODE === '1';
  */
 @Injectable()
 export class SyncService implements OnModuleDestroy {
+  private readonly logger = new Logger(SyncService.name);
   private cloudPool?: Pool;
   private localPool?: Pool;
   private scheduler?: SyncScheduler;
@@ -48,13 +49,24 @@ export class SyncService implements OnModuleDestroy {
     void this.localPool?.end();
   }
 
+  /**
+   * An idle connection the server drops is reported as an 'error' event on the pool. With no
+   * listener, Node treats that as fatal and takes down every request the process is serving.
+   * The pool has already discarded the connection, so logging it is all there is to do.
+   */
+  private openPool(connectionString: string | undefined): Pool {
+    const pool = new Pool({ connectionString, max: 4 });
+    pool.on('error', (e) => this.logger.warn(`Sync database connection dropped: ${e.message}`));
+    return pool;
+  }
+
   /* ------------------------------ cloud side ------------------------------ */
 
   private cloud(): Pool {
     if (!cloudSyncEnabled()) throw new NotFoundException();
     const url = process.env.SYNC_CLOUD_DATABASE_URL ?? process.env.DIRECT_URL;
     if (!url) throw new Error('SYNC_CLOUD_DATABASE_URL is not set');
-    return (this.cloudPool ??= new Pool({ connectionString: url, max: 4 }));
+    return (this.cloudPool ??= this.openPool(url));
   }
 
   cloudSchema() {
@@ -91,7 +103,7 @@ export class SyncService implements OnModuleDestroy {
 
   private local(): Pool {
     if (!desktopMode()) throw new NotFoundException();
-    return (this.localPool ??= new Pool({ connectionString: process.env.DATABASE_URL, max: 4 }));
+    return (this.localPool ??= this.openPool(process.env.DATABASE_URL));
   }
 
   private async deviceId(): Promise<string> {
