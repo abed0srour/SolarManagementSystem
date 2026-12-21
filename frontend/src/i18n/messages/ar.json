@@ -612,6 +612,7 @@
     "soldQty": "الكمية المباعة",
     "invoicePdf": "فاتورة PDF",
     "printInvoice": "طباعة الفاتورة",
+    "printPurchaseOrder": "طباعة أمر الشراء",
     "shareInvoice": "مشاركة عبر واتساب",
     "waInvoiceMessage": "مرحبًا، شكرًا لاختياركم! إليك فاتورة طلبك رقم {number}.\nالإجمالي: {total}\nالمبلغ المتبقي: {balance}{paidInFull, select, yes { (مدفوعة بالكامل)} other {}}\nنقدّر تعاملك معنا!",
     "onlyPendingEditable": "يمكن تعديل الطلبات المعلقة فقط",
@@ -1420,7 +1421,13 @@
     "upToDate": "تمت المزامنة",
     "queued": "{count} في الانتظار",
     "deferred": "{count} بانتظار إرسال تغييراتك",
-    "syncError": "مشكلة في المزامنة"
+    "syncError": "مشكلة في المزامنة",
+    "noData": "لا توجد بيانات بعد",
+    "download": "تنزيل البيانات",
+    "downloading": "جارٍ التنزيل…",
+    "downloadConfirm": "تنزيل بيانات متجرك إلى هذا الجهاز؟\n\nسيتم أيضاً حجز 40 رقماً لكل نوع من المستندات للعمل دون اتصال، فيتقدم الموقع بمقدار 40. لا يمكن التراجع عن ذلك.",
+    "downloaded": "تم تنزيل {count} سجل",
+    "downloadFailed": "لم يكتمل التنزيل: {reason}"
   },
   "syncConflicts": {
     "title": "تعارضات المزامنة",
