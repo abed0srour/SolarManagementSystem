@@ -15,6 +15,37 @@ export class ClientsService {
     private pdfService: InvoicePdfService,
   ) {}
 
+  /**
+   * What each client still owes, with refunds taken off.
+   *
+   * A refund gives part of a sale back, so the invoice is worth less than it
+   * billed. Each invoice is measured on its own (billed - refunded - paid,
+   * never below zero). Rejected and deleted refunds do not count.
+   */
+  private async outstandingByClient(clientIds: string[]) {
+    const result = new Map<string, number>();
+    if (!clientIds.length) return result;
+    const invoices = await this.prisma.invoice.findMany({
+      where: { clientId: { in: clientIds }, type: 'SALE', status: { notIn: ['CANCELLED', 'PAID'] }, deletedAt: null },
+      select: { id: true, clientId: true, total: true, paidAmount: true },
+    });
+    const refunds = invoices.length
+      ? await this.prisma.refund.groupBy({
+          by: ['invoiceId'],
+          where: { invoiceId: { in: invoices.map((i) => i.id) }, deletedAt: null, status: { not: 'REJECTED' } },
+          _sum: { totalAmount: true },
+        })
+      : [];
+    const refunded = new Map(refunds.map((r) => [r.invoiceId, Number(r._sum.totalAmount ?? 0)]));
+    for (const i of invoices) {
+      if (!i.clientId) continue;
+      const owed = Math.max(0, Number(i.total) - (refunded.get(i.id) ?? 0) - Number(i.paidAmount));
+      result.set(i.clientId, (result.get(i.clientId) ?? 0) + owed);
+    }
+    for (const [k, v] of result) result.set(k, round2(v));
+    return result;
+  }
+
   async getStatementData(id: string, options: { mode?: 'FULL' | 'PAYMENTS'; startDate?: Date; endDate?: Date } = {}) {
     return this.pdfService.getClientStatementData(id, options);
   }
@@ -48,11 +79,12 @@ export class ClientsService {
         where: { clientId: { in: ids }, type: 'SALE', status: { not: 'CANCELLED' }, deletedAt: null },
         _sum: { total: true, paidAmount: true },
       });
+      const owed = await this.outstandingByClient(ids);
       return new Map(
         grouped.map((g) => {
           const billed = Number(g._sum.total ?? 0);
           const paid = Number(g._sum.paidAmount ?? 0);
-          return [g.clientId, { billedTotal: billed, paidTotal: paid, outstandingBalance: billed - paid }] as const;
+          return [g.clientId, { billedTotal: billed, paidTotal: paid, outstandingBalance: (g.clientId && owed.get(g.clientId)) || 0 }] as const;
         }),
       );
     };
@@ -95,17 +127,14 @@ export class ClientsService {
 
   /** Lightweight profile for popups: basics + addresses + outstanding, no history lists. */
   async brief(id: string) {
-    const [client, outstanding] = await Promise.all([
+    const [client, owed] = await Promise.all([
       this.prisma.client.findUnique({ relationLoadStrategy: 'join', where: { id }, include: { addresses: true } }),
-      this.prisma.invoice.aggregate({
-        where: { clientId: id, type: 'SALE', status: { notIn: ['CANCELLED', 'PAID'] } },
-        _sum: { total: true, paidAmount: true },
-      }),
+      this.outstandingByClient([id]),
     ]);
     if (!client) throw new NotFoundException('Client not found');
     return {
       ...client,
-      outstandingBalance: Number(outstanding._sum.total ?? 0) - Number(outstanding._sum.paidAmount ?? 0),
+      outstandingBalance: owed.get(id) ?? 0,
     };
   }
 
@@ -164,10 +193,7 @@ export class ClientsService {
       where: { clientId: id, type: 'SALE', status: { not: 'CANCELLED' } },
       _sum: { total: true, paidAmount: true },
     });
-    const outstanding = await this.prisma.invoice.aggregate({
-      where: { clientId: id, type: 'SALE', status: { notIn: ['CANCELLED', 'PAID'] } },
-      _sum: { total: true, paidAmount: true },
-    });
+    const owed = await this.outstandingByClient([id]);
 
     // Counted rather than inferred from the arrays above, which stop at the
     // window and so can only ever say "at least this many".
@@ -185,7 +211,7 @@ export class ClientsService {
     return {
       ...client,
       lifetimeValue: Number(agg._sum.total ?? 0),
-      outstandingBalance: Number(outstanding._sum.total ?? 0) - Number(outstanding._sum.paidAmount ?? 0),
+      outstandingBalance: owed.get(id) ?? 0,
       period: {
         from: period?.gte?.toISOString() ?? null,
         to: period?.lte?.toISOString() ?? null,
