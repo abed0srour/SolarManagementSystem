@@ -114,10 +114,10 @@ export default function RefundsPage() {
                 )}
                 {r.status === 'PENDING' && (
                   <>
-                    <Button variant="ghost" size="icon" className="h-8 w-8 text-green-600" title={t('refunds.approve')} onClick={(e) => { e.stopPropagation(); act(r, 'approve'); }}>
+                    <Button variant="ghost" size="icon" className="h-8 w-8 text-green-600" title={t('refunds.approve')} onClick={(e) => { e.stopPropagation(); return act(r, 'approve'); }}>
                       <Check />
                     </Button>
-                    <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" title={t('refunds.reject')} onClick={(e) => { e.stopPropagation(); act(r, 'reject'); }}>
+                    <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" title={t('refunds.reject')} onClick={(e) => { e.stopPropagation(); return act(r, 'reject'); }}>
                       <X />
                     </Button>
                   </>

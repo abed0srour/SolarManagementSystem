@@ -166,14 +166,18 @@ export class RefundsService {
     return refund;
   }
 
+  /** Approve or reject once: whichever request arrives second is refused. */
+  private async decide(id: string, data: Prisma.RefundUncheckedUpdateManyInput) {
+    const claimed = await this.prisma.refund.updateMany({ where: { id, status: 'PENDING' }, data });
+    if (!claimed.count) throw new BadRequestException('Refund has already been approved or rejected');
+    return this.prisma.refund.findUnique({ where: { id } });
+  }
+
   async approve(userId: string, id: string) {
     const r = await this.prisma.refund.findUnique({ where: { id } });
     if (!r) throw new NotFoundException('Refund not found');
     if (r.status !== 'PENDING') throw new BadRequestException(`Refund is ${r.status}`);
-    const updated = await this.prisma.refund.update({
-      where: { id },
-      data: { status: 'APPROVED', approvedById: userId },
-    });
+    const updated = await this.decide(id, { status: 'APPROVED', approvedById: userId });
     await this.audit.log(userId, 'APPROVE', 'Refund', id, { number: r.number });
     return updated;
   }
@@ -182,9 +186,10 @@ export class RefundsService {
     const r = await this.prisma.refund.findUnique({ where: { id } });
     if (!r) throw new NotFoundException('Refund not found');
     if (r.status !== 'PENDING') throw new BadRequestException(`Refund is ${r.status}`);
-    const updated = await this.prisma.refund.update({
-      where: { id },
-      data: { status: 'REJECTED', approvedById: userId, notes: reason ? `${r.notes ?? ''}\nRejected: ${reason}`.trim() : r.notes },
+    const updated = await this.decide(id, {
+      status: 'REJECTED',
+      approvedById: userId,
+      notes: reason ? `${r.notes ?? ''}\nRejected: ${reason}`.trim() : r.notes,
     });
     await this.audit.log(userId, 'REJECT', 'Refund', id, { number: r.number, reason });
     return updated;
@@ -203,6 +208,9 @@ export class RefundsService {
     if (r.status !== 'APPROVED') throw new BadRequestException('Refund must be approved first');
 
     await this.prisma.$transaction(async (tx) => {
+      // Claim first, so a second request cannot restock or credit again.
+      const claimed = await tx.refund.updateMany({ where: { id, status: 'APPROVED' }, data: { status: 'COMPLETED' } });
+      if (!claimed.count) throw new BadRequestException('Refund is already completed');
       for (const item of r.items) {
         if (item.product?.isService) continue; // services are never restocked
         // A custom item has no product, so there is no stock to put it back into.
@@ -245,7 +253,6 @@ export class RefundsService {
           data: { storeCredit: { increment: Number(r.totalAmount) } },
         });
       }
-      await tx.refund.update({ where: { id }, data: { status: 'COMPLETED' } });
     });
     await this.audit.log(userId, 'COMPLETE', 'Refund', id, { number: r.number, method: r.method });
     await this.closeOutOrder(userId, r.invoiceId, r.number);

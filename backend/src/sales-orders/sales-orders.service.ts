@@ -605,12 +605,14 @@ export class SalesOrdersService {
       if (order.status === 'CANCELLED') throw new BadRequestException('Order was cancelled');
       if (order.status === 'PENDING') throw new BadRequestException('Order is not confirmed yet');
 
-      const claimed = await tx.salesOrder.update({
-        where: { id: order.id },
-        data: { claimedAt: new Date(), claimedById: userId, claimNotes: notes },
+      const claimedAt = new Date();
+      const claimed = await tx.salesOrder.updateMany({
+        where: { id: order.id, claimedAt: null, status: { notIn: ['CANCELLED', 'PENDING'] } },
+        data: { claimedAt, claimedById: userId, claimNotes: notes },
       });
+      if (!claimed.count) throw new BadRequestException('This receipt was already collected');
       await this.audit.log(userId, 'CLAIM', 'SalesOrder', order.id, { number: order.number, pickupCode: normalised });
-      return { success: true, number: claimed.number, claimedAt: claimed.claimedAt };
+      return { success: true, number: order.number, claimedAt };
     });
   }
 
@@ -872,6 +874,10 @@ export class SalesOrdersService {
     }
 
     await this.prisma.$transaction(async (tx) => {
+      // Claim the order before anything moves. The status check above can pass
+      // for two requests at once; this update matches for only one of them.
+      const claimed = await tx.salesOrder.updateMany({ where: { id, status: 'PENDING' }, data: { status: 'CONFIRMED' } });
+      if (!claimed.count) throw new BadRequestException('Order is already confirmed or cancelled');
       for (const item of withPieceQuantities(so.items)) {
         // Bundle headers hold no product of their own — their components do,
         // and each component is a real catalogue item, so it draws stock just
@@ -903,7 +909,6 @@ export class SalesOrdersService {
           });
         }
       }
-      await tx.salesOrder.update({ where: { id }, data: { status: 'CONFIRMED' } });
     });
     await this.audit.log(userId, 'CONFIRM', 'SalesOrder', id, { number: so.number });
     await this.autoInvoice(userId, id, so.number);
@@ -957,8 +962,16 @@ export class SalesOrdersService {
       throw new BadRequestException('Order must be confirmed before delivery');
 
     await this.prisma.$transaction(async (tx) => {
+      // Updating the order row takes its lock, so a second delivery waits here
+      // and then measures against what the first one already shipped.
+      const locked = await tx.salesOrder.updateMany({
+        where: { id, status: { in: ['CONFIRMED', 'PARTIALLY_DELIVERED'] } },
+        data: { status: 'PARTIALLY_DELIVERED' },
+      });
+      if (!locked.count) throw new BadRequestException('Order must be confirmed before delivery');
+      const items = await tx.salesOrderItem.findMany({ where: { salesOrderId: id } });
       for (const d of deliveries) {
-        const item = so.items.find((i) => i.id === d.itemId);
+        const item = items.find((i) => i.id === d.itemId);
         if (!item) throw new BadRequestException(`Item ${d.itemId} not on this order`);
         if (item.deliveredQty + d.quantity > Number(item.quantity))
           throw new BadRequestException(`Delivery exceeds ordered quantity for item ${d.itemId}`);
@@ -1112,6 +1125,13 @@ export class SalesOrdersService {
     // invent a second copy of the stock and revive units written off as damaged.
     const restoreStock = so.status !== 'PENDING' && !fullyRefunded;
     await this.prisma.$transaction(async (tx) => {
+      // Only from the state the checks above were made on: a second cancel, a
+      // delivery or a pickup that got in first makes this match nothing.
+      const claimed = await tx.salesOrder.updateMany({
+        where: { id, status: so.status, ...(fullyRefunded ? {} : { claimedAt: null }) },
+        data: { status: 'CANCELLED' },
+      });
+      if (!claimed.count) throw new BadRequestException('Order changed while being cancelled — reload and try again');
       // Unpaid invoices are cancelled along with the order
       for (const inv of activeInvoices) {
         await tx.invoice.update({ where: { id: inv.id }, data: { status: 'CANCELLED' } });
@@ -1145,7 +1165,6 @@ export class SalesOrdersService {
           data: { status: 'IN_STOCK', salesOrderId: null },
         });
       }
-      await tx.salesOrder.update({ where: { id }, data: { status: 'CANCELLED' } });
     });
     await this.audit.log(userId, 'CANCEL', 'SalesOrder', id, { number: so.number, stockRestored: restoreStock, fullyRefunded });
     return this.findOne(id);

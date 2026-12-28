@@ -146,6 +146,14 @@ export class QuotationsService {
 
     const number = await this.numbering.next('SALES_ORDER');
     const order = await this.prisma.$transaction(async (tx) => {
+      // Marking the quotation takes its row lock, so a second conversion waits
+      // here and then sees the order the first one made.
+      await tx.quotation.updateMany({ where: { id }, data: { status: 'ACCEPTED' } });
+      const open = await tx.salesOrder.findFirst({
+        where: { quotationId: id, deletedAt: null, status: { not: 'CANCELLED' } },
+        select: { number: true },
+      });
+      if (open) throw new BadRequestException(`This quotation is already order ${open.number}`);
       const so = await tx.salesOrder.create({
         data: {
           number,
@@ -195,7 +203,6 @@ export class QuotationsService {
           })),
         })) as BuiltLine[],
       );
-      await tx.quotation.update({ where: { id }, data: { status: 'ACCEPTED' } });
       return so;
     });
     await this.audit.log(userId, 'CONVERT_TO_ORDER', 'Quotation', id, { salesOrderNumber: order.number });
