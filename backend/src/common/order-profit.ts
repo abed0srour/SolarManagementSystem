@@ -13,6 +13,8 @@ interface CostedSub {
 interface CostedLine extends CostedSub {
   isComposite?: boolean;
   subItems?: CostedSub[] | null;
+  /** Typed on a custom line, which has no product to take a cost from. */
+  costPrice?: unknown;
 }
 
 export interface OrderProfit {
@@ -61,6 +63,9 @@ function lineCost(line: CostedLine): { cost: number; unknown: boolean } {
   }
 
   if (!line.product) {
+    if (line.costPrice !== undefined && line.costPrice !== null) {
+      return { cost: round2(Number(line.costPrice) * quantity), unknown: false };
+    }
     return { cost: 0, unknown: Boolean(Number(line.lineTotal)) };
   }
   return { cost: round2(Number(line.product.costPrice) * quantity), unknown: false };

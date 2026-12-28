@@ -536,7 +536,7 @@ export default function SalesOrdersPage() {
             <TableBody>
               {(deliverFor?.items ?? []).map((i: any) => (
                 <TableRow key={i.id}>
-                  <TableCell>{i.product?.name}</TableCell>
+                  <TableCell>{i.product?.name ?? i.description}</TableCell>
                   <TableCell className="text-end tabular-nums">{i.deliveredQty}/{i.quantity}</TableCell>
                   <TableCell>
                     <Input type="number" min={0} max={i.quantity - i.deliveredQty} value={deliverQty[i.id] ?? 0} onChange={(e) => setDeliverQty({ ...deliverQty, [i.id]: Number(e.target.value) })} />

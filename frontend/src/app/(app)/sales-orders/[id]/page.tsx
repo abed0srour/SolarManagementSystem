@@ -372,11 +372,11 @@ export default function SalesOrderDetailPage() {
               </TableHeader>
               <TableBody>
                 {so.items.map((i: any) => {
-                  const refundedQty = so.refundedByProduct?.[i.productId] ?? 0;
+                  const refundedQty = so.refundedByProduct?.[i.productId ?? `custom:${i.description}`] ?? 0;
                   return (
                     <TableRow key={i.id} className="cursor-pointer" onClick={() => setItemDetail(i)}>
                       <TableCell>
-                        <div className="font-medium">{i.product?.name}</div>
+                        <div className="font-medium">{i.product?.name ?? i.description}</div>
                         <div className="font-mono text-xs text-muted-foreground">{i.product?.sku}</div>
                       </TableCell>
                       <TableCell className="text-end tabular-nums">{i.quantity}</TableCell>
@@ -671,7 +671,7 @@ export default function SalesOrderDetailPage() {
             <TableBody>
               {so.items.map((i: any) => (
                 <TableRow key={i.id}>
-                  <TableCell>{i.product?.name}</TableCell>
+                  <TableCell>{i.product?.name ?? i.description}</TableCell>
                   <TableCell className="text-end tabular-nums">{i.deliveredQty}/{i.quantity}</TableCell>
                   <TableCell>
                     <Input type="number" min={0} max={i.quantity - i.deliveredQty} value={deliverQty[i.id] ?? 0} onChange={(e) => setDeliverQty({ ...deliverQty, [i.id]: Number(e.target.value) })} />

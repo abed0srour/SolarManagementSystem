@@ -5,8 +5,14 @@ import { RefundsService } from './refunds.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
 
 class ReturnItemDto {
+  /** Absent for a custom item, which `description` names instead. */
+  @IsOptional()
   @IsString()
-  productId: string;
+  productId?: string;
+
+  @IsOptional()
+  @IsString()
+  description?: string;
 
   @IsInt()
   @Min(1)

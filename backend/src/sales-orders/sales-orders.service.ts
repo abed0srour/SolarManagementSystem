@@ -11,6 +11,7 @@ import { calcDocTotals, calcLine, round2 } from '../common/calc';
 import { dateWhere } from '../common/date-range';
 import { buildCompositeItems, writeSubItems } from '../common/composite-items';
 import { calcOrderProfit } from '../common/order-profit';
+import { assertCustomLines, isCustomLine } from './custom-items';
 import { describeSerialMismatches, serialMismatches } from './serial-requirements';
 import { SafeDeleteResult, UsageReport, isUnused, usedBy } from '../common/safe-delete';
 
@@ -301,7 +302,7 @@ export class SalesOrdersService {
     const refundWhere = { deletedAt: null, status: { not: 'REJECTED' as const }, invoice: { salesOrderId: id } };
     const [returnedItems, refundsAgg, assignedUnits] = await Promise.all([
       this.prisma.returnItem.groupBy({
-        by: ['productId'],
+        by: ['productId', 'description'],
         where: { refund: refundWhere },
         _sum: { quantity: true },
       }),
@@ -327,7 +328,10 @@ export class SalesOrdersService {
       ...this.moneyInfo(so, refundState.refundedTotal),
       ...this.cancelInfo(so, refundState.fullyRefunded),
       ...this.openInvoiceInfo(so),
-      refundedByProduct: Object.fromEntries(returnedItems.map((r) => [r.productId, r._sum.quantity ?? 0])),
+      refundedByProduct: Object.fromEntries(
+        // Custom items have no product id, so they are keyed by name.
+        returnedItems.map((r) => [r.productId ?? `custom:${r.description}`, r._sum.quantity ?? 0]),
+      ),
       ...refundState,
       profit: calcOrderProfit(so),
       serialsByProduct,
@@ -421,8 +425,14 @@ export class SalesOrdersService {
    * current sale price; a negative one is rejected. Line discounts then apply
    * on top of whatever unit price the line ended up with.
    */
-  private buildItems(items: any[]) {
-    return buildCompositeItems(this.prisma, items);
+  private async buildItems(items: any[]) {
+    const built = await buildCompositeItems(this.prisma, items);
+    // Lines come back in the order given. Only a custom line keeps its own cost.
+    return built.map((line, i) => ({
+      ...line,
+      description: isCustomLine(items[i]) ? items[i].description.trim() : line.description,
+      costPrice: isCustomLine(items[i]) ? (items[i].costPrice ?? null) : null,
+    }));
   }
 
   /**
@@ -600,7 +610,8 @@ export class SalesOrdersService {
   }
 
 
-  async create(userId: string, dto: any) {
+  async create(userId: string, dto: any, role: string) {
+    assertCustomLines(dto.items, role);
     // Credit limit warning check
     const client = await this.prisma.client.findUnique({ where: { id: dto.clientId } });
     if (!client) throw new NotFoundException('Client not found');
@@ -654,7 +665,7 @@ export class SalesOrdersService {
     return so;
   }
 
-  async update(userId: string, id: string, dto: any) {
+  async update(userId: string, id: string, dto: any, role: string) {
     const existing = await this.prisma.salesOrder.findFirst({ where: { id } });
     if (!existing) throw new NotFoundException('Sales order not found');
     if (existing.status !== 'PENDING')
@@ -668,6 +679,8 @@ export class SalesOrdersService {
     let itemsData = undefined as any;
     let totals = {} as any;
     if (dto.items) {
+      const current = await this.prisma.salesOrderItem.findMany({ where: { salesOrderId: id, parentItemId: null } });
+      assertCustomLines(dto.items, role, current);
       built = await this.buildItems(dto.items);
       totals = calcDocTotals(
         built.map((b) => b._totals),

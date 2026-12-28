@@ -95,7 +95,10 @@ export class RefundsService {
   async create(userId: string, dto: any) {
     const invoice = await this.prisma.invoice.findUnique({ relationLoadStrategy: 'join',
       where: { id: dto.invoiceId },
-      include: { items: true },
+      include: {
+        items: true,
+        salesOrder: { select: { items: { where: { productId: null, isComposite: false, parentItemId: null } } } },
+      },
     });
     if (!invoice) throw new NotFoundException('Invoice not found');
     if (invoice.type !== 'SALE') throw new BadRequestException('Refunds apply to sale invoices');
@@ -103,12 +106,21 @@ export class RefundsService {
 
     // Validate quantities against what was invoiced (minus already returned)
     for (const item of dto.items) {
+      if (!item.productId && !item.description) throw new BadRequestException('Each refund line needs a product or a name');
+      const match = item.productId
+        ? { productId: item.productId }
+        : { productId: null, description: item.description };
+      const label = item.productId ? `product #${item.productId}` : `"${item.description}"`;
       const invoicedQty = invoice.items
-        .filter((i) => i.productId === item.productId)
+        .filter((i) =>
+          item.productId
+            ? i.productId === item.productId
+            : !i.productId && !i.isComposite && !i.parentItemId && i.description === item.description,
+        )
         .reduce((s, i) => s + Number(i.quantity), 0);
       const previouslyReturned = await this.prisma.returnItem.aggregate({
         where: {
-          productId: item.productId,
+          ...match,
           refund: { invoiceId: dto.invoiceId, status: { notIn: ['REJECTED'] } },
         },
         _sum: { quantity: true },
@@ -116,7 +128,7 @@ export class RefundsService {
       const alreadyReturned = previouslyReturned._sum.quantity ?? 0;
       if (item.quantity + alreadyReturned > invoicedQty) {
         throw new BadRequestException(
-          `Return quantity for product #${item.productId} exceeds invoiced quantity (${invoicedQty}, already returned ${alreadyReturned})`,
+          `Return quantity for ${label} exceeds invoiced quantity (${invoicedQty}, already returned ${alreadyReturned})`,
         );
       }
     }
@@ -135,7 +147,11 @@ export class RefundsService {
         createdById: userId,
         items: {
           create: dto.items.map((i: any) => ({
-            productId: i.productId,
+            productId: i.productId ?? null,
+            description: i.productId ? null : i.description,
+            costPrice: i.productId
+              ? null
+              : (invoice.salesOrder?.items.find((l) => l.description === i.description)?.costPrice ?? null),
             quantity: i.quantity,
             unitPrice: i.unitPrice,
             condition: i.condition ?? 'RESELLABLE',
@@ -188,7 +204,8 @@ export class RefundsService {
     await this.prisma.$transaction(async (tx) => {
       for (const item of r.items) {
         if (item.product?.isService) continue; // services are never restocked
-        if (item.condition === 'RESELLABLE') {
+        // A custom item has no product, so there is no stock to put it back into.
+        if (item.productId && item.condition === 'RESELLABLE') {
           await this.stock.adjustStock(tx, {
             productId: item.productId,
             warehouseId,

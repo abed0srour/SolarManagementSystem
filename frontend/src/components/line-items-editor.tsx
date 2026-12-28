@@ -35,8 +35,13 @@ export interface LineItem {
   unitPrice: number | string;
   /** The product's list price when it was picked — reference only, never sent. */
   basePrice: number;
-  /** What the product costs us. Shown beside the price so margin is visible. Never sent. */
-  costPrice: number;
+  /**
+   * What the product costs us, shown beside the price so margin is visible.
+   * Sent only for a custom item, where it is typed by hand.
+   */
+  costPrice: number | string;
+  /** A one-off item typed on the order: named in `description`, never in the catalogue. */
+  isCustom?: boolean;
   /** True when this line is a bundle header rather than a catalogue product. */
   isComposite?: boolean;
   /** Bundle name, e.g. "AC & DC Protection Components". */
@@ -62,9 +67,20 @@ export function addProductLine(lines: LineItem[], product: any): LineItem[] {
     basePrice: Number(product.salePrice),
     costPrice: Number(product.costPrice ?? 0),
   };
-  const idx = lines.findIndex((l) => !l.isComposite && !l.product);
+  const idx = lines.findIndex((l) => !l.isComposite && !l.isCustom && !l.product);
   if (idx === -1) return [...lines, filled];
   return lines.map((l, i) => (i === idx ? { ...filled, quantity: l.quantity || 1 } : l));
+}
+
+export function emptyCustomLine(): LineItem {
+  return { ...emptyLine(), isCustom: true, description: '', costPrice: '' };
+}
+
+/** Add a custom line, taking the place of a lone untouched product line. */
+export function addCustomLine(lines: LineItem[]): LineItem[] {
+  const [only] = lines;
+  const blank = lines.length === 1 && !only.product && !only.isComposite && !only.isCustom;
+  return blank ? [emptyCustomLine()] : [...lines, emptyCustomLine()];
 }
 
 export function emptyBundle(): LineItem {
@@ -98,13 +114,16 @@ export function lineTotal(l: LineItem): number {
 
 /** A line is "filled in" once it has a product, or a name if it is a bundle. */
 export function isLineFilled(l: LineItem): boolean {
+  // A custom line counts once anything is typed, so a half-filled one is
+  // reported as invalid instead of being dropped without a word.
+  if (l.isCustom) return Boolean(l.description?.trim()) || l.costPrice !== '' || l.unitPrice !== '';
   return l.isComposite ? Boolean(l.description?.trim()) : Boolean(l.product);
 }
 
 /** Profit per unit at the current price. Negative means selling below cost. */
 export function lineUnitMargin(l: LineItem): number {
-  if (!l.product) return 0;
-  return Math.round(((Number(l.unitPrice) || 0) - l.costPrice) * 100) / 100;
+  if (l.isCustom ? l.unitPrice === '' : !l.product) return 0;
+  return Math.round(((Number(l.unitPrice) || 0) - (Number(l.costPrice) || 0)) * 100) / 100;
 }
 
 /**
@@ -116,7 +135,7 @@ export function lineUnitMargin(l: LineItem): number {
  * each checked on their own, and a bundle header carries no cost of its own.
  */
 export function belowCostLines(lines: LineItem[]): LineItem[] {
-  return lines.filter((l) => !l.isComposite && l.product && lineUnitMargin(l) < 0);
+  return lines.filter((l) => !l.isComposite && (l.product || l.isCustom) && lineUnitMargin(l) < 0);
 }
 
 /** What the whole order gives away, across every below-cost line. */
@@ -140,6 +159,9 @@ export function lineMarkup(l: LineItem): number {
 
 /** True when any line is unusable — blocks submitting the order. */
 export function hasInvalidLine(lines: LineItem[]): boolean {
+  // A refund tells custom items apart by name, so a name may appear only once.
+  const names = lines.filter((l) => l.isCustom && l.description?.trim()).map((l) => l.description!.trim().toLowerCase());
+  if (new Set(names).size !== names.length) return true;
   return lines.some((l) => {
     if (!isLineFilled(l)) return false;
     if (l.quantity === '' || !Number.isFinite(Number(l.quantity)) || Number(l.quantity) < 1) return true;
@@ -149,6 +171,7 @@ export function hasInvalidLine(lines: LineItem[]): boolean {
       if (!subs.length) return true;
       return subs.some((s) => s.quantity === '' || !Number.isFinite(Number(s.quantity)) || Number(s.quantity) <= 0 || s.unitPrice === '' || !Number.isFinite(Number(s.unitPrice)) || Number(s.unitPrice) < 0);
     }
+    if (l.isCustom && (!l.description?.trim() || l.costPrice === '' || !(Number(l.costPrice) >= 0))) return true;
     return l.unitPrice === '' || !Number.isFinite(Number(l.unitPrice)) || Number(l.unitPrice) < 0;
   });
 }
@@ -172,6 +195,14 @@ export function toItemsPayload(lines: LineItem[]) {
               unitPrice: Number(s.unitPrice) || 0,
             })),
         }
+      : l.isCustom
+      ? {
+          description: l.description?.trim(),
+          // Left out when unknown, which only an already-saved line can be.
+          costPrice: l.costPrice === '' ? undefined : Number(l.costPrice),
+          quantity: Number(l.quantity) || 1,
+          unitPrice: Number(l.unitPrice) || 0,
+        }
       : {
           productId: l.product.id,
           quantity: Number(l.quantity) || 1,
@@ -181,9 +212,17 @@ export function toItemsPayload(lines: LineItem[]) {
 }
 
 /** Rebuild editor lines from a saved document, including bundle contents. */
-export function linesFromStored(items: any[]): LineItem[] {
+export function linesFromStored(items: any[], { custom = false } = {}): LineItem[] {
   return (items ?? []).map((i) =>
-    i.isComposite
+    custom && !i.isComposite && !i.productId
+      ? {
+          ...emptyCustomLine(),
+          description: i.description ?? '',
+          quantity: Number(i.quantity),
+          unitPrice: Number(i.unitPrice),
+          costPrice: i.costPrice === null || i.costPrice === undefined ? '' : Number(i.costPrice),
+        }
+      : i.isComposite
       ? {
           product: null,
           isComposite: true,
@@ -214,6 +253,64 @@ export function linesFromStored(items: any[]): LineItem[] {
           basePrice: Number(i.product?.salePrice ?? i.unitPrice),
           costPrice: Number(i.product?.costPrice ?? 0),
         },
+  );
+}
+
+/** A one-off item: everything about it is typed here and kept only on this order. */
+function CustomRow({
+  line, locked, onChange, onRemove,
+}: { line: LineItem; locked?: boolean; onChange: (patch: Partial<LineItem>) => void; onRemove: () => void }) {
+  const t = useTranslations();
+  return (
+    <TableRow>
+      <TableCell>
+        <Input
+          placeholder={t('orders.customItemName')}
+          aria-label={t('orders.customItemName')}
+          value={line.description ?? ''}
+          disabled={locked}
+          onChange={(e) => onChange({ description: e.target.value })}
+        />
+      </TableCell>
+      <TableCell className="min-w-32">
+        <Input
+          type="number"
+          min={1}
+          className="tabular-nums"
+          placeholder="1"
+          value={line.quantity}
+          onChange={(e) => onChange({ quantity: e.target.value })}
+        />
+      </TableCell>
+      <TableCell>
+        <FormattedNumberInput
+          placeholder="0.00"
+          maxDecimals={2}
+          aria-label={t('products.costPrice')}
+          className="min-w-24 text-end tabular-nums"
+          value={line.costPrice}
+          disabled={locked}
+          onChange={(e) => onChange({ costPrice: e.target.value })}
+        />
+      </TableCell>
+      <TableCell className="min-w-36">
+        <FormattedNumberInput
+          placeholder="0.00"
+          maxDecimals={2}
+          aria-label={t('common.unitPrice')}
+          className={cn('text-end tabular-nums', lineUnitMargin(line) < 0 && 'border-destructive')}
+          title={lineUnitMargin(line) < 0 ? t('orders.belowCost') : undefined}
+          value={line.unitPrice}
+          onChange={(e) => onChange({ unitPrice: e.target.value })}
+        />
+      </TableCell>
+      <TableCell className="text-end font-medium tabular-nums">{fmtMoney(lineTotal(line))}</TableCell>
+      <TableCell>
+        <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive" onClick={onRemove}>
+          <Trash2 />
+        </Button>
+      </TableCell>
+    </TableRow>
   );
 }
 
@@ -367,6 +464,8 @@ interface Props {
   lines: LineItem[];
   onChange: (lines: LineItem[]) => void;
   priceField?: 'salePrice' | 'costPrice';
+  /** Stops a custom item's name and cost being changed. */
+  lockCustom?: boolean;
   /** Extra buttons shown beside "Add line" and "Add bundle". */
   actions?: ReactNode;
 }
@@ -380,7 +479,7 @@ interface Props {
  * out so an altered price is never silent. The discount then applies on top of
  * whatever unit price the line ended up with.
  */
-export default function LineItemsEditor({ lines, onChange, priceField = 'salePrice', actions }: Props) {
+export default function LineItemsEditor({ lines, onChange, priceField = 'salePrice', lockCustom, actions }: Props) {
   const t = useTranslations();
   const set = (idx: number, patch: Partial<LineItem>) => onChange(lines.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
 
@@ -403,6 +502,14 @@ export default function LineItemsEditor({ lines, onChange, priceField = 'salePri
               <BundleRow
                 key={idx}
                 line={l}
+                onChange={(patch) => set(idx, patch)}
+                onRemove={() => onChange(lines.filter((_, i) => i !== idx))}
+              />
+            ) : l.isCustom ? (
+              <CustomRow
+                key={idx}
+                line={l}
+                locked={lockCustom}
                 onChange={(patch) => set(idx, patch)}
                 onRemove={() => onChange(lines.filter((_, i) => i !== idx))}
               />
@@ -448,7 +555,7 @@ export default function LineItemsEditor({ lines, onChange, priceField = 'salePri
                         : `${t('orders.marginPerUnit')}: ${plain(lineUnitMargin(l))}`
                     }
                   >
-                    {plain(l.costPrice)}
+                    {plain(Number(l.costPrice))}
                   </span>
                 ) : (
                   <span className="text-muted-foreground">—</span>

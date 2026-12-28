@@ -143,6 +143,7 @@ export class ReportsService {
               quantity: true,
               lineTotal: true,
               isComposite: true,
+              costPrice: true,
               product: { select: { costPrice: true } },
               subItems: {
                 select: { quantity: true, lineTotal: true, product: { select: { costPrice: true } } },
@@ -191,7 +192,7 @@ export class ReportsService {
     // Completed refunds reduce revenue; resellable returns went back into
     // stock, so their cost also leaves COGS (damaged returns stay a sunk cost).
     const refunds = Number(refundsAgg._sum.totalAmount ?? 0);
-    const returnedCogs = returnedItems.reduce((s, ri) => s + Number(ri.product.costPrice) * ri.quantity, 0);
+    const returnedCogs = returnedItems.reduce((s, ri) => s + Number(ri.product?.costPrice ?? ri.costPrice ?? 0) * ri.quantity, 0);
     const netRevenue = round2(revenue - refunds);
 
     /**
@@ -280,6 +281,7 @@ export class ReportsService {
               quantity: true,
               lineTotal: true,
               isComposite: true,
+              costPrice: true,
               product: { select: { costPrice: true } },
               subItems: { select: { quantity: true, lineTotal: true, product: { select: { costPrice: true } } } },
             },
@@ -400,6 +402,7 @@ export class ReportsService {
       map.set(line.product.sku, cur);
     }
     for (const ri of returns) {
+      if (!ri.product) continue; // custom items are not products, so have no row here
       const cur = map.get(ri.product.sku) ?? { name: ri.product.name, qty: 0, revenue: 0, cost: 0 };
       cur.qty -= ri.quantity;
       cur.revenue = round2(cur.revenue - Number(ri.unitPrice) * ri.quantity);

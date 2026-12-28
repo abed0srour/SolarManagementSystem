@@ -23,6 +23,10 @@ interface RefundLine {
   serials: string[];
 }
 
+/** What a line is matched by: its product, or for a custom item its name. */
+const lineKey = (i: any): string => i.productId ?? `custom:${i.description}`;
+const lineName = (i: any): string => i.product?.name ?? i.description;
+
 export default function OrderRefundPage() {
   const t = useTranslations();
   const params = useParams<{ id: string }>();
@@ -39,7 +43,7 @@ export default function OrderRefundPage() {
   const load = useCallback(() => {
     api.get(`/sales-orders/${params.id}`).then(async (r) => {
       setSo(r.data);
-      setWholeCond(Object.fromEntries(r.data.items.map((i: any) => [i.productId, 'RESELLABLE'])));
+      setWholeCond(Object.fromEntries(r.data.items.map((i: any) => [lineKey(i), 'RESELLABLE'])));
       // Sold serial units of this order, grouped by product (used for whole-order refunds)
       try {
         const units = await api.get('/inventory/units', { params: { salesOrderId: r.data.id, status: 'SOLD', pageSize: 200 } });
@@ -55,7 +59,7 @@ export default function OrderRefundPage() {
         const m: Record<string, number> = {};
         for (const ref of rf.data.items ?? []) {
           if (ref.status === 'REJECTED') continue;
-          for (const it of ref.items ?? []) m[it.productId] = (m[it.productId] ?? 0) + it.quantity;
+          for (const it of ref.items ?? []) m[lineKey(it)] = (m[lineKey(it)] ?? 0) + it.quantity;
         }
         setRefunded(m);
       } catch {
@@ -73,14 +77,14 @@ export default function OrderRefundPage() {
       </div>
     );
 
-  const itemByProduct = (productId: string) => so.items.find((i: any) => i.productId === productId);
+  const itemByProduct = (productId: string) => so.items.find((i: any) => lineKey(i) === productId);
   // Ordered minus everything already refunded on previous (non-rejected) refunds
   const refundableQty = (productId: string) =>
     Math.max(0, (itemByProduct(productId)?.quantity ?? 0) - (refunded[productId] ?? 0));
   const inThisRefund = (productId: string) =>
     mode === 'WHOLE' ? refundableQty(productId) : Number(lines.find((l) => l.productId === productId)?.qty || 0);
   const usedProducts = lines.map((l) => l.productId);
-  const availableProducts = so.items.filter((i: any) => !usedProducts.includes(i.productId) && refundableQty(i.productId) > 0);
+  const availableProducts = so.items.filter((i: any) => !usedProducts.includes(lineKey(i)) && refundableQty(lineKey(i)) > 0);
 
   const setLine = (idx: number, patch: Partial<RefundLine>) =>
     setLines((prev) => prev.map((l, j) => (j === idx ? { ...l, ...patch } : l)));
@@ -88,26 +92,29 @@ export default function OrderRefundPage() {
   const addLine = () => {
     const first = availableProducts[0];
     if (!first) return;
-    setLines((prev) => [...prev, { productId: first.productId, qty: first.product?.trackSerials ? 0 : 1, condition: 'RESELLABLE', serials: [] }]);
+    setLines((prev) => [...prev, { productId: lineKey(first), qty: first.product?.trackSerials ? 0 : 1, condition: 'RESELLABLE', serials: [] }]);
   };
 
   const buildItems = () =>
     mode === 'WHOLE'
       ? so.items
-          .filter((i: any) => refundableQty(i.productId) > 0)
+          .filter((i: any) => refundableQty(lineKey(i)) > 0)
           .map((i: any) => ({
-            productId: i.productId,
-            quantity: refundableQty(i.productId),
+            productId: i.productId ?? undefined,
+            description: i.productId || i.isComposite ? undefined : i.description,
+            quantity: refundableQty(lineKey(i)),
             unitPrice: Number(i.unitPrice),
-            condition: wholeCond[i.productId] ?? 'RESELLABLE',
+            condition: wholeCond[lineKey(i)] ?? 'RESELLABLE',
             serialNumbers: i.product?.trackSerials && soldSerials[i.productId]?.length
-              ? soldSerials[i.productId].slice(0, refundableQty(i.productId))
+              ? soldSerials[i.productId].slice(0, refundableQty(lineKey(i)))
               : undefined,
           }))
       : lines
           .filter((l) => Number(l.qty) > 0)
           .map((l) => ({
-            productId: l.productId,
+            // `l.productId` holds the line's key, which for a custom item is not an id.
+            productId: itemByProduct(l.productId)?.productId ?? undefined,
+            description: itemByProduct(l.productId)?.productId ? undefined : itemByProduct(l.productId)?.description,
             quantity: Number(l.qty),
             unitPrice: Number(itemByProduct(l.productId)?.unitPrice ?? 0),
             condition: l.condition,
@@ -166,13 +173,13 @@ export default function OrderRefundPage() {
             </TableHeader>
             <TableBody>
               {so.items.map((i: any) => {
-                const already = refunded[i.productId] ?? 0;
-                const current = Math.min(inThisRefund(i.productId), Math.max(0, i.quantity - already));
+                const already = refunded[lineKey(i)] ?? 0;
+                const current = Math.min(inThisRefund(lineKey(i)), Math.max(0, i.quantity - already));
                 const remaining = Math.max(0, i.quantity - already - current);
                 return (
                   <TableRow key={i.id}>
                     <TableCell>
-                      <div className="font-medium">{i.product?.name}</div>
+                      <div className="font-medium">{lineName(i)}</div>
                       <div className="font-mono text-xs text-muted-foreground">{i.product?.sku}</div>
                     </TableCell>
                     <TableCell className="text-end tabular-nums">{i.quantity}</TableCell>
@@ -210,11 +217,11 @@ export default function OrderRefundPage() {
               </TableHeader>
               <TableBody>
                 {so.items.map((i: any) => {
-                  const qty = refundableQty(i.productId);
+                  const qty = refundableQty(lineKey(i));
                   return (
                     <TableRow key={i.id} className={qty === 0 ? 'opacity-50' : ''}>
                       <TableCell>
-                        <div className="font-medium">{i.product?.name}</div>
+                        <div className="font-medium">{lineName(i)}</div>
                         <div className="font-mono text-xs text-muted-foreground">{i.product?.sku}</div>
                       </TableCell>
                       <TableCell className="text-end tabular-nums">
@@ -223,7 +230,7 @@ export default function OrderRefundPage() {
                       </TableCell>
                       <TableCell className="text-end tabular-nums">{fmtMoney(i.unitPrice)}</TableCell>
                       <TableCell>
-                        <Select value={wholeCond[i.productId] ?? 'RESELLABLE'} onChange={(e) => setWholeCond({ ...wholeCond, [i.productId]: e.target.value })}>
+                        <Select value={wholeCond[lineKey(i)] ?? 'RESELLABLE'} onChange={(e) => setWholeCond({ ...wholeCond, [lineKey(i)]: e.target.value })}>
                           <option value="RESELLABLE">{t('refunds.RESELLABLE')}</option>
                           <option value="DAMAGED">{t('refunds.DAMAGED')}</option>
                         </Select>
@@ -268,10 +275,10 @@ export default function OrderRefundPage() {
                             onChange={(e) => setLine(idx, { productId: e.target.value, qty: itemByProduct(e.target.value)?.product?.trackSerials ? 0 : 1, serials: [] })}
                           >
                             {so.items
-                              .filter((i: any) => i.productId === l.productId || (!usedProducts.includes(i.productId) && refundableQty(i.productId) > 0))
+                              .filter((i: any) => lineKey(i) === l.productId || (!usedProducts.includes(lineKey(i)) && refundableQty(lineKey(i)) > 0))
                               .map((i: any) => (
-                                <option key={i.productId} value={i.productId}>
-                                  {i.product?.name} ({i.product?.sku})
+                                <option key={lineKey(i)} value={lineKey(i)}>
+                                  {lineName(i)}{i.product?.sku ? ` (${i.product.sku})` : ''}
                                 </option>
                               ))}
                           </Select>

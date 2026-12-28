@@ -23,6 +23,14 @@ class ClaimDto {
   notes?: string;
 }
 
+class SalesOrderItemDto extends LineItemDto {
+  /** Cost of a custom (product-less) line. Ignored on catalogue lines. */
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  costPrice?: number;
+}
+
 class SalesOrderDto {
   @IsString()
   clientId: string;
@@ -65,8 +73,8 @@ class SalesOrderDto {
 
   @IsArray()
   @ValidateNested({ each: true })
-  @Type(() => LineItemDto)
-  items: LineItemDto[];
+  @Type(() => SalesOrderItemDto)
+  items: SalesOrderItemDto[];
 }
 
 class UpdateSalesOrderDto extends SalesOrderDto {
@@ -81,8 +89,8 @@ class UpdateSalesOrderDto extends SalesOrderDto {
   @IsOptional()
   @IsArray()
   @ValidateNested({ each: true })
-  @Type(() => LineItemDto)
-  declare items: LineItemDto[];
+  @Type(() => SalesOrderItemDto)
+  declare items: SalesOrderItemDto[];
 }
 
 class OpenInvoiceDto {
@@ -214,12 +222,12 @@ export class SalesOrdersController {
 
   @Post()
   create(@CurrentUser() user: AuthUser, @Body() dto: SalesOrderDto) {
-    return this.service.create(user.id, dto);
+    return this.service.create(user.id, dto, user.role);
   }
 
   @Patch(':id')
   update(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: UpdateSalesOrderDto) {
-    return this.service.update(user.id, id, dto);
+    return this.service.update(user.id, id, dto, user.role);
   }
 
   @Post(':id/confirm')

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
-import { ArrowLeft, Receipt, Wrench } from 'lucide-react';
+import { ArrowLeft, PenLine, Receipt, Wrench } from 'lucide-react';
 import { api, errMsg, fmtMoney } from '../lib/api';
 import { getClaims } from '../lib/auth';
 import { cn } from '../lib/utils';
@@ -12,7 +12,7 @@ import { invalidateCache } from '../lib/cache';
 import { stashPendingSerials, type ScannedUnit } from '../lib/scan-handoff';
 import ConfirmDialog from './confirm-dialog';
 import Field from './form-field';
-import LineItemsEditor, { LineItem, addProductLine, belowCostLines, belowCostLoss, emptyLine, hasInvalidLine, linesFromStored, toItemsPayload } from './line-items-editor';
+import LineItemsEditor, { LineItem, addCustomLine, addProductLine, belowCostLines, belowCostLoss, emptyLine, hasInvalidLine, linesFromStored, toItemsPayload } from './line-items-editor';
 import { ClientPicker, WarehousePicker } from './entity-picker';
 import QuickServiceDialog from './quick-service-dialog';
 import { Button } from './ui/button';
@@ -80,15 +80,17 @@ export default function SalesOrderForm({
   const [lossConfirmOpen, setLossConfirmOpen] = useState(false);
   const [canAddService, setCanAddService] = useState(false);
   const [serviceOpen, setServiceOpen] = useState(false);
+  const [canAddCustom, setCanAddCustom] = useState(false);
 
-  // Only admins and managers may add to the catalogue. This just decides
-  // whether to show the button; the API checks `catalog.write` itself.
+  // Services and custom items are for admins and managers. This only decides
+  // which buttons to show; the API enforces both itself.
   useEffect(() => {
     let cancelled = false;
     getClaims().then((claims) => {
       if (cancelled || !claims) return;
       // An empty list means "the role's defaults", which include catalog.write.
       const { appRole, permissions } = claims;
+      setCanAddCustom(['ADMIN', 'MANAGER'].includes(appRole));
       setCanAddService(
         ['ADMIN', 'MANAGER'].includes(appRole) && (!permissions.length || permissions.includes('catalog.write')),
       );
@@ -150,7 +152,7 @@ export default function SalesOrderForm({
           showSubItemsOnInvoice: Boolean(data.showSubItemsOnInvoice),
           isOpenInvoice: Boolean(data.isOpenInvoice),
         });
-        setLines(linesFromStored(data.items ?? []));
+        setLines(linesFromStored(data.items ?? [], { custom: true }));
       })
       .catch(() => !cancelled && setNotFound(true))
       .finally(() => !cancelled && setLoading(false));
@@ -348,12 +350,22 @@ export default function SalesOrderForm({
         <LineItemsEditor
           lines={lines}
           onChange={setLines}
+          lockCustom={!canAddCustom}
           actions={
-            canAddService && !locked ? (
-              <Button type="button" variant="outline" size="sm" onClick={() => setServiceOpen(true)}>
-                <Wrench /> {t('orders.newService')}
-              </Button>
-            ) : null
+            !locked && (
+              <>
+                {canAddService && (
+                  <Button type="button" variant="outline" size="sm" onClick={() => setServiceOpen(true)}>
+                    <Wrench /> {t('orders.newService')}
+                  </Button>
+                )}
+                {canAddCustom && (
+                  <Button type="button" variant="outline" size="sm" onClick={() => setLines(addCustomLine)}>
+                    <PenLine /> {t('orders.customItem')}
+                  </Button>
+                )}
+              </>
+            )
           }
         />
         {/* Only meaningful once a bundle exists — otherwise there is nothing to itemise. */}
@@ -391,7 +403,7 @@ export default function SalesOrderForm({
         onOpenChange={setLossConfirmOpen}
         title={t('orders.belowCostTitle')}
         description={t('orders.belowCostWarning', {
-          items: belowCostLines(lines).map((l) => l.product?.name).join(', '),
+          items: belowCostLines(lines).map((l) => l.product?.name ?? l.description).join(', '),
           loss: fmtMoney(belowCostLoss(lines)),
         })}
         onConfirm={save}

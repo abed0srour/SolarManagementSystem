@@ -166,7 +166,7 @@ export default function RefundsPage() {
                   {(detailsFor.items ?? []).map((i: any) => (
                     <TableRow key={i.id}>
                       <TableCell>
-                        <div className="font-medium">{i.product?.name}</div>
+                        <div className="font-medium">{i.product?.name ?? i.description}</div>
                         <div className="font-mono text-xs text-muted-foreground">{i.product?.sku}</div>
                       </TableCell>
                       <TableCell className="text-end tabular-nums">{i.quantity}</TableCell>
@@ -214,11 +214,11 @@ export default function RefundsPage() {
                 </TableHeader>
                 <TableBody>
                   {(orderBefore.items ?? []).map((i: any) => {
-                    const refundedQty = orderBefore.refundedByProduct?.[i.productId] ?? 0;
+                    const refundedQty = orderBefore.refundedByProduct?.[i.productId ?? `custom:${i.description}`] ?? 0;
                     return (
                       <TableRow key={i.id}>
                         <TableCell>
-                          <div className="font-medium">{i.product?.name}</div>
+                          <div className="font-medium">{i.product?.name ?? i.description}</div>
                           <div className="font-mono text-xs text-muted-foreground">{i.product?.sku}</div>
                         </TableCell>
                         <TableCell className="text-end tabular-nums">{i.quantity}</TableCell>

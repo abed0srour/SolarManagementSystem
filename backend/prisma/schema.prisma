@@ -907,6 +907,8 @@ model SalesOrderItem {
   /// Unit of measure for sub-items: pcs, set, m, ft…
   unit          String?
   unitPrice     Decimal       @db.Decimal(12, 2)
+  /// Cost of a custom (product-less) line. Null on catalogue lines, which use the product's.
+  costPrice     Decimal?      @db.Decimal(12, 2)
   discountType  DiscountType?
   discountValue Decimal       @default(0) @db.Decimal(12, 2)
   lineTotal     Decimal       @db.Decimal(12, 2)
@@ -1244,10 +1246,14 @@ model ReturnItem {
   tenant        Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   refundId      String
   refund        Refund        @relation(fields: [refundId], references: [id], onDelete: Cascade)
-  productId     String
-  product       Product       @relation(fields: [productId], references: [id])
+  /// Null for a custom item, which is identified by `description` instead.
+  productId     String?
+  product       Product?      @relation(fields: [productId], references: [id], onDelete: Restrict)
+  description   String?
   quantity      Int
   unitPrice     Decimal       @db.Decimal(12, 2)
+  /// Custom items only: their cost at the time of the sale.
+  costPrice     Decimal?      @db.Decimal(12, 2)
   condition     ItemCondition @default(RESELLABLE)
   serialNumbers Json?
 
