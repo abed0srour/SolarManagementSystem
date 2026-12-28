@@ -3,8 +3,8 @@ import { PaymentsService } from '../payments/payments.service';
 
 /**
  * Two requests sent together both read before either writes, so the early check
- * passes for both. Only the check inside the transaction, one at a time as a row
- * lock makes it, can refuse the second.
+ * passes for both. Only what comes after the row lock, which lets one through at
+ * a time, can refuse the second.
  */
 function stub(invoiceStart: Record<string, any> = {}, storeCredit = 0) {
   const start = { id: 'i1', type: 'SALE', status: 'UNPAID', clientId: 'c1', total: 100, paidAmount: 0, deletedAt: null, ...invoiceStart };
@@ -14,10 +14,10 @@ function stub(invoiceStart: Record<string, any> = {}, storeCredit = 0) {
   const tx: any = {
     invoice: {
       findUnique: async () => ({ ...invoice, payments: payments.filter((p) => !p.deletedAt) }),
-      updateMany: async () => ({ count: 1 }),
       update: async ({ data }: any) => Object.assign(invoice, data),
     },
     client: {
+      findUnique: async () => ({ ...client }),
       updateMany: async ({ where, data }: any) => {
         if (client.storeCredit < where.storeCredit.gte) return { count: 0 };
         client.storeCredit -= data.storeCredit.decrement;
@@ -39,17 +39,26 @@ function stub(invoiceStart: Record<string, any> = {}, storeCredit = 0) {
     },
     paymentSchedule: { findMany: async () => [], updateMany: async () => ({ count: 0 }) },
   };
-  // One transaction at a time, which is what the row lock amounts to here.
-  let queue: Promise<unknown> = Promise.resolve();
+  // Writing to the invoice locks it until the transaction ends, as in the database.
+  let lockedUntil: Promise<unknown> = Promise.resolve();
+  const transaction = async (fn: any) => {
+    let release: (() => void) | undefined;
+    const lock = async () => {
+      if (release) return { count: 1 };
+      const earlier = lockedUntil;
+      lockedUntil = new Promise<void>((resolve) => (release = resolve));
+      await earlier;
+      return { count: 1 };
+    };
+    try {
+      return await fn({ ...tx, invoice: { ...tx.invoice, updateMany: lock } });
+    } finally {
+      release?.();
+    }
+  };
   const prisma: any = {
-    invoice: { findUnique: async () => ({ ...invoice }) },
-    client: { findUnique: async () => ({ id: 'c1', storeCredit }) },
     payment: { findUnique: async ({ where }: any) => ({ ...payments.find((p) => p.id === where.id), deletedAt: null }) },
-    $transaction: (fn: any) => {
-      const next = queue.then(() => fn(tx));
-      queue = next.catch(() => undefined);
-      return next;
-    },
+    $transaction: transaction,
   };
   const audit = { log: jest.fn() } as any;
   const numbering = { next: async () => 'PAY-1' } as any;

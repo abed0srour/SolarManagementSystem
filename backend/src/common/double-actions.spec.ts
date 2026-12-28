@@ -67,7 +67,7 @@ describe('an action sent twice runs once', () => {
   it('completing a refund gives the store credit once', async () => {
     const refund = row({ id: 'r1', number: 'R-1', status: 'APPROVED', method: 'STORE_CREDIT', totalAmount: 40, clientId: 'c1', items: [] });
     const client = { update: jest.fn() };
-    const svc = new RefundsService(withTransaction({ refund: refund.delegate, client }) as any, audit, {} as any, {} as any, {} as any, {} as any);
+    const svc = new RefundsService(withTransaction({ refund: refund.delegate, client }) as any, audit, {} as any, {} as any, {} as any);
     jest.spyOn(svc as any, 'closeOutOrder').mockResolvedValue(undefined);
     jest.spyOn(svc, 'findOne').mockResolvedValue({} as any);
 
@@ -77,7 +77,7 @@ describe('an action sent twice runs once', () => {
 
   it('a refund cannot be both approved and rejected', async () => {
     const refund = row({ id: 'r1', number: 'R-1', status: 'PENDING' });
-    const svc = new RefundsService({ refund: refund.delegate } as any, audit, {} as any, {} as any, {} as any, {} as any);
+    const svc = new RefundsService({ refund: refund.delegate } as any, audit, {} as any, {} as any, {} as any);
 
     const results = await Promise.allSettled([svc.approve('u1', 'r1'), svc.reject('u2', 'r1')]);
 

@@ -4,7 +4,6 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { NumberingService } from '../common/numbering.service';
 import { StockService } from '../inventory/stock.service';
-import { InvoicesService } from '../invoices/invoices.service';
 import { SalesOrdersService } from '../sales-orders/sales-orders.service';
 import { round2 } from '../common/calc';
 import { withPieceQuantities } from '../common/composite-items';
@@ -40,7 +39,6 @@ export class RefundsService {
     private audit: AuditService,
     private numbering: NumberingService,
     private stock: StockService,
-    private invoices: InvoicesService,
     private salesOrders: SalesOrdersService,
   ) {}
 
@@ -62,11 +60,7 @@ export class RefundsService {
     if (so.status === 'CANCELLED') throw new BadRequestException('Cannot refund a cancelled order');
     if (so.status === 'PENDING') throw new BadRequestException('Order is not confirmed yet — cancel it instead of refunding');
 
-    let invoiceId = so.invoices[0]?.id;
-    if (!invoiceId) {
-      const inv = await this.invoices.fromSalesOrder(userId, so.id, {});
-      invoiceId = inv.id;
-    }
+    const invoiceId = so.invoices[0]?.id ?? (await this.salesOrders.ensureInvoice(userId, so.id));
     const refund = await this.create(userId, { ...dto, invoiceId });
     if (!canDecideRefunds(role)) return refund;
     await this.approve(userId, refund.id);

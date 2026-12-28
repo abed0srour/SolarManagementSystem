@@ -111,10 +111,13 @@ export class SalesOrdersService {
    * invoice list. Rejected and deleted refunds are left out — neither moved
    * goods or money.
    */
-  private async refundedByOrder(orders: { id: string; invoices?: { id: string }[] }[]) {
+  private async refundedByOrder(
+    orders: { id: string; invoices?: { id: string }[] }[],
+    db: Prisma.TransactionClient = this.prisma,
+  ) {
     const invoiceIds = orders.flatMap((o) => (o.invoices ?? []).map((i) => i.id));
     if (!invoiceIds.length) return {} as Record<string, number>;
-    const grouped = await this.prisma.refund.groupBy({
+    const grouped = await db.refund.groupBy({
       by: ['invoiceId'],
       where: { invoiceId: { in: invoiceIds }, deletedAt: null, status: { not: 'REJECTED' } },
       _sum: { totalAmount: true },
@@ -415,6 +418,11 @@ export class SalesOrdersService {
           data: { status: 'SOLD', salesOrderId: id },
         });
       }
+      const invoice = await tx.invoice.findFirst({
+        where: { salesOrderId: id, deletedAt: null, status: { not: 'CANCELLED' } },
+        orderBy: { createdAt: 'asc' },
+      });
+      if (invoice) await this.invoices.linkOrderSerials(tx, invoice);
     });
 
     await this.audit.log(userId, 'ASSIGN_SERIALS', 'SalesOrder', id, { number: so.number, assignments });
@@ -699,7 +707,7 @@ export class SalesOrdersService {
       // and are rewritten below from the incoming payload.
       itemsData = { deleteMany: {}, create: built.map(({ _totals, _subItems, ...item }) => item) };
     }
-    const so = await this.prisma.$transaction(async (tx) => {
+    const { so, reissued } = await this.prisma.$transaction(async (tx) => {
       const updated = await tx.salesOrder.update({
         where: { id },
         data: {
@@ -717,14 +725,15 @@ export class SalesOrdersService {
         include: { items: true },
       });
       if (built) await writeSubItems(tx.salesOrderItem, 'salesOrderId', id, built);
-      return updated;
+      // An invoice is a snapshot of the order as it stood when raised. Editing the
+      // order after one exists leaves the two describing different sales, and the
+      // dashboard reads invoices, so it keeps reporting the sale that no longer
+      // exists. Replacing the invoice is what makes the change real everywhere,
+      // and in the same step: the order must not change if that cannot be done.
+      return { so: updated, reissued: built ? await this.reissueIn(tx, userId, id) : null };
     });
     await this.audit.log(userId, 'UPDATE', 'SalesOrder', id);
-    // An invoice is a snapshot of the order as it stood when raised. Editing the
-    // order after one exists leaves the two describing different sales, and the
-    // dashboard reads invoices, so it keeps reporting the sale that no longer
-    // exists. Replacing the invoice is what makes the change real everywhere.
-    if (built) await this.reissueInvoices(userId, id);
+    if (reissued) await this.logReissue(userId, id, reissued);
     return so;
   }
 
@@ -767,7 +776,8 @@ export class SalesOrdersService {
     if (!so.invoices.some((i) => i.status !== 'CANCELLED'))
       throw new BadRequestException('This order has no active invoice to replace.');
 
-    await this.reissueInvoices(userId, id);
+    const reissued = await this.prisma.$transaction((tx) => this.reissueIn(tx, userId, id));
+    if (reissued) await this.logReissue(userId, id, reissued);
     return this.findOne(id);
   }
 
@@ -785,44 +795,56 @@ export class SalesOrdersService {
    * into a single invoice, which is the honest limit of doing this
    * automatically.
    */
-  private async reissueInvoices(userId: string, salesOrderId: string) {
-    const active = await this.prisma.invoice.findMany({
+  private async reissueIn(tx: Prisma.TransactionClient, userId: string, salesOrderId: string) {
+    await this.invoices.lockOrder(tx, salesOrderId);
+    const active = await tx.invoice.findMany({
       where: { salesOrderId, deletedAt: null, status: { not: 'CANCELLED' } },
       select: { id: true, number: true },
     });
-    if (!active.length) return;
+    if (!active.length) return null;
+    const ids = active.map((i) => i.id);
 
-    const payments = await this.prisma.payment.findMany({
-      where: { invoiceId: { in: active.map((i) => i.id) }, deletedAt: null },
+    // A refund stays with the invoice it was raised on, so a replacement would
+    // show nothing returned and let the same goods be refunded again.
+    const refunds = await tx.refund.count({
+      where: { invoiceId: { in: ids }, deletedAt: null, status: { not: 'REJECTED' } },
+    });
+    if (refunds) throw new BadRequestException('This order has a refund, so its invoice cannot be replaced');
+
+    const payments = await tx.payment.findMany({
+      where: { invoiceId: { in: ids }, deletedAt: null },
       select: { id: true },
     });
 
     // Cancel first: fromSalesOrder measures what is already invoiced and would
     // otherwise raise the replacement for nothing.
-    await this.prisma.$transaction(async (tx) => {
-      await tx.invoice.updateMany({
-        where: { id: { in: active.map((i) => i.id) } },
-        data: { status: 'CANCELLED' },
+    await tx.invoice.updateMany({ where: { id: { in: ids } }, data: { status: 'CANCELLED' } });
+    const replacement = await this.invoices.fromSalesOrderIn(tx, userId, salesOrderId, {});
+
+    // The units were sold when they were sold: they move across with their warranty dates.
+    await tx.productUnit.updateMany({ where: { invoiceId: { in: ids } }, data: { invoiceId: replacement.id } });
+    if (payments.length) {
+      await tx.payment.updateMany({
+        where: { id: { in: payments.map((p) => p.id) } },
+        data: { invoiceId: replacement.id },
       });
-    });
+    }
+    for (const invoice of active) await this.invoices.refreshPaymentStatus(tx, invoice.id);
+    await this.invoices.refreshPaymentStatus(tx, replacement.id);
 
-    const replacement = await this.invoices.fromSalesOrder(userId, salesOrderId, {});
+    return { replaced: active.map((i) => i.number), replacement, paymentsMoved: payments.length };
+  }
 
-    await this.prisma.$transaction(async (tx) => {
-      if (payments.length) {
-        await tx.payment.updateMany({
-          where: { id: { in: payments.map((p) => p.id) } },
-          data: { invoiceId: replacement.id },
-        });
-      }
-      for (const invoice of active) await this.invoices.refreshPaymentStatus(tx, invoice.id);
-      await this.invoices.refreshPaymentStatus(tx, replacement.id);
-    });
-
+  private async logReissue(
+    userId: string,
+    salesOrderId: string,
+    done: { replaced: string[]; replacement: { id: string; number: string; total: any }; paymentsMoved: number },
+  ) {
+    await this.invoices.logCreated(userId, done.replacement);
     await this.audit.log(userId, 'REISSUE_INVOICE', 'SalesOrder', salesOrderId, {
-      replaced: active.map((i) => i.number),
-      replacement: replacement.number,
-      paymentsMoved: payments.length,
+      replaced: done.replaced,
+      replacement: done.replacement.number,
+      paymentsMoved: done.paymentsMoved,
     });
   }
 
@@ -942,11 +964,7 @@ export class SalesOrdersService {
    */
   private async autoInvoice(userId: string, id: string, number: string) {
     try {
-      const existing = await this.prisma.invoice.count({
-        where: { salesOrderId: id, deletedAt: null, status: { not: 'CANCELLED' } },
-      });
-      if (existing > 0) return;
-      await this.invoices.fromSalesOrder(userId, id, {});
+      await this.ensureInvoice(userId, id);
     } catch (err) {
       this.logger.error(
         `Order ${number} was confirmed but its invoice could not be raised — invoice it by hand: ` +
@@ -1005,69 +1023,86 @@ export class SalesOrdersService {
     id: string,
     dto: { amount: number; method: string; reference?: string; notes?: string; paymentDate?: string },
   ) {
-    const so = await this.prisma.salesOrder.findFirst({ relationLoadStrategy: 'join',
-      where: { id },
-      include: { invoices: { where: { deletedAt: null } } },
-    });
-    if (!so) throw new NotFoundException('Sales order not found');
-    if (so.status === 'CANCELLED') throw new BadRequestException('Cannot pay a cancelled order');
-
-    // Measured against the refunded total too: a customer who sent half the
-    // order back owes the smaller bill, and must not be taken for the original.
-    const refunded = await this.refundedByOrder([so]);
-    const { outstanding } = this.moneyInfo(so, refunded[so.id] ?? 0);
-    if (dto.amount > outstanding + 0.01)
-      throw new BadRequestException(`Payment exceeds outstanding balance (${outstanding.toFixed(2)})`);
-
-    let invoices = so.invoices.filter((i) => i.status !== 'CANCELLED');
-    if (invoices.length === 0) {
-      await this.invoices.fromSalesOrder(userId, id, {});
-      invoices = (
-        await this.prisma.invoice.findMany({ where: { salesOrderId: id, deletedAt: null, status: { not: 'CANCELLED' } } })
-      ) as any;
-    }
-
-    // Apply oldest-first across unpaid invoices
-    let remaining = round2(dto.amount);
-    const unpaid = invoices
-      .filter((i) => Number(i.paidAmount) < Number(i.total) - 0.01)
-      .sort((a, b) => new Date(a.issueDate).getTime() - new Date(b.issueDate).getTime());
-    for (const inv of unpaid) {
-      if (remaining <= 0) break;
-      const invRemaining = round2(Number(inv.total) - Number(inv.paidAmount));
-      const slice = Math.min(remaining, invRemaining);
-      await this.payments.create(userId, {
-        direction: 'INCOMING',
-        invoiceId: inv.id,
-        clientId: so.clientId,
-        method: dto.method,
-        amount: slice,
-        paymentDate: dto.paymentDate,
-        reference: dto.reference,
-        notes: dto.notes ?? `Payment on order ${so.number}`,
+    // One transaction for the whole payment: either all of it is recorded or none.
+    const done = await this.prisma.$transaction(async (tx) => {
+      await this.invoices.lockOrder(tx, id);
+      const so = await tx.salesOrder.findFirst({ relationLoadStrategy: 'join',
+        where: { id },
+        include: { invoices: { where: { deletedAt: null } } },
       });
-      remaining = round2(remaining - slice);
-    }
-    if (remaining > 0.01)
-      throw new BadRequestException(
-        `Only ${round2(dto.amount - remaining).toFixed(2)} could be applied — create an invoice for the remaining balance first`,
-      );
+      if (!so) throw new NotFoundException('Sales order not found');
+      if (so.status === 'CANCELLED') throw new BadRequestException('Cannot pay a cancelled order');
 
-    await this.audit.log(userId, 'PAY', 'SalesOrder', id, { number: so.number, amount: dto.amount });
+      // Measured against the refunded total too: a customer who sent half the
+      // order back owes the smaller bill, and must not be taken for the original.
+      const refunded = await this.refundedByOrder([so], tx);
+      const { outstanding } = this.moneyInfo(so, refunded[so.id] ?? 0);
+      if (dto.amount > outstanding + 0.01)
+        throw new BadRequestException(`Payment exceeds outstanding balance (${outstanding.toFixed(2)})`);
+
+      let invoices = so.invoices.filter((i) => i.status !== 'CANCELLED');
+      let raised = null as null | { id: string; number: string; total: any };
+      if (invoices.length === 0) {
+        const invoice = await this.invoices.fromSalesOrderIn(tx, userId, id, {});
+        invoices = [invoice];
+        raised = invoice;
+      }
+
+      // Lock them all before taking any payment number, then read what is owed.
+      await tx.invoice.updateMany({
+        where: { id: { in: invoices.map((i) => i.id) } },
+        data: { paidAmount: { increment: 0 } },
+      });
+      invoices = await tx.invoice.findMany({
+        where: { id: { in: invoices.map((i) => i.id) }, deletedAt: null, status: { not: 'CANCELLED' } },
+      });
+
+      // Apply oldest-first across unpaid invoices
+      let remaining = round2(dto.amount);
+      const unpaid = invoices
+        .filter((i) => Number(i.paidAmount) < Number(i.total) - 0.01)
+        .sort((a, b) => new Date(a.issueDate).getTime() - new Date(b.issueDate).getTime());
+      const room = round2(unpaid.reduce((sum, i) => sum + Number(i.total) - Number(i.paidAmount), 0));
+      if (remaining > room + 0.01)
+        throw new BadRequestException(
+          `Only ${room.toFixed(2)} can be applied — create an invoice for the remaining balance first`,
+        );
+
+      const payments = [] as Awaited<ReturnType<PaymentsService['createIn']>>[];
+      for (const inv of unpaid) {
+        if (remaining <= 0) break;
+        const slice = Math.min(remaining, round2(Number(inv.total) - Number(inv.paidAmount)));
+        payments.push(
+          await this.payments.createIn(tx, userId, {
+            direction: 'INCOMING',
+            invoiceId: inv.id,
+            clientId: so.clientId,
+            method: dto.method,
+            amount: slice,
+            paymentDate: dto.paymentDate,
+            reference: dto.reference,
+            notes: dto.notes ?? `Payment on order ${so.number}`,
+          }),
+        );
+        remaining = round2(remaining - slice);
+      }
+      return { number: so.number, raised, payments };
+    });
+
+    if (done.raised) await this.invoices.logCreated(userId, done.raised);
+    for (const payment of done.payments) await this.payments.logCreated(userId, payment);
+    await this.audit.log(userId, 'PAY', 'SalesOrder', id, { number: done.number, amount: dto.amount });
     return this.findOne(id);
   }
 
   /** Returns the order's active invoice id, generating the full invoice when none exists. */
   async ensureInvoice(userId: string, id: string): Promise<string> {
-    const so = await this.prisma.salesOrder.findFirst({ relationLoadStrategy: 'join',
-      where: { id },
-      include: { invoices: { where: { deletedAt: null, status: { not: 'CANCELLED' } }, orderBy: { createdAt: 'asc' } } },
-    });
+    const so = await this.prisma.salesOrder.findFirst({ where: { id }, select: { status: true } });
     if (!so) throw new NotFoundException('Sales order not found');
     if (so.status === 'CANCELLED') throw new BadRequestException('Order is cancelled');
-    if (so.invoices[0]) return so.invoices[0].id;
-    const inv = await this.invoices.fromSalesOrder(userId, id, {});
-    return inv.id;
+    const { invoice, created } = await this.prisma.$transaction((tx) => this.invoices.ensureForOrderIn(tx, userId, id));
+    if (created) await this.invoices.logCreated(userId, invoice);
+    return invoice.id;
   }
 
   /**

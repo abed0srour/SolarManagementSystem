@@ -76,16 +76,19 @@ describe('deleted records are left out of totals', () => {
     const { prisma, calls } = stubPrisma({
       invoice: [{ total: 500, deletedAt: deleted }],
     });
-    const orders = new Proxy(prisma, {
+    const orders: any = new Proxy(prisma, {
       get: (target, model: string) =>
-        model === 'salesOrder'
+        model === '$transaction'
+          ? async (fn: any) => fn(orders)
+          : model === 'salesOrder'
           ? {
+              updateMany: async () => ({ count: 1 }),
               findUnique: async () => ({ id: 'so1', number: 'SO-1', status: 'CONFIRMED', clientId: 'c1', total: 500, items: [] }),
             }
           : target[model],
     });
-    const invoices = new InvoicesService(orders as any, {} as any, {} as any);
-    jest.spyOn(invoices, 'create').mockResolvedValue({ id: 'inv2', subtotal: 500, total: 500, issueDate: deleted } as any);
+    const invoices = new InvoicesService(orders as any, { log: jest.fn() } as any, {} as any);
+    jest.spyOn(invoices, 'createIn').mockResolvedValue({ id: 'inv2', subtotal: 500, total: 500, issueDate: deleted } as any);
     jest.spyOn(invoices, 'findOne').mockResolvedValue({ id: 'inv2' } as any);
 
     await invoices.fromSalesOrder('u1', 'so1', {});

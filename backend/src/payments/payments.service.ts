@@ -119,6 +119,18 @@ export class PaymentsService {
   }
 
   async create(userId: string, dto: any) {
+    const payment = await this.prisma.$transaction((tx) => this.createIn(tx, userId, dto));
+    await this.logCreated(userId, payment);
+    return this.findOne(payment.id);
+  }
+
+  /** The audit entry for a payment; written once its transaction has committed. */
+  logCreated(userId: string, p: { id: string; number: string; amount: any; direction: string }) {
+    return this.audit.log(userId, 'CREATE', 'Payment', p.id, { number: p.number, amount: Number(p.amount), direction: p.direction });
+  }
+
+  /** Record a payment as part of the caller's transaction. Every query goes through `tx`. */
+  async createIn(tx: Prisma.TransactionClient, userId: string, dto: any) {
     if (dto.amount <= 0) throw new BadRequestException('Amount must be positive');
 
     /*
@@ -133,7 +145,7 @@ export class PaymentsService {
      */
     let purchaseOrder = null as any;
     if (dto.purchaseOrderId) {
-      purchaseOrder = await this.prisma.purchaseOrder.findUnique({ where: { id: dto.purchaseOrderId } });
+      purchaseOrder = await tx.purchaseOrder.findUnique({ where: { id: dto.purchaseOrderId } });
       if (!purchaseOrder) throw new NotFoundException('Purchase order not found');
       if (purchaseOrder.status === 'CANCELLED') throw new BadRequestException('Cannot pay a cancelled purchase order');
       if (dto.direction === 'OUTGOING') {
@@ -145,7 +157,7 @@ export class PaymentsService {
 
     let invoice = null as any;
     if (dto.invoiceId) {
-      invoice = await this.prisma.invoice.findUnique({ where: { id: dto.invoiceId } });
+      invoice = await tx.invoice.findUnique({ where: { id: dto.invoiceId } });
       if (!invoice) throw new NotFoundException('Invoice not found');
       if (invoice.status === 'CANCELLED') throw new BadRequestException('Invoice is cancelled');
       if (invoice.deletedAt) throw new BadRequestException('Invoice is deleted');
@@ -163,112 +175,107 @@ export class PaymentsService {
       // With an invoice, only its own client's credit will do.
       const clientId = invoice ? invoice.clientId : dto.clientId;
       if (!clientId) throw new BadRequestException('Store credit payments need a client');
-      const client = await this.prisma.client.findUnique({ where: { id: clientId } });
+      const client = await tx.client.findUnique({ where: { id: clientId } });
       if (!client || Number(client.storeCredit) < dto.amount)
         throw new BadRequestException('Insufficient store credit');
     }
 
-    const number = await this.numbering.next('PAYMENT');
-    const payment = await this.prisma.$transaction(async (tx) => {
-      /*
-       * The checks above give an early answer but two payments can both pass
-       * them. These repeat them with the row locked: writing to it (by nothing)
-       * makes a second payment wait, then read what the first one left.
-       */
-      if (invoice) {
-        const locked = await tx.invoice.updateMany({
-          where: { id: invoice.id, deletedAt: null, status: { not: 'CANCELLED' } },
-          data: { paidAmount: { increment: 0 } },
-        });
-        if (!locked.count) throw new BadRequestException('Invoice is cancelled or deleted');
-        this.assertFits((await tx.invoice.findUnique({ where: { id: invoice.id } }))!, dto);
-      }
-      if (purchaseOrder && dto.direction === 'OUTGOING') {
-        const locked = await tx.purchaseOrder.updateMany({
-          where: { id: purchaseOrder.id, status: { not: 'CANCELLED' } },
-          data: { paidAmount: { increment: 0 } },
-        });
-        if (!locked.count) throw new BadRequestException('Cannot pay a cancelled purchase order');
-        const remaining = this.poRemaining((await tx.purchaseOrder.findUnique({ where: { id: purchaseOrder.id } }))!);
-        if (dto.amount > remaining + 0.01)
-          throw new BadRequestException(`Payment exceeds remaining balance (${remaining.toFixed(2)})`);
-      }
-
-      const p = await tx.payment.create({
-        data: {
-          number,
-          direction: dto.direction,
-          invoiceId: dto.invoiceId,
-          clientId: dto.clientId ?? invoice?.clientId,
-          // The order's own supplier wins over one passed in: a payment filed
-          // against order X but attributed to supplier Y is how a balance
-          // ends up owed by the wrong account.
-          supplierId: purchaseOrder?.supplierId ?? dto.supplierId ?? invoice?.supplierId,
-          purchaseOrderId: purchaseOrder?.id ?? invoice?.purchaseOrderId ?? undefined,
-          scheduleId: dto.scheduleId,
-          method: dto.method,
-          amount: dto.amount,
-          currency: dto.currency ?? 'USD',
-          exchangeRate: dto.exchangeRate ?? 1,
-          paymentDate: dto.paymentDate ? new Date(dto.paymentDate) : new Date(),
-          reference: dto.reference,
-          notes: dto.notes,
-          createdById: userId,
-        },
+    /*
+     * The checks above give an early answer but two payments can both pass
+     * them. These repeat them with the row locked: writing to it (by nothing)
+     * makes a second payment wait, then read what the first one left.
+     */
+    if (invoice) {
+      const locked = await tx.invoice.updateMany({
+        where: { id: invoice.id, deletedAt: null, status: { not: 'CANCELLED' } },
+        data: { paidAmount: { increment: 0 } },
       });
+      if (!locked.count) throw new BadRequestException('Invoice is cancelled or deleted');
+      this.assertFits((await tx.invoice.findUnique({ where: { id: invoice.id } }))!, dto);
+    }
+    if (purchaseOrder && dto.direction === 'OUTGOING') {
+      const locked = await tx.purchaseOrder.updateMany({
+        where: { id: purchaseOrder.id, status: { not: 'CANCELLED' } },
+        data: { paidAmount: { increment: 0 } },
+      });
+      if (!locked.count) throw new BadRequestException('Cannot pay a cancelled purchase order');
+      const remaining = this.poRemaining((await tx.purchaseOrder.findUnique({ where: { id: purchaseOrder.id } }))!);
+      if (dto.amount > remaining + 0.01)
+        throw new BadRequestException(`Payment exceeds remaining balance (${remaining.toFixed(2)})`);
+    }
 
-      if (dto.method === 'STORE_CREDIT') {
-        // Taken only if it is still there, so the balance cannot go below zero.
-        const taken = await tx.client.updateMany({
-          where: { id: p.clientId!, storeCredit: { gte: dto.amount } },
-          data: { storeCredit: { decrement: dto.amount } },
-        });
-        if (!taken.count) throw new BadRequestException('Insufficient store credit');
-      }
+    const number = await this.numbering.next('PAYMENT', tx);
+    const p = await tx.payment.create({
+      data: {
+        number,
+        direction: dto.direction,
+        invoiceId: dto.invoiceId,
+        clientId: dto.clientId ?? invoice?.clientId,
+        // The order's own supplier wins over one passed in: a payment filed
+        // against order X but attributed to supplier Y is how a balance
+        // ends up owed by the wrong account.
+        supplierId: purchaseOrder?.supplierId ?? dto.supplierId ?? invoice?.supplierId,
+        purchaseOrderId: purchaseOrder?.id ?? invoice?.purchaseOrderId ?? undefined,
+        scheduleId: dto.scheduleId,
+        method: dto.method,
+        amount: dto.amount,
+        currency: dto.currency ?? 'USD',
+        exchangeRate: dto.exchangeRate ?? 1,
+        paymentDate: dto.paymentDate ? new Date(dto.paymentDate) : new Date(),
+        reference: dto.reference,
+        notes: dto.notes,
+        createdById: userId,
+      },
+    });
 
-      /*
-       * Keep the order's own figure in step with the payment just written.
-       * OUTGOING is money to the supplier; INCOMING against a purchase order
-       * is money coming back from one, which reduces what we have paid rather
-       * than what we owe — the same convention the returns flow uses.
-       */
-      if (p.purchaseOrderId) {
-        await tx.purchaseOrder.update({
-          where: { id: p.purchaseOrderId },
-          data:
-            p.direction === 'OUTGOING'
-              ? { paidAmount: { increment: dto.amount } }
-              : { paidAmount: { decrement: dto.amount } },
-        });
-      }
+    if (dto.method === 'STORE_CREDIT') {
+      // Taken only if it is still there, so the balance cannot go below zero.
+      const taken = await tx.client.updateMany({
+        where: { id: p.clientId!, storeCredit: { gte: dto.amount } },
+        data: { storeCredit: { decrement: dto.amount } },
+      });
+      if (!taken.count) throw new BadRequestException('Insufficient store credit');
+    }
 
-      if (dto.invoiceId) {
-        await this.invoices.refreshPaymentStatus(tx, dto.invoiceId);
-        // Mark schedule installments as paid in order
-        const schedules = await tx.paymentSchedule.findMany({
-          where: { invoiceId: dto.invoiceId },
-          orderBy: { installmentNo: 'asc' },
-        });
-        if (schedules.length) {
-          const inv = await tx.invoice.findUnique({ where: { id: dto.invoiceId } });
-          let paid = Number(inv!.paidAmount);
-          for (const s of schedules) {
-            if (s.status === 'PAID') {
-              paid -= Number(s.amount);
-              continue;
-            }
-            if (paid >= Number(s.amount) - 0.01) {
-              await tx.paymentSchedule.update({ where: { id: s.id }, data: { status: 'PAID', paidAt: new Date() } });
-              paid -= Number(s.amount);
-            }
+    /*
+     * Keep the order's own figure in step with the payment just written.
+     * OUTGOING is money to the supplier; INCOMING against a purchase order
+     * is money coming back from one, which reduces what we have paid rather
+     * than what we owe — the same convention the returns flow uses.
+     */
+    if (p.purchaseOrderId) {
+      await tx.purchaseOrder.update({
+        where: { id: p.purchaseOrderId },
+        data:
+          p.direction === 'OUTGOING'
+            ? { paidAmount: { increment: dto.amount } }
+            : { paidAmount: { decrement: dto.amount } },
+      });
+    }
+
+    if (dto.invoiceId) {
+      await this.invoices.refreshPaymentStatus(tx, dto.invoiceId);
+      // Mark schedule installments as paid in order
+      const schedules = await tx.paymentSchedule.findMany({
+        where: { invoiceId: dto.invoiceId },
+        orderBy: { installmentNo: 'asc' },
+      });
+      if (schedules.length) {
+        const inv = await tx.invoice.findUnique({ where: { id: dto.invoiceId } });
+        let paid = Number(inv!.paidAmount);
+        for (const s of schedules) {
+          if (s.status === 'PAID') {
+            paid -= Number(s.amount);
+            continue;
+          }
+          if (paid >= Number(s.amount) - 0.01) {
+            await tx.paymentSchedule.update({ where: { id: s.id }, data: { status: 'PAID', paidAt: new Date() } });
+            paid -= Number(s.amount);
           }
         }
       }
-      return p;
-    });
-
-    await this.audit.log(userId, 'CREATE', 'Payment', payment.id, { number, amount: dto.amount, direction: dto.direction });
-    return this.findOne(payment.id);
+    }
+    return p;
   }
 
   async remove(userId: string, id: string) {

@@ -84,12 +84,30 @@ export class InvoicesService {
    * per item link units and start their warranty clock.
    */
   async create(userId: string, dto: any) {
+    const invoice = await this.prisma.$transaction((tx) => this.createIn(tx, userId, dto));
+    await this.logCreated(userId, invoice);
+    return this.findOne(invoice.id);
+  }
+
+  /** The audit entry for an invoice; written once its transaction has committed. */
+  logCreated(userId: string, invoice: { id: string; number: string; total: any }) {
+    return this.audit.log(userId, 'CREATE', 'Invoice', invoice.id, { number: invoice.number, total: Number(invoice.total) });
+  }
+
+  /**
+   * Write an invoice as part of the caller's transaction.
+   *
+   * Everything here goes through `tx`: the hosted database allows one
+   * connection per instance, so a query made beside the transaction would wait
+   * for the transaction to end while the transaction waits for it.
+   */
+  async createIn(tx: Prisma.TransactionClient, userId: string, dto: any) {
     const isSale = (dto.type ?? 'SALE') === 'SALE';
     if (isSale && !dto.clientId) throw new BadRequestException('Sale invoices require a client');
     if (!isSale && !dto.supplierId) throw new BadRequestException('Purchase invoices require a supplier');
 
     // A purchase invoice prices its lines at cost, a sale invoice at sale price.
-    const lines = await buildCompositeItems(this.prisma, dto.items, isSale ? 'salePrice' : 'costPrice');
+    const lines = await buildCompositeItems(tx, dto.items, isSale ? 'salePrice' : 'costPrice');
     const built = lines.map((line, idx) => ({
       ...line,
       // InvoiceItem has no autoPrice column — the bundle price is already resolved.
@@ -105,70 +123,65 @@ export class InvoicesService {
       dto.shippingFee ?? 0,
     );
 
-    const number = await this.numbering.next('INVOICE');
+    const number = await this.numbering.next('INVOICE', tx);
     const issueDate = dto.issueDate ? new Date(dto.issueDate) : new Date();
 
-    const invoice = await this.prisma.$transaction(async (tx) => {
-      const inv = await tx.invoice.create({
-        data: {
-          number,
-          type: dto.type ?? 'SALE',
-          clientId: dto.clientId,
-          supplierId: dto.supplierId,
-          salesOrderId: dto.salesOrderId,
-          purchaseOrderId: dto.purchaseOrderId,
-          issueDate,
-          dueDate: dto.dueDate ? new Date(dto.dueDate) : undefined,
-          currency: dto.currency ?? 'USD',
-          exchangeRate: dto.exchangeRate ?? 1,
-          discountType: dto.discountType ?? null,
-          discountValue: dto.discountValue ?? 0,
-          shippingFee: dto.shippingFee ?? 0,
-          notes: dto.notes,
-          showSubItemsOnInvoice: dto.showSubItemsOnInvoice ?? false,
-          ...totals,
-          createdById: userId,
-          items: {
-            create: built.map(
-              ({ _totals, _subItems, _serialNumbers, _sourceItemId, autoPrice, ...item }: any) => item,
-            ),
-          },
+    const inv = await tx.invoice.create({
+      data: {
+        number,
+        type: dto.type ?? 'SALE',
+        clientId: dto.clientId,
+        supplierId: dto.supplierId,
+        salesOrderId: dto.salesOrderId,
+        purchaseOrderId: dto.purchaseOrderId,
+        issueDate,
+        dueDate: dto.dueDate ? new Date(dto.dueDate) : undefined,
+        currency: dto.currency ?? 'USD',
+        exchangeRate: dto.exchangeRate ?? 1,
+        discountType: dto.discountType ?? null,
+        discountValue: dto.discountValue ?? 0,
+        shippingFee: dto.shippingFee ?? 0,
+        notes: dto.notes,
+        showSubItemsOnInvoice: dto.showSubItemsOnInvoice ?? false,
+        ...totals,
+        createdById: userId,
+        items: {
+          create: built.map(
+            ({ _totals, _subItems, _serialNumbers, _sourceItemId, autoPrice, ...item }: any) => item,
+          ),
         },
-      });
-
-      await writeSubItems(tx.invoiceItem, 'invoiceId', inv.id, built as any);
-
-      // Link serial-numbered units and start warranty
-      for (const b of built) {
-        if (!b._serialNumbers?.length || !b.productId) continue;
-        const product = await tx.product.findUnique({ where: { id: b.productId } });
-        const units = await tx.productUnit.findMany({
-          where: { serialNumber: { in: b._serialNumbers }, productId: b.productId },
-        });
-        if (units.length !== b._serialNumbers.length)
-          throw new BadRequestException(`Unknown serial numbers for product #${b.productId}`);
-        const warrantyEnd = product?.warrantyMonths
-          ? new Date(new Date(issueDate).setMonth(issueDate.getMonth() + product.warrantyMonths))
-          : null;
-        const perfEnd = product?.performanceWarrantyMonths
-          ? new Date(new Date(issueDate).setMonth(issueDate.getMonth() + product.performanceWarrantyMonths))
-          : null;
-        await tx.productUnit.updateMany({
-          where: { id: { in: units.map((u) => u.id) } },
-          data: {
-            invoiceId: inv.id,
-            status: 'SOLD',
-            warrantyStartDate: issueDate,
-            warrantyEndDate: warrantyEnd,
-            performanceWarrantyEndDate: perfEnd,
-          },
-        });
-      }
-      return inv;
+      },
     });
 
-    await this.audit.log(userId, 'CREATE', 'Invoice', invoice.id, { number, total: totals.total });
-    return this.findOne(invoice.id);
+    await writeSubItems(tx.invoiceItem, 'invoiceId', inv.id, built as any);
+
+    // Link serial-numbered units and start warranty
+    for (const b of built) {
+      if (!b._serialNumbers?.length || !b.productId) continue;
+      const product = await tx.product.findUnique({ where: { id: b.productId } });
+      const units = await tx.productUnit.findMany({
+        where: { serialNumber: { in: b._serialNumbers }, productId: b.productId },
+      });
+      if (units.length !== b._serialNumbers.length)
+        throw new BadRequestException(`Unknown serial numbers for product #${b.productId}`);
+      const warrantyEnd = product?.warrantyMonths
+        ? new Date(new Date(issueDate).setMonth(issueDate.getMonth() + product.warrantyMonths))
+        : null;
+      const perfEnd = product?.performanceWarrantyMonths
+        ? new Date(new Date(issueDate).setMonth(issueDate.getMonth() + product.performanceWarrantyMonths))
+        : null;
+      await tx.productUnit.updateMany({
+        where: { id: { in: units.map((u) => u.id) } },
+        data: {
+          invoiceId: inv.id,
+          status: 'SOLD',
+          warrantyStartDate: issueDate,
+          warrantyEndDate: warrantyEnd,
+          performanceWarrantyEndDate: perfEnd,
+        },
+      });
+    }
+    return inv;
   }
 
   /**
@@ -180,23 +193,30 @@ export class InvoicesService {
    * the money is already in the bundle header, and counting it again would
    * double the invoice.
    */
-  private async copyBundleSubItems(orderItems: any[], invoiceId: string) {
+  private async copyBundleSubItems(tx: Prisma.TransactionClient, orderItems: any[], invoiceId: string) {
     const parents = orderItems.filter((i) => i.isComposite && !i.parentItemId);
     if (!parents.length) return;
 
-    const invoiceLines = await this.prisma.invoiceItem.findMany({
+    const invoiceLines = await tx.invoiceItem.findMany({
       where: { invoiceId, isComposite: true },
-      select: { id: true, description: true },
+      select: { id: true, description: true, quantity: true, unitPrice: true },
     });
+    // Two bundles can share a name, so each invoice line takes one set of parts.
+    const taken = new Set<string>();
 
     for (const parent of parents) {
       const children = orderItems.filter((c) => c.parentItemId === parent.id);
       if (!children.length) continue;
       const parentLabel = parent.description ?? parent.product?.name ?? 'Item';
-      const invoiceParent = invoiceLines.find((l) => l.description === parentLabel);
+      const sameName = invoiceLines.filter((l) => l.description === parentLabel && !taken.has(l.id));
+      const invoiceParent =
+        sameName.find(
+          (l) => Number(l.quantity) === Number(parent.quantity) && Number(l.unitPrice) === Number(parent.unitPrice),
+        ) ?? sameName[0];
       if (!invoiceParent) continue;
+      taken.add(invoiceParent.id);
 
-      await this.prisma.invoiceItem.createMany({
+      await tx.invoiceItem.createMany({
         data: children.map((c) => ({
           invoiceId,
           parentItemId: invoiceParent.id,
@@ -213,7 +233,80 @@ export class InvoicesService {
 
   /** Generate a sale invoice directly from a sales order (full or percentage deposit). */
   async fromSalesOrder(userId: string, salesOrderId: string, opts: { percent?: number; dueDate?: string }) {
-    const so = await this.prisma.salesOrder.findUnique({ relationLoadStrategy: 'join',
+    const inv = await this.prisma.$transaction((tx) => this.fromSalesOrderIn(tx, userId, salesOrderId, opts));
+    await this.logCreated(userId, inv);
+    return this.findOne(inv.id);
+  }
+
+  /**
+   * Hold the order until the transaction ends, by writing nothing to it, so two
+   * requests cannot bill or pay it at the same time.
+   */
+  async lockOrder(tx: Prisma.TransactionClient, salesOrderId: string) {
+    const locked = await tx.salesOrder.updateMany({ where: { id: salesOrderId }, data: { total: { increment: 0 } } });
+    if (!locked.count) throw new NotFoundException('Sales order not found');
+  }
+
+  /**
+   * The order's oldest active invoice, raising the full one if it has none.
+   * Either way the order's sold serial numbers end up on it.
+   */
+  async ensureForOrderIn(tx: Prisma.TransactionClient, userId: string, salesOrderId: string) {
+    await this.lockOrder(tx, salesOrderId);
+    const existing = await tx.invoice.findFirst({
+      where: { salesOrderId, deletedAt: null, status: { not: 'CANCELLED' } },
+      orderBy: { createdAt: 'asc' },
+    });
+    if (existing) {
+      await this.linkOrderSerials(tx, existing);
+      return { invoice: existing, created: false };
+    }
+    return { invoice: await this.fromSalesOrderIn(tx, userId, salesOrderId, {}), created: true };
+  }
+
+  /**
+   * Put the order's sold units that are on no invoice onto this one, and start
+   * their warranty from its date. An invoice can be raised before the goods go
+   * out, and the units are only named when they do.
+   */
+  async linkOrderSerials(
+    tx: Prisma.TransactionClient,
+    invoice: { id: string; salesOrderId: string | null; issueDate: Date },
+  ) {
+    if (!invoice.salesOrderId) return;
+    const units = await tx.productUnit.findMany({
+      where: { salesOrderId: invoice.salesOrderId, invoiceId: null, status: 'SOLD' },
+      include: { product: { select: { warrantyMonths: true, performanceWarrantyMonths: true } } },
+    });
+    const issueDate = new Date(invoice.issueDate);
+    const addMonths = (m: number | null) => {
+      if (!m) return null;
+      const d = new Date(issueDate);
+      d.setMonth(d.getMonth() + m);
+      return d;
+    };
+    for (const unit of units) {
+      await tx.productUnit.update({
+        where: { id: unit.id },
+        data: {
+          invoiceId: invoice.id,
+          warrantyStartDate: issueDate,
+          warrantyEndDate: addMonths(unit.product.warrantyMonths),
+          performanceWarrantyEndDate: addMonths(unit.product.performanceWarrantyMonths),
+        },
+      });
+    }
+  }
+
+  /** `fromSalesOrder` as part of the caller's transaction. */
+  async fromSalesOrderIn(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    salesOrderId: string,
+    opts: { percent?: number; dueDate?: string },
+  ) {
+    await this.lockOrder(tx, salesOrderId);
+    const so = await tx.salesOrder.findUnique({ relationLoadStrategy: 'join',
       where: { id: salesOrderId },
       include: { items: { include: { product: true } } },
     });
@@ -224,7 +317,7 @@ export class InvoicesService {
 
     if (percent) {
       // Deposit invoice: a single line for X% of the order total
-      return this.create(userId, {
+      return this.createIn(tx, userId, {
         type: 'SALE',
         clientId: so.clientId,
         salesOrderId: so.id,
@@ -241,13 +334,13 @@ export class InvoicesService {
     }
 
     // Full invoice mirroring order lines (price snapshot from the order)
-    const alreadyInvoiced = await this.prisma.invoice.aggregate({
+    const alreadyInvoiced = await tx.invoice.aggregate({
       where: { salesOrderId: so.id, deletedAt: null, status: { not: 'CANCELLED' } },
       _sum: { total: true },
     });
     const invoicedSoFar = Number(alreadyInvoiced._sum.total ?? 0);
 
-    const inv = await this.create(userId, {
+    const inv = await this.createIn(tx, userId, {
       type: 'SALE',
       clientId: so.clientId,
       salesOrderId: so.id,
@@ -279,56 +372,31 @@ export class InvoicesService {
       notes: invoicedSoFar > 0 ? `Final invoice for order ${so.number} (previously invoiced: ${invoicedSoFar})` : undefined,
     });
 
-    await this.copyBundleSubItems(so.items, inv.id);
+    await this.copyBundleSubItems(tx, so.items, inv.id);
 
     // Link serial units assigned at order confirmation and start their warranty clock
-    const orderUnits = await this.prisma.productUnit.findMany({ relationLoadStrategy: 'join',
-      where: { salesOrderId: so.id, invoiceId: null },
-      include: { product: { select: { warrantyMonths: true, performanceWarrantyMonths: true } } },
-    });
-    if (orderUnits.length) {
-      const issueDate = new Date(inv.issueDate);
-      for (const unit of orderUnits) {
-        const addMonths = (m: number | null) => {
-          if (!m) return null;
-          const d = new Date(issueDate);
-          d.setMonth(d.getMonth() + m);
-          return d;
-        };
-        await this.prisma.productUnit.update({
-          where: { id: unit.id },
-          data: {
-            invoiceId: inv.id,
-            warrantyStartDate: issueDate,
-            warrantyEndDate: addMonths(unit.product.warrantyMonths),
-            performanceWarrantyEndDate: addMonths(unit.product.performanceWarrantyMonths),
-          },
-        });
-      }
-    }
+    await this.linkOrderSerials(tx, inv);
 
     // If a deposit was previously invoiced, register it as a credit line
     if (invoicedSoFar > 0) {
-      await this.prisma.$transaction(async (tx) => {
-        await tx.invoiceItem.create({
-          data: {
-            invoiceId: inv.id,
-            description: `Less: previously invoiced on ${so.number}`,
-            quantity: 1,
-            unitPrice: -invoicedSoFar,
-            lineTotal: -invoicedSoFar,
-          },
-        });
-        await tx.invoice.update({
-          where: { id: inv.id },
-          data: {
-            subtotal: round2(Number(inv.subtotal) - invoicedSoFar),
-            total: round2(Number(inv.total) - invoicedSoFar),
-          },
-        });
+      await tx.invoiceItem.create({
+        data: {
+          invoiceId: inv.id,
+          description: `Less: previously invoiced on ${so.number}`,
+          quantity: 1,
+          unitPrice: -invoicedSoFar,
+          lineTotal: -invoicedSoFar,
+        },
+      });
+      return tx.invoice.update({
+        where: { id: inv.id },
+        data: {
+          subtotal: round2(Number(inv.subtotal) - invoicedSoFar),
+          total: round2(Number(inv.total) - invoicedSoFar),
+        },
       });
     }
-    return this.findOne(inv.id);
+    return inv;
   }
 
   /** Set an installment plan on an invoice. */

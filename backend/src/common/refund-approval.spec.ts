@@ -44,7 +44,6 @@ function refunds() {
     { next: async () => 'R-1' } as any,
     {} as any,
     {} as any,
-    {} as any,
   );
   const approve = jest.spyOn(svc, 'approve').mockResolvedValue({} as any);
   const complete = jest.spyOn(svc, 'complete').mockResolvedValue({ status: 'COMPLETED' } as any);
@@ -113,7 +112,7 @@ describe('what a refund may return', () => {
       productUnit: { updateMany: jest.fn(async () => ({ count: 0 })) },
     };
     const prisma = { refund: { findUnique: async () => refund }, $transaction: async (fn: any) => fn(tx) };
-    const svc = new RefundsService(prisma as any, {} as any, {} as any, {} as any, {} as any, {} as any);
+    const svc = new RefundsService(prisma as any, {} as any, {} as any, {} as any, {} as any);
     await expect(svc.complete('u2', 'r1', 'w1')).rejects.toThrow('not sold on this sale');
   });
 });
