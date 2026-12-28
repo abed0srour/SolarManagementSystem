@@ -10,39 +10,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  migrate-production-db:
-    name: Apply Production DB Migrations
-    runs-on: ubuntu-latest
-    environment: production
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Supabase CLI
-        uses: supabase/setup-cli@v1
-        with:
-          version: 3.8.0
-
-      # The secret must be a connection string the runner can reach over IPv4
-      # (the Supabase "Session pooler" one), not the db.<ref>.supabase.co host.
-      # A missing secret fails the run: skipping here once left production behind
-      # while the workflow still showed green.
-      - name: Run Supabase Migrations on Production DB
-        env:
-          PRODUCTION_DIRECT_URL: ${{ secrets.PRODUCTION_DIRECT_URL }}
-        run: |
-          if [ -z "$PRODUCTION_DIRECT_URL" ]; then
-            echo "::error::PRODUCTION_DIRECT_URL is not set, so no migrations were applied."
-            exit 1
-          fi
-          echo "🚀 Applying pending migrations to PRODUCTION Supabase database..."
-          supabase db push --db-url "$PRODUCTION_DIRECT_URL" --yes
-          echo "✅ Production database migrations applied successfully."
-
+  # Database migrations are NOT applied by this workflow. Apply new files in
+  # supabase/migrations to the production database by hand, recording each under the
+  # version in its file name (`supabase db push` does that for you).
   deploy-backend-production:
     name: Deploy Backend API to Production
-    needs: [ migrate-production-db ]
     runs-on: ubuntu-latest
     environment: production
 

@@ -10,39 +10,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  migrate-staging-db:
-    name: Apply Staging DB Migrations
-    runs-on: ubuntu-latest
-    environment: staging
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Supabase CLI
-        uses: supabase/setup-cli@v1
-        with:
-          version: 3.8.0
-
-      # The secret must be a connection string the runner can reach over IPv4
-      # (the Supabase "Session pooler" one), not the db.<ref>.supabase.co host.
-      # A missing secret fails the run: skipping here once left production behind
-      # while the workflow still showed green.
-      - name: Run Supabase Migrations on Staging DB
-        env:
-          STAGING_DIRECT_URL: ${{ secrets.STAGING_DIRECT_URL }}
-        run: |
-          if [ -z "$STAGING_DIRECT_URL" ]; then
-            echo "::error::STAGING_DIRECT_URL is not set, so no migrations were applied."
-            exit 1
-          fi
-          echo "🚀 Applying pending migrations to Staging Supabase database..."
-          supabase db push --db-url "$STAGING_DIRECT_URL" --yes
-          echo "✅ Staging database migrations applied successfully."
-
+  # Database migrations are NOT applied by this workflow. Apply new files in
+  # supabase/migrations to the staging database by hand, recording each under the
+  # version in its file name (`supabase db push` does that for you).
   deploy-backend-staging:
     name: Deploy Backend API to Staging
-    needs: [ migrate-staging-db ]
     runs-on: ubuntu-latest
     environment: staging
 
