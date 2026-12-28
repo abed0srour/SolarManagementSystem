@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import { CronJob } from 'cron';
 import { gunzipSync, createGzip } from 'zlib';
@@ -10,6 +10,7 @@ import { StorageService } from '../common/storage';
 import { isServerless } from '../common/runtime';
 import { requireTenantId, runAsTenant, runUnscoped } from '../common/tenant-context';
 import { buildRestoreRow } from './restore-row';
+import { decryptBackup, encryptBackup, isEncryptedBackup, parseBackupKey } from './backup-crypto';
 
 /**
  * Storage keys rather than paths: StorageService puts these on disk in
@@ -180,6 +181,35 @@ export class BackupService implements OnModuleInit {
     return `backups/${requireTenantId()}/${name}`;
   }
 
+  /**
+   * Null only on a local disk. Blob storage is public, so there a missing key
+   * fails the backup rather than publishing it readable.
+   */
+  private encryptionKey(): Buffer | null {
+    const key = parseBackupKey(process.env.BACKUP_ENCRYPTION_KEY);
+    if (!key && this.storage.isBlob) {
+      throw new ServiceUnavailableException(
+        'Backups are disabled: BACKUP_ENCRYPTION_KEY is not set on the backend.',
+      );
+    }
+    return key;
+  }
+
+  private seal(body: Buffer, key: Buffer | null): Buffer {
+    return key && !isEncryptedBackup(body) ? encryptBackup(body, key, requireTenantId()) : body;
+  }
+
+  /** The latest stored archive, decrypted, or null when there is none. */
+  private async readLatest(): Promise<Buffer | null> {
+    const stored = await this.storage.get(this.key(LATEST_NAME));
+    if (!stored) return null;
+    try {
+      return decryptBackup(stored, parseBackupKey(process.env.BACKUP_ENCRYPTION_KEY), requireTenantId());
+    } catch (err: any) {
+      throw new ServiceUnavailableException(err.message);
+    }
+  }
+
   async onModuleInit() {
     /*
      * One sweep for the whole platform, rather than one cron job per store.
@@ -333,6 +363,9 @@ export class BackupService implements OnModuleInit {
     const order = this.modelOrder();
     let rowCount = 0;
     try {
+      // Checked before the export, so a missing key costs nothing but the log row.
+      const encryptionKey = this.encryptionKey();
+
       // Compressed chunks are collected in memory instead of streamed to a
       // file. Rows are still read a page at a time, so what accumulates here is
       // only the gzipped output — a fraction of the database's size.
@@ -379,8 +412,13 @@ export class BackupService implements OnModuleInit {
       // The rotation happens only after the new archive is fully built: if the
       // export throws, the existing backup is still the one in storage.
       const body = Buffer.concat(chunks);
-      await this.storage.copy(this.key(LATEST_NAME), this.key(PREVIOUS_NAME));
-      const stored = await this.storage.put(this.key(LATEST_NAME), body, 'application/gzip');
+      // The old archive is sealed on the way across: one written before
+      // encryption must not survive as a readable "previous" copy.
+      const current = await this.storage.get(this.key(LATEST_NAME));
+      if (current) {
+        await this.storage.put(this.key(PREVIOUS_NAME), this.seal(current, encryptionKey), 'application/octet-stream');
+      }
+      const stored = await this.storage.put(this.key(LATEST_NAME), this.seal(body, encryptionKey), 'application/octet-stream');
 
       const sizeBytes = stored.size;
       await this.prisma.backupLog.create({
@@ -494,7 +532,7 @@ export class BackupService implements OnModuleInit {
    * blob storage and has no path on this machine.
    */
   async downloadBody(): Promise<Buffer> {
-    const buffer = await this.storage.get(this.key(LATEST_NAME));
+    const buffer = await this.readLatest();
     if (!buffer) throw new BadRequestException('No backup has been taken yet');
     return buffer;
   }
@@ -514,7 +552,7 @@ export class BackupService implements OnModuleInit {
   // ---- Restore ----
 
   async restoreFromLocal(userId: string) {
-    const buffer = await this.storage.get(this.key(LATEST_NAME));
+    const buffer = await this.readLatest();
     if (!buffer) throw new BadRequestException('No stored backup to restore from');
     return this.restoreFromBuffer(userId, buffer);
   }
