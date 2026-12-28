@@ -159,7 +159,7 @@ export class ClientsService {
       include: {
         addresses: true,
         invoices: {
-          where: { type: 'SALE', ...dateWhere('issueDate', query.from, query.to) },
+          where: { type: 'SALE', deletedAt: null, ...dateWhere('issueDate', query.from, query.to) },
           orderBy: { issueDate: 'desc' },
           take: WINDOW,
         },
@@ -190,7 +190,7 @@ export class ClientsService {
     });
     if (!client) throw new NotFoundException('Client not found');
     const agg = await this.prisma.invoice.aggregate({
-      where: { clientId: id, type: 'SALE', status: { not: 'CANCELLED' } },
+      where: { clientId: id, type: 'SALE', deletedAt: null, status: { not: 'CANCELLED' } },
       _sum: { total: true, paidAmount: true },
     });
     const owed = await this.outstandingByClient([id]);
@@ -199,7 +199,7 @@ export class ClientsService {
     // window and so can only ever say "at least this many".
     const [poCount, invCount, payCount, quoCount, claimCount] = await this.prisma.$transaction([
       this.prisma.salesOrder.count({ where: { clientId: id, ...dateWhere('orderDate', query.from, query.to) } }),
-      this.prisma.invoice.count({ where: { clientId: id, type: 'SALE', ...dateWhere('issueDate', query.from, query.to) } }),
+      this.prisma.invoice.count({ where: { clientId: id, type: 'SALE', deletedAt: null, ...dateWhere('issueDate', query.from, query.to) } }),
       this.prisma.payment.count({ where: { clientId: id, deletedAt: null, ...dateWhere('paymentDate', query.from, query.to) } }),
       this.prisma.quotation.count({ where: { clientId: id, ...dateWhere('createdAt', query.from, query.to) } }),
       this.prisma.warrantyClaim.count({ where: { clientId: id, ...dateWhere('openedAt', query.from, query.to) } }),

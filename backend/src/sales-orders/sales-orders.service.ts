@@ -219,11 +219,11 @@ export class SalesOrdersService {
     // means that sum is zero, i.e. every invoice is either cancelled or has
     // paid nothing — expressible as a relation filter without raw SQL.
     if (query.paymentStatus === 'UNPAID') {
-      where.invoices = { every: { OR: [{ status: 'CANCELLED' }, { paidAmount: { lte: 0 } }] } };
+      where.invoices = { every: { OR: [{ deletedAt: { not: null } }, { status: 'CANCELLED' }, { paidAmount: { lte: 0 } }] } };
     } else if (query.paymentStatus === 'PARTIALLY_PAID') {
       // Some money in, balance still owed. The invoice carries that state
       // itself, kept current whenever a payment lands, so this needs no sums.
-      where.invoices = { some: { status: 'PARTIALLY_PAID' } };
+      where.invoices = { some: { deletedAt: null, status: 'PARTIALLY_PAID' } };
     }
     if (query.clientId) where.clientId = query.clientId;
     if (query.search) {
@@ -241,7 +241,7 @@ export class SalesOrdersService {
         include: {
           client: { select: { name: true, phone: true } },
           items: true,
-          invoices: { select: { id: true, number: true, status: true, total: true, paidAmount: true } },
+          invoices: { where: { deletedAt: null }, select: { id: true, number: true, status: true, total: true, paidAmount: true } },
         },
         orderBy: { createdAt: 'desc' },
         skip: (page - 1) * pageSize,
@@ -296,7 +296,7 @@ export class SalesOrdersService {
             },
           },
         },
-        invoices: { select: { id: true, number: true, status: true, total: true, paidAmount: true } },
+        invoices: { where: { deletedAt: null }, select: { id: true, number: true, status: true, total: true, paidAmount: true } },
         serviceJobs: { select: { id: true, number: true, status: true, type: true } },
         createdBy: { select: { name: true } },
       },
@@ -578,7 +578,7 @@ export class SalesOrdersService {
     if (!order) throw new NotFoundException('No order matches this code');
 
     const paid = await this.prisma.invoice.aggregate({
-      where: { salesOrderId: order.id, status: { not: 'CANCELLED' } },
+      where: { salesOrderId: order.id, deletedAt: null, status: { not: 'CANCELLED' } },
       _sum: { total: true, paidAmount: true },
     });
     const outstanding = round2(Number(paid._sum.total ?? 0) - Number(paid._sum.paidAmount ?? 0));
@@ -860,7 +860,7 @@ export class SalesOrdersService {
     // Credit limit check (warning enforced server-side)
     if (Number(so.client.creditLimit) > 0) {
       const outstanding = await this.prisma.invoice.aggregate({
-        where: { clientId: so.clientId, type: 'SALE', status: { notIn: ['CANCELLED', 'PAID'] } },
+        where: { clientId: so.clientId, type: 'SALE', deletedAt: null, status: { notIn: ['CANCELLED', 'PAID'] } },
         _sum: { total: true, paidAmount: true },
       });
       const balance = Number(outstanding._sum.total ?? 0) - Number(outstanding._sum.paidAmount ?? 0);

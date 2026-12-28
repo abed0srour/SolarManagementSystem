@@ -29,7 +29,7 @@ export class ReportsService {
   /** Main dashboard: KPIs + charts data. */
   async dashboard(from?: string, to?: string) {
     const period = this.range(from, to);
-    const saleWhere = { type: 'SALE' as const, status: { not: 'CANCELLED' as const }, issueDate: period };
+    const saleWhere = { type: 'SALE' as const, deletedAt: null, status: { not: 'CANCELLED' as const }, issueDate: period };
 
     // One parallel burst — every sequential query here costs a full round-trip
     // to the remote database.
@@ -67,11 +67,11 @@ export class ReportsService {
     ] = await Promise.all([
       this.prisma.invoice.aggregate({ where: saleWhere, _sum: { total: true, paidAmount: true } }),
       this.prisma.invoice.aggregate({
-        where: { type: 'SALE', status: { notIn: ['CANCELLED', 'PAID'] } },
+        where: { type: 'SALE', deletedAt: null, status: { notIn: ['CANCELLED', 'PAID'] } },
         _sum: { total: true, paidAmount: true },
       }),
       this.prisma.invoice.aggregate({
-        where: { type: 'PURCHASE', status: { notIn: ['CANCELLED', 'PAID'] } },
+        where: { type: 'PURCHASE', deletedAt: null, status: { notIn: ['CANCELLED', 'PAID'] } },
         _sum: { total: true, paidAmount: true },
       }),
       this.prisma.invoice.count({ where: saleWhere }),
@@ -262,7 +262,7 @@ export class ReportsService {
      */
     const span = period.lte.getTime() - period.gte.getTime();
     const prior = { gte: new Date(period.gte.getTime() - span - 1), lte: new Date(period.gte.getTime() - 1) };
-    const priorSaleWhere = { type: 'SALE' as const, status: { not: 'CANCELLED' as const }, issueDate: prior };
+    const priorSaleWhere = { type: 'SALE' as const, deletedAt: null, status: { not: 'CANCELLED' as const }, issueDate: prior };
 
     const [priorAgg, priorInvoiceCount, priorExpenses, priorProfitOrders, orderStatusGroups, priorNewClientsCount] = await Promise.all([
       this.prisma.invoice.aggregate({ where: priorSaleWhere, _sum: { total: true, paidAmount: true } }),
@@ -374,7 +374,7 @@ export class ReportsService {
     const [soldLines, returns] = await Promise.all([
       this.prisma.invoiceItem.findMany({
         relationLoadStrategy: 'join',
-        where: { invoice: { type: 'SALE', status: { not: 'CANCELLED' }, issueDate: period }, parentItemId: null },
+        where: { invoice: { type: 'SALE', deletedAt: null, status: { not: 'CANCELLED' }, issueDate: period }, parentItemId: null },
         include: {
           product: { select: { sku: true, name: true, costPrice: true } },
           subItems: {
@@ -454,7 +454,7 @@ export class ReportsService {
   /** Accounts receivable: open sale invoices with aging bucket. */
   async receivables() {
     const invoices = await this.prisma.invoice.findMany({ relationLoadStrategy: 'join',
-      where: { type: 'SALE', status: { notIn: ['CANCELLED', 'PAID'] } },
+      where: { type: 'SALE', deletedAt: null, status: { notIn: ['CANCELLED', 'PAID'] } },
       include: { client: { select: { id: true, name: true } } },
       orderBy: { dueDate: 'asc' },
     });
@@ -470,7 +470,7 @@ export class ReportsService {
   /** Accounts payable: open purchase invoices. */
   async payables() {
     const invoices = await this.prisma.invoice.findMany({ relationLoadStrategy: 'join',
-      where: { type: 'PURCHASE', status: { notIn: ['CANCELLED', 'PAID'] } },
+      where: { type: 'PURCHASE', deletedAt: null, status: { notIn: ['CANCELLED', 'PAID'] } },
       include: { supplier: { select: { id: true, name: true } } },
       orderBy: { dueDate: 'asc' },
     });
@@ -490,7 +490,7 @@ export class ReportsService {
     const period = this.range(from, to);
     const [payments, cashRefunds] = await Promise.all([
       this.prisma.payment.findMany({
-        where: { paymentDate: period },
+        where: { deletedAt: null, paymentDate: period },
         select: { direction: true, amount: true, paymentDate: true, method: true },
         orderBy: { paymentDate: 'asc' },
       }),
@@ -560,7 +560,7 @@ export class ReportsService {
     // or velocity — and therefore the reorder point — comes out five times low.
     const soldLines = await this.prisma.invoiceItem.findMany({
       relationLoadStrategy: 'join',
-      where: { invoice: { type: 'SALE', status: { not: 'CANCELLED' }, issueDate: { gte: since } }, parentItemId: null },
+      where: { invoice: { type: 'SALE', deletedAt: null, status: { not: 'CANCELLED' }, issueDate: { gte: since } }, parentItemId: null },
       include: {
         product: { select: { id: true } },
         subItems: { select: { quantity: true, lineTotal: true, product: { select: { id: true } } } },

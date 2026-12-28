@@ -258,7 +258,7 @@ export class PaymentsService {
     const now = new Date();
     const in14days = new Date(now.getTime() + 14 * 24 * 3600 * 1000);
     const schedules = await this.prisma.paymentSchedule.findMany({ relationLoadStrategy: 'join',
-      where: { status: { not: 'PAID' }, dueDate: { lte: in14days } },
+      where: { status: { not: 'PAID' }, dueDate: { lte: in14days }, invoice: { deletedAt: null } },
       include: { invoice: { include: { client: { select: { name: true } } } } },
       orderBy: { dueDate: 'asc' },
     });

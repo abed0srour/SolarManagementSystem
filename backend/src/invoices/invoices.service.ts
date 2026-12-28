@@ -68,7 +68,7 @@ export class InvoicesService {
             subItems: { include: { product: { select: { sku: true, name: true } } } },
           },
         },
-        payments: { orderBy: { paymentDate: 'desc' }, include: { createdBy: { select: { name: true } } } },
+        payments: { where: { deletedAt: null }, orderBy: { paymentDate: 'desc' }, include: { createdBy: { select: { name: true } } } },
         schedules: { orderBy: { installmentNo: 'asc' } },
         units: { select: { id: true, serialNumber: true, productId: true, warrantyEndDate: true } },
         refunds: { select: { id: true, number: true, status: true, totalAmount: true } },
@@ -242,7 +242,7 @@ export class InvoicesService {
 
     // Full invoice mirroring order lines (price snapshot from the order)
     const alreadyInvoiced = await this.prisma.invoice.aggregate({
-      where: { salesOrderId: so.id, status: { not: 'CANCELLED' } },
+      where: { salesOrderId: so.id, deletedAt: null, status: { not: 'CANCELLED' } },
       _sum: { total: true },
     });
     const invoicedSoFar = Number(alreadyInvoiced._sum.total ?? 0);

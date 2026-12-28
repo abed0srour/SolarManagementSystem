@@ -182,7 +182,7 @@ export class PurchaseOrdersService {
         warehouse: true,
         items: { include: { product: { select: { sku: true, name: true, trackSerials: true } } } },
         goodsReceipts: { include: { createdBy: { select: { name: true } } }, orderBy: { receivedAt: 'desc' } },
-        invoices: { select: { id: true, number: true, status: true, total: true, paidAmount: true } },
+        invoices: { where: { deletedAt: null }, select: { id: true, number: true, status: true, total: true, paidAmount: true } },
         payments: { where: { deletedAt: null }, orderBy: { paymentDate: 'desc' }, select: { id: true, number: true, direction: true, amount: true, method: true, paymentDate: true, reference: true } },
         returns: {
           where: { deletedAt: null },

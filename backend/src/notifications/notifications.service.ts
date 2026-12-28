@@ -122,7 +122,7 @@ export class NotificationsService {
     const now = new Date();
     // Overdue invoices
     const overdue = await this.prisma.invoice.findMany({ relationLoadStrategy: 'join',
-      where: { status: { in: ['UNPAID', 'PARTIALLY_PAID'] }, dueDate: { lt: now } },
+      where: { deletedAt: null, status: { in: ['UNPAID', 'PARTIALLY_PAID'] }, dueDate: { lt: now } },
       include: { client: { select: { name: true } }, supplier: { select: { name: true } } },
     });
     for (const inv of overdue) {
@@ -138,7 +138,7 @@ export class NotificationsService {
     );
     // Overdue installments
     const schedules = await this.prisma.paymentSchedule.findMany({ relationLoadStrategy: 'join',
-      where: { status: 'PENDING', dueDate: { lt: now } },
+      where: { status: 'PENDING', dueDate: { lt: now }, invoice: { deletedAt: null } },
       include: { invoice: { include: { client: { select: { name: true } } } } },
     });
     for (const sched of schedules) {
@@ -155,7 +155,7 @@ export class NotificationsService {
     // Due within 3 days
     const soon = new Date(now.getTime() + 3 * 24 * 3600 * 1000);
     const dueSoon = await this.prisma.paymentSchedule.findMany({ relationLoadStrategy: 'join',
-      where: { status: 'PENDING', dueDate: { gte: now, lte: soon } },
+      where: { status: 'PENDING', dueDate: { gte: now, lte: soon }, invoice: { deletedAt: null } },
       include: { invoice: { include: { client: { select: { name: true } } } } },
     });
     await this.syncNotifications(

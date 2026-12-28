@@ -295,7 +295,7 @@ export class SuppliersService {
         take: WINDOW,
       }),
       this.prisma.invoice.findMany({
-        where: { supplierId: id, type: 'PURCHASE', ...dateWhere('issueDate', query.from, query.to) },
+        where: { supplierId: id, type: 'PURCHASE', deletedAt: null, ...dateWhere('issueDate', query.from, query.to) },
         orderBy: { issueDate: 'desc' },
         take: WINDOW,
       }),
@@ -315,7 +315,7 @@ export class SuppliersService {
       // window and so can only ever say "at least this many".
       this.prisma.$transaction([
         this.prisma.purchaseOrder.count({ where: { supplierId: id, ...dateWhere('createdAt', query.from, query.to) } }),
-        this.prisma.invoice.count({ where: { supplierId: id, type: 'PURCHASE', ...dateWhere('issueDate', query.from, query.to) } }),
+        this.prisma.invoice.count({ where: { supplierId: id, type: 'PURCHASE', deletedAt: null, ...dateWhere('issueDate', query.from, query.to) } }),
         this.prisma.payment.count({ where: { supplierId: id, deletedAt: null, ...dateWhere('paymentDate', query.from, query.to) } }),
         this.prisma.supplierReturn.count({ where: { supplierId: id, deletedAt: null, ...dateWhere('createdAt', query.from, query.to) } }),
         this.prisma.goodsReceipt.count({ where: { purchaseOrder: { supplierId: id }, ...dateWhere('receivedAt', query.from, query.to) } }),
