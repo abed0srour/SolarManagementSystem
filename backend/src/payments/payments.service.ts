@@ -101,6 +101,23 @@ export class PaymentsService {
     return Math.max(0, round2(Number(po.total) - Number(po.returnedAmount ?? 0) - Number(po.paidAmount)));
   }
 
+  /**
+   * A payment must fit the invoice. Money in settles a sale and money out
+   * settles a purchase; the other direction gives back, so it is limited to
+   * what has been paid.
+   */
+  private assertFits(invoice: { type: string; total: any; paidAmount: any; exchangeRate?: any }, dto: any) {
+    const value = round2((Number(dto.amount) * Number(dto.exchangeRate ?? 1)) / Number(invoice.exchangeRate || 1));
+    const settles = dto.direction === (invoice.type === 'PURCHASE' ? 'OUTGOING' : 'INCOMING');
+    const limit = round2(settles ? Number(invoice.total) - Number(invoice.paidAmount) : Number(invoice.paidAmount));
+    if (value > limit + 0.01)
+      throw new BadRequestException(
+        settles
+          ? `Payment exceeds remaining balance (${limit.toFixed(2)})`
+          : `Cannot give back more than has been paid (${limit.toFixed(2)})`,
+      );
+  }
+
   async create(userId: string, dto: any) {
     if (dto.amount <= 0) throw new BadRequestException('Amount must be positive');
 
@@ -131,14 +148,20 @@ export class PaymentsService {
       invoice = await this.prisma.invoice.findUnique({ where: { id: dto.invoiceId } });
       if (!invoice) throw new NotFoundException('Invoice not found');
       if (invoice.status === 'CANCELLED') throw new BadRequestException('Invoice is cancelled');
-      const remaining = Number(invoice.total) - Number(invoice.paidAmount);
-      if (dto.direction === 'INCOMING' && dto.amount > remaining + 0.01)
-        throw new BadRequestException(`Payment exceeds remaining balance (${remaining.toFixed(2)})`);
+      if (invoice.deletedAt) throw new BadRequestException('Invoice is deleted');
+      // The money belongs to whoever the invoice is for, not whoever was picked beside it.
+      if (dto.clientId && invoice.clientId && dto.clientId !== invoice.clientId)
+        throw new BadRequestException('This invoice belongs to a different client');
+      if (dto.supplierId && invoice.supplierId && dto.supplierId !== invoice.supplierId)
+        throw new BadRequestException('This invoice belongs to a different supplier');
+      this.assertFits(invoice, dto);
     }
 
     // Paying with store credit reduces the client's credit balance
     if (dto.method === 'STORE_CREDIT') {
-      const clientId = dto.clientId ?? invoice?.clientId;
+      if (dto.direction !== 'INCOMING') throw new BadRequestException('Store credit can only be used to receive a payment');
+      // With an invoice, only its own client's credit will do.
+      const clientId = invoice ? invoice.clientId : dto.clientId;
       if (!clientId) throw new BadRequestException('Store credit payments need a client');
       const client = await this.prisma.client.findUnique({ where: { id: clientId } });
       if (!client || Number(client.storeCredit) < dto.amount)
@@ -147,6 +170,30 @@ export class PaymentsService {
 
     const number = await this.numbering.next('PAYMENT');
     const payment = await this.prisma.$transaction(async (tx) => {
+      /*
+       * The checks above give an early answer but two payments can both pass
+       * them. These repeat them with the row locked: writing to it (by nothing)
+       * makes a second payment wait, then read what the first one left.
+       */
+      if (invoice) {
+        const locked = await tx.invoice.updateMany({
+          where: { id: invoice.id, deletedAt: null, status: { not: 'CANCELLED' } },
+          data: { paidAmount: { increment: 0 } },
+        });
+        if (!locked.count) throw new BadRequestException('Invoice is cancelled or deleted');
+        this.assertFits((await tx.invoice.findUnique({ where: { id: invoice.id } }))!, dto);
+      }
+      if (purchaseOrder && dto.direction === 'OUTGOING') {
+        const locked = await tx.purchaseOrder.updateMany({
+          where: { id: purchaseOrder.id, status: { not: 'CANCELLED' } },
+          data: { paidAmount: { increment: 0 } },
+        });
+        if (!locked.count) throw new BadRequestException('Cannot pay a cancelled purchase order');
+        const remaining = this.poRemaining((await tx.purchaseOrder.findUnique({ where: { id: purchaseOrder.id } }))!);
+        if (dto.amount > remaining + 0.01)
+          throw new BadRequestException(`Payment exceeds remaining balance (${remaining.toFixed(2)})`);
+      }
+
       const p = await tx.payment.create({
         data: {
           number,
@@ -171,10 +218,12 @@ export class PaymentsService {
       });
 
       if (dto.method === 'STORE_CREDIT') {
-        await tx.client.update({
-          where: { id: p.clientId! },
+        // Taken only if it is still there, so the balance cannot go below zero.
+        const taken = await tx.client.updateMany({
+          where: { id: p.clientId!, storeCredit: { gte: dto.amount } },
           data: { storeCredit: { decrement: dto.amount } },
         });
+        if (!taken.count) throw new BadRequestException('Insufficient store credit');
       }
 
       /*
@@ -226,7 +275,9 @@ export class PaymentsService {
     const p = await this.prisma.payment.findUnique({ where: { id } });
     if (!p) throw new NotFoundException('Payment not found');
     await this.prisma.$transaction(async (tx) => {
-      await tx.payment.update({ where: { id }, data: { deletedAt: new Date() } });
+      // Only a live payment can be deleted, or its effects would be reversed twice.
+      const removed = await tx.payment.updateMany({ where: { id, deletedAt: null }, data: { deletedAt: new Date() } });
+      if (!removed.count) throw new BadRequestException('Payment is already deleted');
       if (p.method === 'STORE_CREDIT' && p.clientId) {
         await tx.client.update({ where: { id: p.clientId }, data: { storeCredit: { increment: Number(p.amount) } } });
       }

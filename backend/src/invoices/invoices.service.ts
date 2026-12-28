@@ -374,7 +374,14 @@ export class InvoicesService {
       include: { payments: { where: { deletedAt: null } } },
     });
     if (!inv) return;
-    const paid = round2(inv.payments.reduce((s, p) => s + Number(p.amount) * Number(p.exchangeRate) / Number(inv.exchangeRate || 1), 0));
+    // Money in settles a sale, money out a purchase; the other way is money given back.
+    const settles = inv.type === 'PURCHASE' ? 'OUTGOING' : 'INCOMING';
+    const paid = round2(
+      inv.payments.reduce(
+        (s, p) => s + ((p.direction === settles ? 1 : -1) * Number(p.amount) * Number(p.exchangeRate)) / Number(inv.exchangeRate || 1),
+        0,
+      ),
+    );
     let status = inv.status;
     if (inv.status !== 'CANCELLED') {
       if (paid >= Number(inv.total) - 0.01) status = 'PAID';

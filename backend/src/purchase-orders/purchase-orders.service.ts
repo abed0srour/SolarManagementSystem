@@ -438,6 +438,15 @@ export class PurchaseOrdersService {
 
     const number = await this.numbering.next('PAYMENT');
     await this.prisma.$transaction(async (tx) => {
+      // Lock the order and measure again: two payments can both pass the check above.
+      const locked = await tx.purchaseOrder.updateMany({
+        where: { id, status: { not: 'CANCELLED' } },
+        data: { paidAmount: { increment: 0 } },
+      });
+      if (!locked.count) throw new BadRequestException('Cannot pay a cancelled purchase order');
+      const left = this.remainingAmount((await tx.purchaseOrder.findUnique({ where: { id } }))!);
+      if (dto.amount > left + 0.01)
+        throw new BadRequestException(`Payment exceeds remaining balance (${left.toFixed(2)})`);
       await tx.payment.create({
         data: {
           number,
