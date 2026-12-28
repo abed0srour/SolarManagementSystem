@@ -9,6 +9,9 @@ import { SalesOrdersService } from '../sales-orders/sales-orders.service';
 import { round2 } from '../common/calc';
 import { withPieceQuantities } from '../common/composite-items';
 
+/** Roles that may say yes or no to a refund, or take one off the books. */
+export const canDecideRefunds = (role: string) => role === 'ADMIN' || role === 'MANAGER';
+
 @Injectable()
 export class RefundsService {
   private readonly logger = new Logger(RefundsService.name);
@@ -26,10 +29,12 @@ export class RefundsService {
    * Create a refund starting from a sales order (the UI works in orders, not
    * invoices). Resolves the order's active invoice — generating the full
    * invoice first when none exists — then delegates to the regular flow.
-   * The refund is approved and completed immediately so resellable items are
-   * restocked into the order's warehouse without extra manual steps.
+   * For an admin or manager the refund is approved and completed at once, so
+   * resellable items are restocked into the order's warehouse without extra
+   * steps. Anyone else only raises it: it waits as PENDING, and nothing moves
+   * until it is approved.
    */
-  async createFromOrder(userId: string, dto: any) {
+  async createFromOrder(userId: string, role: string, dto: any) {
     const so = await this.prisma.salesOrder.findUnique({ relationLoadStrategy: 'join',
       where: { id: dto.salesOrderId },
       include: { invoices: { where: { deletedAt: null, status: { not: 'CANCELLED' } } } },
@@ -44,6 +49,7 @@ export class RefundsService {
       invoiceId = inv.id;
     }
     const refund = await this.create(userId, { ...dto, invoiceId });
+    if (!canDecideRefunds(role)) return refund;
     await this.approve(userId, refund.id);
     return this.complete(userId, refund.id, so.warehouseId);
   }
@@ -112,13 +118,12 @@ export class RefundsService {
         ? { productId: item.productId }
         : { productId: null, description: item.description };
       const label = item.productId ? `product #${item.productId}` : `"${item.description}"`;
-      const invoicedQty = withPieceQuantities(invoice.items)
-        .filter((i) =>
-          item.productId
-            ? i.productId === item.productId
-            : !i.productId && !i.isComposite && !i.parentItemId && i.description === item.description,
-        )
-        .reduce((s, i) => s + i.quantity, 0);
+      const lines = withPieceQuantities(invoice.items).filter((i) =>
+        item.productId
+          ? i.productId === item.productId
+          : !i.productId && !i.isComposite && !i.parentItemId && i.description === item.description,
+      );
+      const invoicedQty = lines.reduce((s, i) => s + i.quantity, 0);
       const previouslyReturned = await this.prisma.returnItem.aggregate({
         where: {
           ...match,
@@ -131,6 +136,10 @@ export class RefundsService {
         throw new BadRequestException(
           `Return quantity for ${label} exceeds invoiced quantity (${invoicedQty}, already returned ${alreadyReturned})`,
         );
+      }
+      const invoicedPrice = Math.max(0, ...lines.map((i) => Number(i.unitPrice)));
+      if (round2(item.unitPrice) > invoicedPrice) {
+        throw new BadRequestException(`Refund price for ${label} exceeds the invoiced price (${invoicedPrice})`);
       }
     }
 

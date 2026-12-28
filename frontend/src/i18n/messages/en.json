@@ -723,6 +723,7 @@
     "title": "Refunds & Returns",
     "newRefund": "New refund",
     "details": "Refund details",
+    "sentForApproval": "Refund sent to a manager for approval.",
     "startFromOrder": "To create a refund, open the order (Sales Orders page) and press the refund button.",
     "wholeOrder": "Whole order",
     "specificItems": "Specific items",

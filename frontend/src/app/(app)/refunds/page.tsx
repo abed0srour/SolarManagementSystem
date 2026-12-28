@@ -1,12 +1,13 @@
 'use client';
 import { RotateCcw as PageIcon } from 'lucide-react';
 import PageHeader from '../../../components/page-header';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { Check, X, PackageCheck, Eye, ShoppingCart, History } from 'lucide-react';
 import { api, errMsg, fmtMoney, fmtDate } from '../../../lib/api';
+import { getClaims } from '../../../lib/auth';
 import DataTable from '../../../components/data-table';
 import StatusChip from '../../../components/status-chip';
 import EntityLink, { linkTo } from '../../../components/entity-link';
@@ -27,6 +28,11 @@ export default function RefundsPage() {
   const [completeWh, setCompleteWh] = useState<any>(null);
   const [statusFilter, setStatusFilter] = useState('');
   const [orderBefore, setOrderBefore] = useState<any>(null);
+  // Only decides which buttons to show; the API enforces it.
+  const [canDecide, setCanDecide] = useState(false);
+  useEffect(() => {
+    getClaims().then((claims) => setCanDecide(['ADMIN', 'MANAGER'].includes(claims?.appRole ?? '')));
+  }, []);
 
   // Order items are never mutated by a refund, so the order document IS the
   // pre-refund state — fetch and show it as-is.
@@ -112,7 +118,7 @@ export default function RefundsPage() {
                     </Button>
                   </>
                 )}
-                {r.status === 'PENDING' && (
+                {canDecide && r.status === 'PENDING' && (
                   <>
                     <Button variant="ghost" size="icon" className="h-8 w-8 text-green-600" title={t('refunds.approve')} onClick={(e) => { e.stopPropagation(); return act(r, 'approve'); }}>
                       <Check />

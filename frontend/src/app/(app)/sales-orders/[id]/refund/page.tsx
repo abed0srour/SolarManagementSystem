@@ -126,14 +126,14 @@ export default function OrderRefundPage() {
   const submit = async () => {
     setBusy(true);
     try {
-      await api.post('/refunds/from-order', {
+      const { data } = await api.post('/refunds/from-order', {
         salesOrderId: so.id,
         reason: form.reason,
         method: form.method,
         notes: form.notes || undefined,
         items: buildItems(),
       });
-      toast.success(t('common.saved'));
+      toast.success(t(data?.status === 'PENDING' ? 'refunds.sentForApproval' : 'common.saved'));
       router.push('/refunds');
     } catch (e) {
       toast.error(errMsg(e));

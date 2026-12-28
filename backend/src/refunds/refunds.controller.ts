@@ -1,7 +1,7 @@
-import { Body, Controller, Delete, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Param, Post, Query } from '@nestjs/common';
 import { Type } from 'class-transformer';
 import { IsArray, IsIn, IsInt, IsNumber, IsOptional, IsString, Min, ValidateNested } from 'class-validator';
-import { RefundsService } from './refunds.service';
+import { canDecideRefunds, RefundsService } from './refunds.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
 
 class ReturnItemDto {
@@ -86,6 +86,10 @@ class RejectDto {
   reason?: string;
 }
 
+function assertCanDecide(user: AuthUser) {
+  if (!canDecideRefunds(user.role)) throw new ForbiddenException('Only an admin or manager can do this to a refund');
+}
+
 @Controller('refunds')
 export class RefundsController {
   constructor(private service: RefundsService) {}
@@ -107,16 +111,18 @@ export class RefundsController {
 
   @Post('from-order')
   createFromOrder(@CurrentUser() user: AuthUser, @Body() dto: RefundFromOrderDto) {
-    return this.service.createFromOrder(user.id, dto);
+    return this.service.createFromOrder(user.id, user.role, dto);
   }
 
   @Post(':id/approve')
   approve(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    assertCanDecide(user);
     return this.service.approve(user.id, id);
   }
 
   @Post(':id/reject')
   reject(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: RejectDto) {
+    assertCanDecide(user);
     return this.service.reject(user.id, id, dto.reason);
   }
 
@@ -127,11 +133,13 @@ export class RefundsController {
 
   @Delete(':id')
   remove(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    assertCanDecide(user);
     return this.service.remove(user.id, id);
   }
 
   @Post(':id/restore')
   restore(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    assertCanDecide(user);
     return this.service.restore(user.id, id);
   }
 }
