@@ -8,6 +8,16 @@ const tracked = (over: Partial<any> = {}) => ({
 });
 
 describe('serialMismatches', () => {
+  it('multiplies a bundle component by the number of bundles', () => {
+    const items = [
+      { id: 'kit', productId: null, isComposite: true, quantity: 5 },
+      tracked({ id: 'part', parentItemId: 'kit', quantity: 2 }),
+    ];
+    expect(serialMismatches(items, [{ productId: 'inverter', serialNumbers: ['A', 'B'] }])).toEqual([
+      { productId: 'inverter', name: 'Inverter Felicity 8kW', required: 10, provided: 2 },
+    ]);
+  });
+
   it('passes when every required serial is given', () => {
     expect(serialMismatches([tracked()], [{ productId: 'inverter', serialNumbers: ['SN1'] }])).toEqual([]);
   });

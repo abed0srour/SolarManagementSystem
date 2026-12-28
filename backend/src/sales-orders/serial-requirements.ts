@@ -1,4 +1,8 @@
+import { withPieceQuantities } from '../common/composite-items';
+
 export interface SerialRequirementItem {
+  id?: string;
+  parentItemId?: string | null;
   productId: string | null;
   isComposite?: boolean;
   quantity: unknown;
@@ -35,7 +39,8 @@ export interface SerialMismatch {
  * appear twice on an order, and the serials for it arrive as one list.
  *
  * Bundle headers are skipped because they hold no product of their own -- their
- * components are separate rows and are checked in their own right. Services are
+ * components are separate rows and are checked in their own right, multiplied
+ * by the number of bundles. Services are
  * skipped because they carry no stock and no units.
  */
 export function serialMismatches(
@@ -49,13 +54,13 @@ export function serialMismatches(
   }
 
   const required = new Map<string, { name: string; quantity: number }>();
-  for (const item of items) {
+  for (const item of withPieceQuantities(items)) {
     if (!item.productId || item.isComposite) continue;
     if (item.product?.isService) continue;
     if (!item.product?.requireSerialOnSale || !item.product?.trackSerials) continue;
 
     const current = required.get(item.productId) ?? { name: item.product?.name ?? item.productId, quantity: 0 };
-    current.quantity += Number(item.quantity);
+    current.quantity += item.quantity;
     required.set(item.productId, current);
   }
 

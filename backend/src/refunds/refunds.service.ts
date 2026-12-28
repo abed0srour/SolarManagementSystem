@@ -7,6 +7,7 @@ import { StockService } from '../inventory/stock.service';
 import { InvoicesService } from '../invoices/invoices.service';
 import { SalesOrdersService } from '../sales-orders/sales-orders.service';
 import { round2 } from '../common/calc';
+import { withPieceQuantities } from '../common/composite-items';
 
 @Injectable()
 export class RefundsService {
@@ -111,13 +112,13 @@ export class RefundsService {
         ? { productId: item.productId }
         : { productId: null, description: item.description };
       const label = item.productId ? `product #${item.productId}` : `"${item.description}"`;
-      const invoicedQty = invoice.items
+      const invoicedQty = withPieceQuantities(invoice.items)
         .filter((i) =>
           item.productId
             ? i.productId === item.productId
             : !i.productId && !i.isComposite && !i.parentItemId && i.description === item.description,
         )
-        .reduce((s, i) => s + Number(i.quantity), 0);
+        .reduce((s, i) => s + i.quantity, 0);
       const previouslyReturned = await this.prisma.returnItem.aggregate({
         where: {
           ...match,

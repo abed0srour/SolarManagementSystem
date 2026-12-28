@@ -9,10 +9,11 @@ import { InvoicesService } from '../invoices/invoices.service';
 import { PaymentsService } from '../payments/payments.service';
 import { calcDocTotals, calcLine, round2 } from '../common/calc';
 import { dateWhere } from '../common/date-range';
-import { buildCompositeItems, writeSubItems } from '../common/composite-items';
+import { buildCompositeItems, withPieceQuantities, writeSubItems } from '../common/composite-items';
 import { calcOrderProfit } from '../common/order-profit';
 import { assertCustomLines, isCustomLine } from './custom-items';
 import { describeSerialMismatches, serialMismatches } from './serial-requirements';
+import { netStockOut } from './stock-out';
 import { SafeDeleteResult, UsageReport, isUnused, usedBy } from '../common/safe-delete';
 
 /**
@@ -282,12 +283,16 @@ export class SalesOrdersService {
         items: {
           where: { parentItemId: null },
           include: {
-            product: { select: { sku: true, name: true, trackSerials: true, costPrice: true, salePrice: true } },
+            product: {
+              select: { sku: true, name: true, trackSerials: true, requireSerialOnSale: true, isService: true, costPrice: true, salePrice: true },
+            },
             subItems: {
               orderBy: { id: 'asc' },
               // costPrice comes along because a bundle's cost is the sum of its
               // components' -- the header itself has no product to cost.
-              include: { product: { select: { sku: true, name: true, costPrice: true } } },
+              include: {
+                product: { select: { sku: true, name: true, trackSerials: true, requireSerialOnSale: true, isService: true, costPrice: true } },
+              },
             },
           },
         },
@@ -359,7 +364,7 @@ export class SalesOrdersService {
   ) {
     const so = await this.prisma.salesOrder.findFirst({
       where: { id },
-      include: { items: { select: { productId: true, quantity: true, isComposite: true } } },
+      include: { items: { select: { id: true, parentItemId: true, productId: true, quantity: true, isComposite: true } } },
     });
     if (!so) throw new NotFoundException('Sales order not found');
     if (so.status === 'PENDING')
@@ -368,9 +373,9 @@ export class SalesOrdersService {
       throw new BadRequestException('This order was cancelled, so nothing left the shelf against it.');
 
     const ordered = new Map<string, number>();
-    for (const item of so.items) {
+    for (const item of withPieceQuantities(so.items)) {
       if (!item.productId || item.isComposite) continue;
-      ordered.set(item.productId, (ordered.get(item.productId) ?? 0) + Number(item.quantity));
+      ordered.set(item.productId, (ordered.get(item.productId) ?? 0) + item.quantity);
     }
 
     await this.prisma.$transaction(async (tx) => {
@@ -867,7 +872,7 @@ export class SalesOrdersService {
     }
 
     await this.prisma.$transaction(async (tx) => {
-      for (const item of so.items) {
+      for (const item of withPieceQuantities(so.items)) {
         // Bundle headers hold no product of their own — their components do,
         // and each component is a real catalogue item, so it draws stock just
         // like a top-level line.
@@ -876,7 +881,7 @@ export class SalesOrdersService {
         await this.stock.adjustStock(tx, {
           productId: item.productId,
           warehouseId: so.warehouseId,
-          delta: -Number(item.quantity),
+          delta: -item.quantity,
           type: 'OUT',
           userId,
           reason: `Sales order ${so.number} confirmed`,
@@ -1081,7 +1086,7 @@ export class SalesOrdersService {
   async cancel(userId: string, id: string) {
     const so = await this.prisma.salesOrder.findFirst({ relationLoadStrategy: 'join',
       where: { id },
-      include: { items: { include: { product: { select: { isService: true } } } }, invoices: true },
+      include: { invoices: true },
     });
     if (!so) throw new NotFoundException('Sales order not found');
     if (so.status === 'CANCELLED') throw new BadRequestException('Order already cancelled');
@@ -1117,14 +1122,12 @@ export class SalesOrdersService {
         });
       }
       if (restoreStock) {
-        for (const item of so.items) {
-          // Mirrors confirm(): bundle components moved stock, headers did not.
-          if (!item.productId || item.isComposite) continue;
-          if (item.product?.isService) continue;
+        const movements = await tx.stockMovement.findMany({ where: { refType: 'SalesOrder', refId: so.id } });
+        for (const out of netStockOut(movements)) {
           await this.stock.adjustStock(tx, {
-            productId: item.productId,
-            warehouseId: so.warehouseId,
-            delta: Number(item.quantity),
+            productId: out.productId,
+            warehouseId: out.warehouseId,
+            delta: out.quantity,
             type: 'IN',
             userId,
             reason: `Sales order ${so.number} cancelled — stock restored`,

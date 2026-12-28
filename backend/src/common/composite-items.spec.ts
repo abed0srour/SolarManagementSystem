@@ -1,4 +1,5 @@
 import { buildCompositeItems } from './composite-items';
+import { withPieceQuantities } from './composite-items';
 
 const CATALOGUE = [
   { id: 'p1', name: 'Panel 550W', salePrice: 250, costPrice: 180 },
@@ -127,5 +128,17 @@ describe('buildCompositeItems', () => {
       expect(line._subItems).toEqual([]);
       expect(line.unitPrice).toBe(250);
     });
+  });
+});
+
+describe('withPieceQuantities', () => {
+  it('multiplies components by their bundle and leaves other lines alone', () => {
+    const result = withPieceQuantities([
+      { id: 'kit', parentItemId: null, quantity: 5 },
+      { id: 'panel', parentItemId: 'kit', quantity: 2 },
+      { id: 'cable', parentItemId: 'kit', quantity: '1.5' },
+      { id: 'loose', parentItemId: null, quantity: 3 },
+    ]);
+    expect(result.map((i) => i.quantity)).toEqual([5, 10, 7.5, 3]);
   });
 });

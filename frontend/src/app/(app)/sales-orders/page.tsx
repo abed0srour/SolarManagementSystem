@@ -18,6 +18,7 @@ import EntityLink, { linkTo } from '../../../components/entity-link';
 import SerialSelector from '../../../components/serial-selector';
 import SerialScanBar from '../../../components/serial-scan-bar';
 import { clearPendingSerials, pendingSerialsFor } from '../../../lib/scan-handoff';
+import { serialLines } from '../../../lib/serial-lines';
 import { Button } from '../../../components/ui/button';
 import { Input } from '../../../components/ui/input';
 import { FormattedNumberInput } from '../../../components/ui/formatted-number-input';
@@ -139,7 +140,7 @@ export default function SalesOrdersPage() {
     const { data } = await api.get(`/sales-orders/${row.id}`);
     setConfirmFor(data);
     // Serials scanned while the order was built come back pre-selected.
-    setSerialInputs(pendingSerialsFor(row.id, data.items ?? []));
+    setSerialInputs(pendingSerialsFor(row.id, serialLines(data.items ?? [])));
   };
 
 /**
@@ -150,14 +151,8 @@ export default function SalesOrdersPage() {
    * same rule here means the operator is told before they press the button
    * rather than after.
    */
-  const missingSerials = ((confirmFor?.items ?? []) as any[]).filter(
-    (i) =>
-      i.productId &&
-      !i.isComposite &&
-      !i.product?.isService &&
-      i.product?.trackSerials &&
-      i.product?.requireSerialOnSale !== false &&
-      (serialInputs[i.productId]?.filter(Boolean).length ?? 0) !== Number(i.quantity),
+  const missingSerials = serialLines(confirmFor?.items ?? []).filter(
+    (l) => (serialInputs[l.productId]?.filter(Boolean).length ?? 0) !== l.quantity,
   );
 
   const doConfirm = async () => {
@@ -450,50 +445,50 @@ export default function SalesOrdersPage() {
 
           <div className="space-y-3">
             <SerialScanBar
-              items={((confirmFor?.items ?? []) as any[])
-                .filter((i) => i.productId && i.product?.trackSerials && i.product?.requireSerialOnSale !== false)
-                .map((i) => ({ productId: i.productId, quantity: Number(i.quantity), name: i.product?.name ?? '' }))}
+              items={serialLines(confirmFor?.items ?? [])}
               value={serialInputs}
               onChange={setSerialInputs}
             />
             <div className="divide-y overflow-hidden rounded-lg border">
               {(confirmFor?.items ?? []).map((i: any) => {
-                const needsSerials = i.product?.trackSerials && i.product?.requireSerialOnSale !== false;
-                const picked = serialInputs[i.productId]?.filter(Boolean).length ?? 0;
-                const complete = picked >= Number(i.quantity);
+                const lines = serialLines(confirmFor?.items ?? []).filter((l) => l.rowId === i.id);
+                const needed = lines.reduce((n, l) => n + l.quantity, 0);
+                const picked = lines.reduce((n, l) => n + (serialInputs[l.productId]?.filter(Boolean).length ?? 0), 0);
+                const complete = picked >= needed;
                 return (
                   <div key={i.id} className="p-3">
                     <div className="flex items-center justify-between gap-3">
                       <div className="min-w-0">
-                        <div className="truncate text-sm font-medium">{i.product?.name}</div>
+                        <div className="truncate text-sm font-medium">{i.product?.name ?? i.description}</div>
                         <div className="text-xs text-muted-foreground tabular-nums">
                           {i.quantity} × {fmtMoney(i.unitPrice)}
                         </div>
                       </div>
                       <div className="flex shrink-0 items-center gap-2">
-                        {needsSerials && (
+                        {lines.length > 0 && (
                           <span
                             className={cn(
                               'rounded-md px-2 py-1 text-xs font-semibold tabular-nums',
                               complete ? 'bg-green-500/15 text-green-600 dark:text-green-400' : 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
                             )}
                           >
-                            {picked}/{i.quantity}
+                            {picked}/{needed}
                           </span>
                         )}
                         <span className="text-sm font-semibold tabular-nums">{fmtMoney(i.lineTotal)}</span>
                       </div>
                     </div>
-                    {needsSerials && (
-                      <div className="mt-3">
+                    {lines.map((l) => (
+                      <div key={l.productId} className="mt-3">
+                        {l.inBundle && <div className="mb-1.5 text-xs font-medium">{l.name}</div>}
                         <SerialSelector
-                          productId={i.productId}
-                          required={i.quantity}
-                          value={serialInputs[i.productId] ?? []}
-                          onChange={(serials) => setSerialInputs({ ...serialInputs, [i.productId]: serials })}
+                          productId={l.productId}
+                          required={l.quantity}
+                          value={serialInputs[l.productId] ?? []}
+                          onChange={(serials) => setSerialInputs({ ...serialInputs, [l.productId]: serials })}
                         />
                       </div>
-                    )}
+                    ))}
                   </div>
                 );
               })}

@@ -153,3 +153,22 @@ export async function writeSubItems(
     });
   }
 }
+
+/**
+ * A bundle's components are stored at their per-bundle quantity. Anything that
+ * counts physical pieces (stock, serials, returns) has to multiply through by
+ * the bundle's own quantity.
+ *
+ * Takes the flat item rows of one document and returns copies whose `quantity`
+ * is the real piece count.
+ */
+export function withPieceQuantities<T extends { id?: string; parentItemId?: string | null; quantity: unknown }>(
+  items: T[],
+): (T & { quantity: number })[] {
+  const quantityById = new Map(items.map((i) => [i.id, Number(i.quantity)]));
+  return items.map((i) => {
+    const times = i.parentItemId ? (quantityById.get(i.parentItemId) ?? 1) : 1;
+    // Quantities are stored with three decimals.
+    return { ...i, quantity: Math.round(Number(i.quantity) * times * 1000) / 1000 };
+  });
+}
