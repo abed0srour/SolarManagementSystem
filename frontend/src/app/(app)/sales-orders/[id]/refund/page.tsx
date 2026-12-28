@@ -78,13 +78,47 @@ export default function OrderRefundPage() {
     );
 
   const itemByProduct = (productId: string) => so.items.find((i: any) => lineKey(i) === productId);
-  // Ordered minus everything already refunded on previous (non-rejected) refunds
+
+  // The same product can be on several order lines, at different prices. What
+  // was refunded before is taken off those lines in turn, leaving what each has.
+  const consumed: Record<string, number> = { ...refunded };
+  const orderLines: any[] = so.items.map((i: any) => {
+    const used = Math.min(i.quantity, consumed[lineKey(i)] ?? 0);
+    consumed[lineKey(i)] = (consumed[lineKey(i)] ?? 0) - used;
+    return { ...i, left: i.quantity - used };
+  });
+  // One entry per product, for the picker.
+  const products: any[] = so.items.filter((i: any) => itemByProduct(lineKey(i)) === i);
   const refundableQty = (productId: string) =>
-    Math.max(0, (itemByProduct(productId)?.quantity ?? 0) - (refunded[productId] ?? 0));
-  const inThisRefund = (productId: string) =>
-    mode === 'WHOLE' ? refundableQty(productId) : Number(lines.find((l) => l.productId === productId)?.qty || 0);
+    orderLines.filter((i) => lineKey(i) === productId).reduce((s, i) => s + i.left, 0);
+
+  /** Spread a returned quantity over the order lines holding it, each at its own price. */
+  const allocate = (productId: string, qty: number, condition: string, serials: string[]) => {
+    let wanted = qty;
+    let taken = 0;
+    return orderLines
+      .filter((i) => lineKey(i) === productId && i.left > 0)
+      .flatMap((i) => {
+        const quantity = Math.min(i.left, wanted);
+        if (quantity <= 0) return [];
+        wanted -= quantity;
+        const picked = serials.slice(taken, taken + quantity);
+        taken += quantity;
+        return [{
+          lineId: i.id as string,
+          // `productId` holds the line's key, which for a custom item is not an id.
+          productId: (i.productId ?? undefined) as string | undefined,
+          description: (i.productId || i.isComposite ? undefined : i.description) as string | undefined,
+          quantity,
+          unitPrice: Number(i.unitPrice),
+          condition,
+          serialNumbers: picked.length ? picked : undefined,
+        }];
+      });
+  };
+
   const usedProducts = lines.map((l) => l.productId);
-  const availableProducts = so.items.filter((i: any) => !usedProducts.includes(lineKey(i)) && refundableQty(lineKey(i)) > 0);
+  const availableProducts = products.filter((i: any) => !usedProducts.includes(lineKey(i)) && refundableQty(lineKey(i)) > 0);
 
   const setLine = (idx: number, patch: Partial<RefundLine>) =>
     setLines((prev) => prev.map((l, j) => (j === idx ? { ...l, ...patch } : l)));
@@ -95,31 +129,18 @@ export default function OrderRefundPage() {
     setLines((prev) => [...prev, { productId: lineKey(first), qty: first.product?.trackSerials ? 0 : 1, condition: 'RESELLABLE', serials: [] }]);
   };
 
-  const buildItems = () =>
+  const picked =
     mode === 'WHOLE'
-      ? so.items
-          .filter((i: any) => refundableQty(lineKey(i)) > 0)
-          .map((i: any) => ({
-            productId: i.productId ?? undefined,
-            description: i.productId || i.isComposite ? undefined : i.description,
-            quantity: refundableQty(lineKey(i)),
-            unitPrice: Number(i.unitPrice),
-            condition: wholeCond[lineKey(i)] ?? 'RESELLABLE',
-            serialNumbers: i.product?.trackSerials && soldSerials[i.productId]?.length
-              ? soldSerials[i.productId].slice(0, refundableQty(lineKey(i)))
-              : undefined,
-          }))
-      : lines
-          .filter((l) => Number(l.qty) > 0)
-          .map((l) => ({
-            // `l.productId` holds the line's key, which for a custom item is not an id.
-            productId: itemByProduct(l.productId)?.productId ?? undefined,
-            description: itemByProduct(l.productId)?.productId ? undefined : itemByProduct(l.productId)?.description,
-            quantity: Number(l.qty),
-            unitPrice: Number(itemByProduct(l.productId)?.unitPrice ?? 0),
-            condition: l.condition,
-            serialNumbers: l.serials.length ? l.serials : undefined,
-          }));
+      ? products.flatMap((i: any) =>
+          allocate(
+            lineKey(i),
+            refundableQty(lineKey(i)),
+            wholeCond[lineKey(i)] ?? 'RESELLABLE',
+            i.product?.trackSerials ? (soldSerials[i.productId] ?? []) : [],
+          ),
+        )
+      : lines.flatMap((l) => allocate(l.productId, Number(l.qty) || 0, l.condition, l.serials));
+  const buildItems = () => picked.map(({ lineId, ...item }) => item);
 
   const refundTotal = buildItems().reduce((s: number, i: any) => s + i.quantity * i.unitPrice, 0);
 
@@ -172,10 +193,10 @@ export default function OrderRefundPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {so.items.map((i: any) => {
-                const already = refunded[lineKey(i)] ?? 0;
-                const current = Math.min(inThisRefund(lineKey(i)), Math.max(0, i.quantity - already));
-                const remaining = Math.max(0, i.quantity - already - current);
+              {orderLines.map((i: any) => {
+                const already = i.quantity - i.left;
+                const current = picked.filter((p) => p.lineId === i.id).reduce((s, p) => s + p.quantity, 0);
+                const remaining = Math.max(0, i.left - current);
                 return (
                   <TableRow key={i.id}>
                     <TableCell>
@@ -216,8 +237,9 @@ export default function OrderRefundPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {so.items.map((i: any) => {
-                  const qty = refundableQty(lineKey(i));
+                {orderLines.map((i: any) => {
+                  const qty = i.left;
+                  const serials = picked.find((p) => p.lineId === i.id)?.serialNumbers;
                   return (
                     <TableRow key={i.id} className={qty === 0 ? 'opacity-50' : ''}>
                       <TableCell>
@@ -236,7 +258,7 @@ export default function OrderRefundPage() {
                         </Select>
                       </TableCell>
                       <TableCell className="whitespace-normal font-mono text-xs" dir="ltr">
-                        {i.product?.trackSerials ? (soldSerials[i.productId]?.slice(0, qty).join(', ') || '—') : '—'}
+                        {serials?.join(', ') || '—'}
                       </TableCell>
                       <TableCell className="text-end tabular-nums font-medium">{fmtMoney(qty * Number(i.unitPrice))}</TableCell>
                     </TableRow>
@@ -274,7 +296,7 @@ export default function OrderRefundPage() {
                             value={l.productId}
                             onChange={(e) => setLine(idx, { productId: e.target.value, qty: itemByProduct(e.target.value)?.product?.trackSerials ? 0 : 1, serials: [] })}
                           >
-                            {so.items
+                            {products
                               .filter((i: any) => lineKey(i) === l.productId || (!usedProducts.includes(lineKey(i)) && refundableQty(lineKey(i)) > 0))
                               .map((i: any) => (
                                 <option key={lineKey(i)} value={lineKey(i)}>
@@ -317,7 +339,7 @@ export default function OrderRefundPage() {
                           )}
                         </TableCell>
                         <TableCell className="text-end tabular-nums font-medium">
-                          {fmtMoney((Number(l.qty) || 0) * Number(item?.unitPrice ?? 0))}
+                          {fmtMoney(allocate(l.productId, Number(l.qty) || 0, l.condition, []).reduce((s, p) => s + p.quantity * p.unitPrice, 0))}
                         </TableCell>
                         <TableCell>
                           <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive" onClick={() => setLines(lines.filter((_, j) => j !== idx))}>

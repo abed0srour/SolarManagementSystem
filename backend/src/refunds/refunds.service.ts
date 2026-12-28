@@ -12,6 +12,25 @@ import { withPieceQuantities } from '../common/composite-items';
 /** Roles that may say yes or no to a refund, or take one off the books. */
 export const canDecideRefunds = (role: string) => role === 'ADMIN' || role === 'MANAGER';
 
+/**
+ * The units among these serials that are out with a customer on this sale.
+ * A refund may only touch those: a serial that belongs to another sale, or is
+ * back in stock, is not this customer's to return.
+ */
+const soldOnSale = (
+  invoiceId: string,
+  salesOrderId: string | null | undefined,
+  productId: string,
+  serials: string[],
+): Prisma.ProductUnitWhereInput => ({
+  serialNumber: { in: serials },
+  productId,
+  status: 'SOLD',
+  OR: [{ invoiceId }, ...(salesOrderId ? [{ salesOrderId }] : [])],
+});
+
+const NOT_SOLD_HERE = 'A serial number on this refund was not sold on this sale';
+
 @Injectable()
 export class RefundsService {
   private readonly logger = new Logger(RefundsService.name);
@@ -112,6 +131,8 @@ export class RefundsService {
     if (!invoice.clientId) throw new BadRequestException('Invoice has no client');
 
     // Validate quantities against what was invoiced (minus already returned)
+    const inThisRefund = new Map<string, number>();
+    const namedSerials = new Set<string>();
     for (const item of dto.items) {
       if (!item.productId && !item.description) throw new BadRequestException('Each refund line needs a product or a name');
       const match = item.productId
@@ -132,7 +153,11 @@ export class RefundsService {
         _sum: { quantity: true },
       });
       const alreadyReturned = previouslyReturned._sum.quantity ?? 0;
-      if (item.quantity + alreadyReturned > invoicedQty) {
+      // The same item may be on several lines, so they are counted together.
+      const key = item.productId ?? `custom:${item.description}`;
+      const requested = (inThisRefund.get(key) ?? 0) + item.quantity;
+      inThisRefund.set(key, requested);
+      if (requested + alreadyReturned > invoicedQty) {
         throw new BadRequestException(
           `Return quantity for ${label} exceeds invoiced quantity (${invoicedQty}, already returned ${alreadyReturned})`,
         );
@@ -140,6 +165,22 @@ export class RefundsService {
       const invoicedPrice = Math.max(0, ...lines.map((i) => Number(i.unitPrice)));
       if (round2(item.unitPrice) > invoicedPrice) {
         throw new BadRequestException(`Refund price for ${label} exceeds the invoiced price (${invoicedPrice})`);
+      }
+
+      const serials: string[] = item.serialNumbers ?? [];
+      if (serials.length) {
+        if (serials.length > item.quantity) {
+          throw new BadRequestException(`More serial numbers than the quantity returned for ${label}`);
+        }
+        for (const serial of serials) {
+          if (namedSerials.has(serial)) throw new BadRequestException(`Serial number ${serial} is listed twice`);
+          namedSerials.add(serial);
+        }
+        if (!item.productId) throw new BadRequestException(NOT_SOLD_HERE);
+        const sold = await this.prisma.productUnit.count({
+          where: soldOnSale(invoice.id, invoice.salesOrderId, item.productId, serials),
+        });
+        if (sold !== serials.length) throw new BadRequestException(NOT_SOLD_HERE);
       }
     }
 
@@ -211,7 +252,10 @@ export class RefundsService {
   async complete(userId: string, id: string, warehouseId: string) {
     const r = await this.prisma.refund.findUnique({ relationLoadStrategy: 'join',
       where: { id },
-      include: { items: { include: { product: { select: { isService: true } } } } },
+      include: {
+        invoice: { select: { salesOrderId: true } },
+        items: { include: { product: { select: { isService: true } } } },
+      },
     });
     if (!r) throw new NotFoundException('Refund not found');
     if (r.status !== 'APPROVED') throw new BadRequestException('Refund must be approved first');
@@ -237,10 +281,12 @@ export class RefundsService {
         }
         const serials = (item.serialNumbers as string[] | null) ?? [];
         if (serials.length) {
+          if (!item.productId) throw new BadRequestException(NOT_SOLD_HERE);
           // Resellable units go straight back into stock, fully detached from
           // the old sale, so their serial numbers are sellable again.
-          await tx.productUnit.updateMany({
-            where: { serialNumber: { in: serials } },
+          // Checked again here: the unit may have moved since the refund was raised.
+          const returned = await tx.productUnit.updateMany({
+            where: soldOnSale(r.invoiceId, r.invoice?.salesOrderId, item.productId, serials),
             data:
               item.condition === 'RESELLABLE'
                 ? {
@@ -254,6 +300,7 @@ export class RefundsService {
                   }
                 : { status: 'DAMAGED', warehouseId },
           });
+          if (returned.count !== serials.length) throw new BadRequestException(NOT_SOLD_HERE);
         }
       }
       if (r.method === 'STORE_CREDIT') {

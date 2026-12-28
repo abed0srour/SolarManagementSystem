@@ -73,3 +73,47 @@ describe('refunding from an order', () => {
     await expect(svc.create('u2', dto(60))).resolves.toMatchObject({ totalAmount: 60 });
   });
 });
+
+describe('what a refund may return', () => {
+  const sale = () => {
+    const units = [{ serialNumber: 'A', invoiceId: 'i1' }, { serialNumber: 'B', invoiceId: 'other' }];
+    const count = async ({ where }: any) =>
+      units.filter((u) => where.serialNumber.in.includes(u.serialNumber) && u.invoiceId === where.OR[0].invoiceId).length;
+    const { svc } = refunds();
+    Object.assign((svc as any).prisma, { productUnit: { count } });
+    return (...items: any[]) => svc.create('u2', { invoiceId: 'i1', items });
+  };
+  const line = (quantity: number, serialNumbers?: string[]) => ({ productId: 'p1', quantity, unitPrice: 100, serialNumbers });
+
+  it('counts an item listed on two lines together', async () => {
+    await expect(sale()(line(2), line(1))).rejects.toThrow('exceeds invoiced quantity');
+    await expect(sale()(line(1), line(1))).resolves.toMatchObject({ totalAmount: 200 });
+  });
+
+  it('refuses a serial number from another sale', async () => {
+    await expect(sale()(line(1, ['B']))).rejects.toThrow('not sold on this sale');
+    await expect(sale()(line(1, ['A']))).resolves.toMatchObject({ totalAmount: 100 });
+  });
+
+  it('refuses a serial number listed twice, or more serials than items', async () => {
+    await expect(sale()(line(1, ['A']), line(1, ['A']))).rejects.toThrow('listed twice');
+    await expect(sale()(line(1, ['A', 'C']))).rejects.toThrow('More serial numbers');
+  });
+
+  it('checks the serials again when the refund is completed', async () => {
+    const refund = {
+      id: 'r1',
+      status: 'APPROVED',
+      invoiceId: 'i1',
+      invoice: { salesOrderId: null },
+      items: [{ productId: 'p1', quantity: 1, condition: 'DAMAGED', serialNumbers: ['A'] }],
+    };
+    const tx = {
+      refund: { updateMany: async () => ({ count: 1 }) },
+      productUnit: { updateMany: jest.fn(async () => ({ count: 0 })) },
+    };
+    const prisma = { refund: { findUnique: async () => refund }, $transaction: async (fn: any) => fn(tx) };
+    const svc = new RefundsService(prisma as any, {} as any, {} as any, {} as any, {} as any, {} as any);
+    await expect(svc.complete('u2', 'r1', 'w1')).rejects.toThrow('not sold on this sale');
+  });
+});
