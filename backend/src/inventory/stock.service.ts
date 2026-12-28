@@ -39,21 +39,25 @@ export class StockService {
       update: {},
       create: { productId, warehouseId, quantity: 0 },
     });
-    if (Number(level.quantity) + delta < 0) {
-      const [product, warehouse] = await Promise.all([
+    // The check and the decrement are one statement: a sale running at the same
+    // time waits on this row, then has its condition tested against what is left.
+    // Reading the quantity first and writing afterwards let both of them pass.
+    const changed = await tx.stockLevel.updateMany({
+      where: { id: level.id, ...(delta < 0 ? { quantity: { gte: -delta } } : {}) },
+      data: { quantity: { increment: delta } },
+    });
+    if (!changed.count) {
+      const [current, product, warehouse] = await Promise.all([
+        tx.stockLevel.findUnique({ where: { id: level.id } }),
         tx.product.findUnique({ where: { id: productId } }),
         tx.warehouse.findUnique({ where: { id: warehouseId } }),
       ]);
       throw new BadRequestException(
         `Not enough stock of "${product?.name ?? `product #${productId}`}" in warehouse "${warehouse?.name ?? warehouseId}": ` +
-          `available ${level.quantity}, required ${-delta}. ` +
+          `available ${current?.quantity ?? 0}, required ${-delta}. ` +
           `Receive it through a purchase order or add stock via an inventory adjustment first.`,
       );
     }
-    await tx.stockLevel.update({
-      where: { id: level.id },
-      data: { quantity: { increment: delta } },
-    });
     await tx.stockMovement.create({
       data: {
         productId,
