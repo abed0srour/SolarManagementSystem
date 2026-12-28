@@ -6,6 +6,22 @@ import { NumberingService } from '../common/numbering.service';
 import { calcDocTotals, calcLine, round2 } from '../common/calc';
 import { buildCompositeItems, writeSubItems } from '../common/composite-items';
 
+/** The warranty dates a unit gets when sold on `issueDate`. */
+function warrantyFrom(issueDate: Date, product: { warrantyMonths: number | null; performanceWarrantyMonths: number | null }) {
+  const start = new Date(issueDate);
+  const addMonths = (m: number | null) => {
+    if (!m) return null;
+    const d = new Date(start);
+    d.setMonth(d.getMonth() + m);
+    return d;
+  };
+  return {
+    warrantyStartDate: start,
+    warrantyEndDate: addMonths(product.warrantyMonths),
+    performanceWarrantyEndDate: addMonths(product.performanceWarrantyMonths),
+  };
+}
+
 @Injectable()
 export class InvoicesService {
   constructor(
@@ -278,24 +294,47 @@ export class InvoicesService {
       where: { salesOrderId: invoice.salesOrderId, invoiceId: null, status: 'SOLD' },
       include: { product: { select: { warrantyMonths: true, performanceWarrantyMonths: true } } },
     });
-    const issueDate = new Date(invoice.issueDate);
-    const addMonths = (m: number | null) => {
-      if (!m) return null;
-      const d = new Date(issueDate);
-      d.setMonth(d.getMonth() + m);
-      return d;
-    };
     for (const unit of units) {
       await tx.productUnit.update({
         where: { id: unit.id },
-        data: {
-          invoiceId: invoice.id,
-          warrantyStartDate: issueDate,
-          warrantyEndDate: addMonths(unit.product.warrantyMonths),
-          performanceWarrantyEndDate: addMonths(unit.product.performanceWarrantyMonths),
-        },
+        data: { invoiceId: invoice.id, ...warrantyFrom(invoice.issueDate, unit.product) },
       });
     }
+  }
+
+  /**
+   * Take every serial number off an invoice that no longer counts.
+   *
+   * Units that went out on a sales order stay sold: the goods left with the
+   * order, not with the paper, so they only lose the link and the warranty that
+   * came from it (and move to the order's other invoice if there is one). Units
+   * sold by the invoice itself go back into stock, and are returned so that
+   * restoring the invoice can take them out again.
+   */
+  private async releaseSerials(tx: Prisma.TransactionClient, invoice: { id: string }) {
+    const units = await tx.productUnit.findMany({
+      where: { invoiceId: invoice.id },
+      select: { id: true, salesOrderId: true, status: true },
+    });
+    if (!units.length) return [];
+    const soldHere = units.filter((u) => !u.salesOrderId && u.status === 'SOLD').map((u) => u.id);
+
+    await tx.productUnit.updateMany({
+      where: { id: { in: units.map((u) => u.id) } },
+      data: { invoiceId: null, warrantyStartDate: null, warrantyEndDate: null, performanceWarrantyEndDate: null },
+    });
+    if (soldHere.length) {
+      await tx.productUnit.updateMany({ where: { id: { in: soldHere } }, data: { status: 'IN_STOCK' } });
+    }
+
+    for (const salesOrderId of new Set(units.map((u) => u.salesOrderId).filter((x): x is string => !!x))) {
+      const other = await tx.invoice.findFirst({
+        where: { salesOrderId, id: { not: invoice.id }, deletedAt: null, status: { not: 'CANCELLED' } },
+        orderBy: { createdAt: 'asc' },
+      });
+      if (other) await this.linkOrderSerials(tx, other);
+    }
+    return soldHere;
   }
 
   /** `fromSalesOrder` as part of the caller's transaction. */
@@ -426,10 +465,14 @@ export class InvoicesService {
     const inv = await this.prisma.invoice.findUnique({ relationLoadStrategy: 'join', where: { id }, include: { payments: true } });
     if (!inv) throw new NotFoundException('Invoice not found');
     if (Number(inv.paidAmount) > 0) throw new BadRequestException('Invoice has payments — refund them first');
-    await this.prisma.invoice.update({ where: { id }, data: { status: 'CANCELLED' } });
-    await this.prisma.productUnit.updateMany({
-      where: { invoiceId: id },
-      data: { invoiceId: null, status: 'IN_STOCK', warrantyStartDate: null, warrantyEndDate: null, performanceWarrantyEndDate: null },
+    await this.prisma.$transaction(async (tx) => {
+      // Refused if money arrived since the check above.
+      const cancelled = await tx.invoice.updateMany({
+        where: { id, paidAmount: { lte: 0 } },
+        data: { status: 'CANCELLED' },
+      });
+      if (!cancelled.count) throw new BadRequestException('Invoice has payments — refund them first');
+      await this.releaseSerials(tx, inv);
     });
     await this.audit.log(userId, 'CANCEL', 'Invoice', id, { number: inv.number });
     return { success: true };
@@ -478,20 +521,47 @@ export class InvoicesService {
       );
     }
 
-    await this.prisma.invoice.update({
-      where: { id },
-      data: { deletedAt: new Date() },
+    await this.prisma.$transaction(async (tx) => {
+      const deleted = await tx.invoice.updateMany({ where: { id, deletedAt: null }, data: { deletedAt: new Date() } });
+      if (!deleted.count) throw new BadRequestException('Invoice is already deleted');
+      const releasedUnits = await this.releaseSerials(tx, inv);
+      // Written with the delete, not after it: restoring reads it back.
+      await tx.auditLog.create({
+        data: { userId, action: 'DELETE', entity: 'Invoice', entityId: id, details: { number: inv.number, releasedUnits } },
+      });
     });
-    await this.audit.log(userId, 'DELETE', 'Invoice', id, { number: inv.number });
     return { success: true };
   }
 
   async restore(userId: string, id: string) {
     const inv = await this.prisma.invoice.findUnique({ where: { id } });
     if (!inv) throw new NotFoundException('Invoice not found');
-    await this.prisma.invoice.update({
-      where: { id },
-      data: { deletedAt: null },
+    await this.prisma.$transaction(async (tx) => {
+      const restored = await tx.invoice.updateMany({ where: { id, deletedAt: { not: null } }, data: { deletedAt: null } });
+      if (!restored.count || inv.status === 'CANCELLED') return;
+
+      const deletion = await tx.auditLog.findFirst({
+        where: { entity: 'Invoice', entityId: id, action: 'DELETE' },
+        orderBy: { createdAt: 'desc' },
+      });
+      const ids = (deletion?.details as { releasedUnits?: string[] } | null)?.releasedUnits ?? [];
+      if (ids.length) {
+        const units = await tx.productUnit.findMany({
+          where: { id: { in: ids }, status: 'IN_STOCK', invoiceId: null, salesOrderId: null },
+          include: { product: { select: { warrantyMonths: true, performanceWarrantyMonths: true } } },
+        });
+        if (units.length !== ids.length)
+          throw new BadRequestException(
+            'A serial number on this invoice has been sold or moved since it was deleted, so it cannot be restored',
+          );
+        for (const unit of units) {
+          await tx.productUnit.update({
+            where: { id: unit.id },
+            data: { status: 'SOLD', invoiceId: id, ...warrantyFrom(inv.issueDate, unit.product) },
+          });
+        }
+      }
+      await this.linkOrderSerials(tx, inv);
     });
     await this.audit.log(userId, 'RESTORE', 'Invoice', id, { number: inv.number });
     return { success: true };
