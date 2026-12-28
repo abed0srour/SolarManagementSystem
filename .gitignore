@@ -68,3 +68,6 @@ desktop/pgsql/
 # Desktop installer outputs
 desktop/stage/
 desktop/release/
+
+# Database dumps: never commit
+restore_*.sql
