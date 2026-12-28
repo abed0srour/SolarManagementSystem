@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { ChevronDown, ChevronRight, Package, Plus, Trash2 } from 'lucide-react';
 import { fmtMoney } from '../lib/api';
@@ -48,6 +48,23 @@ export interface LineItem {
 
 export function emptyLine(): LineItem {
   return { product: null, quantity: 1, unitPrice: '', basePrice: 0, costPrice: 0 };
+}
+
+/**
+ * Put a catalogue record on the order: into the first line still waiting for a
+ * product, keeping the quantity typed there, or on a new line if all are taken.
+ */
+export function addProductLine(lines: LineItem[], product: any): LineItem[] {
+  const filled: LineItem = {
+    product,
+    quantity: 1,
+    unitPrice: Number(product.salePrice),
+    basePrice: Number(product.salePrice),
+    costPrice: Number(product.costPrice ?? 0),
+  };
+  const idx = lines.findIndex((l) => !l.isComposite && !l.product);
+  if (idx === -1) return [...lines, filled];
+  return lines.map((l, i) => (i === idx ? { ...filled, quantity: l.quantity || 1 } : l));
 }
 
 export function emptyBundle(): LineItem {
@@ -350,6 +367,8 @@ interface Props {
   lines: LineItem[];
   onChange: (lines: LineItem[]) => void;
   priceField?: 'salePrice' | 'costPrice';
+  /** Extra buttons shown beside "Add line" and "Add bundle". */
+  actions?: ReactNode;
 }
 
 /**
@@ -361,7 +380,7 @@ interface Props {
  * out so an altered price is never silent. The discount then applies on top of
  * whatever unit price the line ended up with.
  */
-export default function LineItemsEditor({ lines, onChange, priceField = 'salePrice' }: Props) {
+export default function LineItemsEditor({ lines, onChange, priceField = 'salePrice', actions }: Props) {
   const t = useTranslations();
   const set = (idx: number, patch: Partial<LineItem>) => onChange(lines.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
 
@@ -489,6 +508,7 @@ export default function LineItemsEditor({ lines, onChange, priceField = 'salePri
           <Button type="button" variant="outline" size="sm" onClick={() => onChange([...lines, emptyBundle()])}>
             <Package /> {t('orders.addBundle')}
           </Button>
+          {actions}
         </div>
         <div className="text-sm font-semibold text-start sm:text-end">
           {t('common.items')}: {fmtMoney(lines.reduce((s, l) => s + lineTotal(l), 0))}

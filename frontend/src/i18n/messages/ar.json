@@ -622,6 +622,8 @@
     "confirmDeleteOrder": "سيُزال هذا الطلب الملغى من القائمة. تبقى فواتيره وحركات المخزون كما هي.",
     "marginPerUnit": "هامش الربح للوحدة",
     "addBundle": "إضافة حزمة",
+    "newService": "خدمة جديدة",
+    "newServiceHint": "تُحفظ في قائمة منتجاتك وتُضاف إلى هذا الطلب. الخدمات ليس لها مخزون.",
     "bundleNamePlaceholder": "اسم الحزمة، مثل مكوّنات الحماية AC و DC",
     "componentPlaceholder": "مكوّن، مثل قاطع DC ‏32A",
     "addComponent": "إضافة مكوّن",

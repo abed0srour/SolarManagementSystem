@@ -622,6 +622,8 @@
     "confirmDeleteOrder": "This cancelled order will be removed from the list. Its invoices and stock history stay intact.",
     "marginPerUnit": "Margin per unit",
     "addBundle": "Add bundle",
+    "newService": "New service",
+    "newServiceHint": "Saved to your catalogue and added to this order. Services carry no stock.",
     "bundleNamePlaceholder": "Package name, e.g. AC & DC Protection Components",
     "componentPlaceholder": "Component, e.g. DC breaker 32A",
     "addComponent": "Add component",

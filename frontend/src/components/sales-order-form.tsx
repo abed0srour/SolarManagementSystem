@@ -4,15 +4,17 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
-import { ArrowLeft, Receipt } from 'lucide-react';
+import { ArrowLeft, Receipt, Wrench } from 'lucide-react';
 import { api, errMsg, fmtMoney } from '../lib/api';
+import { getClaims } from '../lib/auth';
 import { cn } from '../lib/utils';
 import { invalidateCache } from '../lib/cache';
 import { stashPendingSerials, type ScannedUnit } from '../lib/scan-handoff';
 import ConfirmDialog from './confirm-dialog';
 import Field from './form-field';
-import LineItemsEditor, { LineItem, belowCostLines, belowCostLoss, emptyLine, hasInvalidLine, linesFromStored, toItemsPayload } from './line-items-editor';
+import LineItemsEditor, { LineItem, addProductLine, belowCostLines, belowCostLoss, emptyLine, hasInvalidLine, linesFromStored, toItemsPayload } from './line-items-editor';
 import { ClientPicker, WarehousePicker } from './entity-picker';
+import QuickServiceDialog from './quick-service-dialog';
 import { Button } from './ui/button';
 import { Card } from './ui/card';
 import { Input } from './ui/input';
@@ -76,6 +78,25 @@ export default function SalesOrderForm({
   const [notFound, setNotFound] = useState(false);
   const [saving, setSaving] = useState(false);
   const [lossConfirmOpen, setLossConfirmOpen] = useState(false);
+  const [canAddService, setCanAddService] = useState(false);
+  const [serviceOpen, setServiceOpen] = useState(false);
+
+  // Only admins and managers may add to the catalogue. This just decides
+  // whether to show the button; the API checks `catalog.write` itself.
+  useEffect(() => {
+    let cancelled = false;
+    getClaims().then((claims) => {
+      if (cancelled || !claims) return;
+      // An empty list means "the role's defaults", which include catalog.write.
+      const { appRole, permissions } = claims;
+      setCanAddService(
+        ['ADMIN', 'MANAGER'].includes(appRole) && (!permissions.length || permissions.includes('catalog.write')),
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Load warehouses. If exactly 1 exists, auto-assign it on new orders.
   useEffect(() => {
@@ -324,7 +345,17 @@ export default function SalesOrderForm({
       </Section>
 
       <Section title={t('common.items')}>
-        <LineItemsEditor lines={lines} onChange={setLines} />
+        <LineItemsEditor
+          lines={lines}
+          onChange={setLines}
+          actions={
+            canAddService && !locked ? (
+              <Button type="button" variant="outline" size="sm" onClick={() => setServiceOpen(true)}>
+                <Wrench /> {t('orders.newService')}
+              </Button>
+            ) : null
+          }
+        />
         {/* Only meaningful once a bundle exists — otherwise there is nothing to itemise. */}
         {lines.some((l) => l.isComposite) && (
           <label className="mt-4 flex w-fit cursor-pointer items-center gap-2.5 rounded-md border bg-muted/30 px-3 py-2 text-sm transition-colors hover:bg-muted/60">
@@ -364,6 +395,12 @@ export default function SalesOrderForm({
           loss: fmtMoney(belowCostLoss(lines)),
         })}
         onConfirm={save}
+      />
+
+      <QuickServiceDialog
+        open={serviceOpen}
+        onOpenChange={setServiceOpen}
+        onCreated={(product) => setLines((current) => addProductLine(current, product))}
       />
     </div>
   );
