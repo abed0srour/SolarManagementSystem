@@ -60,7 +60,7 @@ enabled = true
 host = "smtp.gmail.com"
 port = 587
 user = "abd.srour313@gmail.com"
-pass = "REMOVED"
+pass = "env(SMTP_PASS)"
 admin_email = "abd.srour313@gmail.com"
 sender_name = "Solar Management System"
 
