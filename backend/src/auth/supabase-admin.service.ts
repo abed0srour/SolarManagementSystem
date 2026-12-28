@@ -100,10 +100,27 @@ export class SupabaseAdminService {
     );
     if (error) throw new BadRequestException(this.readable(error.message));
     // inviteUserByEmail takes no app_metadata, so the tenant is applied straight
-    // after. Without this the trigger would have refused the row for having no
-    // tenant, so the update is not optional bookkeeping.
-    await this.updateAppMetadata(data.user.id, input);
+    // after. Until then the account has no profile and no access.
+    try {
+      await this.updateAppMetadata(data.user.id, input);
+    } catch (err) {
+      await this.discardUnassigned(data.user.id);
+      throw err;
+    }
     return data.user;
+  }
+
+  /**
+   * Remove an invited account that never got a store, so the address can be
+   * invited again. An account that has a profile is left alone.
+   */
+  private async discardUnassigned(userId: string): Promise<void> {
+    try {
+      const profile = await runUnscoped(async () => this.prisma.profile.findUnique({ where: { id: userId } }));
+      if (!profile) await this.deleteUser(userId);
+    } catch (err) {
+      this.logger.warn(`Could not remove unassigned account ${userId}: ${(err as Error).message}`);
+    }
   }
 
   /**
