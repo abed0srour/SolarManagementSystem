@@ -94,6 +94,28 @@ function isBlank(val: unknown): boolean {
   return val === null || val === undefined || (typeof val === 'string' && BLANK.has(val));
 }
 
+/**
+ * Rows of a table that points at itself (bundle parts, product variants), with
+ * each parent ahead of its children so the child's link can be checked.
+ */
+export function parentsFirst(rows: Record<string, any>[], selfColumns: string[]): Record<string, any>[] {
+  if (!selfColumns.length) return rows;
+  const byId = new Map(rows.filter((r) => r.id).map((r) => [String(r.id), r]));
+  const seen = new Set<Record<string, any>>();
+  const ordered: Record<string, any>[] = [];
+  const visit = (row: Record<string, any>) => {
+    if (seen.has(row)) return;
+    seen.add(row);
+    for (const column of selfColumns) {
+      const parent = byId.get(String(row[column]));
+      if (parent) visit(parent);
+    }
+    ordered.push(row);
+  };
+  rows.forEach(visit);
+  return ordered;
+}
+
 export function buildRestoreRow(
   raw: Record<string, unknown>,
   ctx: BuildRowContext,

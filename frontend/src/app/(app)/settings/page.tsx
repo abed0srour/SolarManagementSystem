@@ -62,6 +62,7 @@ export default function SettingsPage() {
   const [csvDaily, setCsvDaily] = useState(true);
   const [restoreLocalOpen, setRestoreLocalOpen] = useState(false);
   const [restoreUploadOpen, setRestoreUploadOpen] = useState(false);
+  const [restoreUndoOpen, setRestoreUndoOpen] = useState(false);
   const [restoreFile, setRestoreFile] = useState<File | null>(null);
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
   const logoInputRef = useRef<HTMLInputElement>(null);
@@ -144,10 +145,10 @@ export default function SettingsPage() {
     }
   };
 
-  const doRestoreLocal = async () => {
+  const runRestore = async (send: () => Promise<{ data: any }>) => {
     setBackupBusy(true);
     try {
-      const { data } = await api.post('/backup/restore/local');
+      const { data } = await send();
       clearCache();
       refreshAllCaches();
       try {
@@ -158,11 +159,13 @@ export default function SettingsPage() {
           }
         }
       } catch {}
-      toast.success(t('settings.restoreDone', { rows: data.rowCount }) || `Restored ${data.rowCount} records across ${data.tableCount} tables!`);
+      toast.success(t('settings.restoreDone', { rows: data.rowCount }));
+      if (data.skippedRows) toast.warning(t('settings.restoreSkipped', { rows: data.skippedRows }), { duration: 10000 });
+      setRestoreFile(null);
       loadBackup();
       setTimeout(() => {
         window.location.href = '/dashboard';
-      }, 800);
+      }, data.skippedRows ? 6000 : 800);
     } catch (e) {
       toast.error(errMsg(e));
       throw e;
@@ -171,35 +174,15 @@ export default function SettingsPage() {
     }
   };
 
+  const doRestoreLocal = () => runRestore(() => api.post('/backup/restore/local'));
+
+  const doRestoreUndo = () => runRestore(() => api.post('/backup/restore/undo'));
+
   const doRestoreUpload = async () => {
     if (!restoreFile) return;
-    setBackupBusy(true);
-    try {
-      const fd = new FormData();
-      fd.append('file', restoreFile);
-      const { data } = await api.post('/backup/restore/upload', fd);
-      clearCache();
-      refreshAllCaches();
-      try {
-        for (let i = window.localStorage.length - 1; i >= 0; i--) {
-          const k = window.localStorage.key(i);
-          if (k && (k.startsWith('sms:') || k.startsWith('solar:') || k.includes('cache'))) {
-            window.localStorage.removeItem(k);
-          }
-        }
-      } catch {}
-      toast.success(t('settings.restoreDone', { rows: data.rowCount }) || `Restored ${data.rowCount} records across ${data.tableCount} tables!`);
-      setRestoreFile(null);
-      loadBackup();
-      setTimeout(() => {
-        window.location.href = '/dashboard';
-      }, 800);
-    } catch (e) {
-      toast.error(errMsg(e));
-      throw e;
-    } finally {
-      setBackupBusy(false);
-    }
+    const fd = new FormData();
+    fd.append('file', restoreFile);
+    await runRestore(() => api.post('/backup/restore/upload', fd));
   };
 
   const saveSetting = async (key: string, value: any) => {
@@ -758,6 +741,21 @@ export default function SettingsPage() {
                   </Button>
                 </div>
 
+                {backup?.hasUndo && (
+                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-xl border bg-muted/20 p-4">
+                    <p className="text-xs text-muted-foreground">{t('settings.undoRestoreHint')}</p>
+                    <Button
+                      variant="outline"
+                      className="shrink-0 gap-1.5"
+                      onClick={() => setRestoreUndoOpen(true)}
+                      disabled={backupBusy}
+                    >
+                      <History className="h-4 w-4" />
+                      <span>{t('settings.undoRestore')}</span>
+                    </Button>
+                  </div>
+                )}
+
                 {/* 2. Upload & Restore from Custom File / ZIP Archive */}
                 <div className="space-y-3 border-t pt-4">
                   <div className="text-sm font-semibold flex items-center gap-2">
@@ -899,6 +897,14 @@ export default function SettingsPage() {
             description={t('settings.restoreConfirm')}
             requireText={t('settings.restoreWord')}
             onConfirm={doRestoreUpload}
+          />
+          <ConfirmDialog
+            open={restoreUndoOpen}
+            onOpenChange={setRestoreUndoOpen}
+            title={t('settings.undoRestore')}
+            description={t('settings.restoreConfirm')}
+            requireText={t('settings.restoreWord')}
+            onConfirm={doRestoreUndo}
           />
         </TabsContent>
       </Tabs>

@@ -85,6 +85,11 @@ export class BackupController {
     return this.service.restoreFromLocal(user.id);
   }
 
+  @Post('restore/undo')
+  undoRestore(@CurrentUser() user: AuthUser) {
+    return this.service.undoRestore(user.id);
+  }
+
   @Post('restore/upload')
   @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 500 * 1024 * 1024 } }))
   restoreUpload(@CurrentUser() user: AuthUser, @UploadedFile() file?: Express.Multer.File) {

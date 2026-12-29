@@ -87,7 +87,9 @@ export class StorageService {
     if (this.useBlob) {
       const found = await this.headBlob(key);
       if (!found) return null;
-      const res = await fetch(found.url);
+      // The URL is cached at the edge and archives are overwritten in place; the
+      // upload time in the query keeps an older copy from being served.
+      const res = await fetch(`${found.url}?v=${new Date(found.uploadedAt).getTime()}`);
       if (!res.ok) return null;
       return Buffer.from(await res.arrayBuffer());
     }

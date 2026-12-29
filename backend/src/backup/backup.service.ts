@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, HttpException, Injectable, Logger, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import { CronJob } from 'cron';
 import { gunzipSync, createGzip } from 'zlib';
@@ -9,7 +9,7 @@ import { AuditService } from '../common/audit.service';
 import { StorageService } from '../common/storage';
 import { isServerless } from '../common/runtime';
 import { requireTenantId, runAsTenant, runUnscoped } from '../common/tenant-context';
-import { buildRestoreRow } from './restore-row';
+import { buildRestoreRow, parentsFirst } from './restore-row';
 import { decryptBackup, encryptBackup, isEncryptedBackup, parseBackupKey } from './backup-crypto';
 
 /**
@@ -22,6 +22,14 @@ import { decryptBackup, encryptBackup, isEncryptedBackup, parseBackupKey } from 
 // silent, and only discovered when someone needed to restore.
 const LATEST_NAME = 'backup.json.gz';
 const PREVIOUS_NAME = 'backup.previous.json.gz';
+// The data as it was before a restore, for "undo". It is written as "pending"
+// first and takes the undo name only once the restore has succeeded, so a failed
+// restore never replaces the copy an earlier one left behind.
+const UNDO_NAME = 'backup.before-restore.json.gz';
+const UNDO_PENDING_NAME = 'backup.before-restore.pending.json.gz';
+
+// A file without these is a partial export: restoring it would erase the rest.
+const REQUIRED_TABLES = ['Product', 'Client', 'Supplier', 'Warehouse', 'SalesOrder', 'Invoice', 'Payment', 'Setting'];
 
 // Rows are streamed to disk in pages rather than loaded all at once, so a
 // table that has grown huge after years of use never blows up process
@@ -199,9 +207,9 @@ export class BackupService implements OnModuleInit {
     return key && !isEncryptedBackup(body) ? encryptBackup(body, key, requireTenantId()) : body;
   }
 
-  /** The latest stored archive, decrypted, or null when there is none. */
-  private async readLatest(): Promise<Buffer | null> {
-    const stored = await this.storage.get(this.key(LATEST_NAME));
+  /** A stored archive (the latest by default), decrypted, or null when there is none. */
+  private async readStored(name = LATEST_NAME): Promise<Buffer | null> {
+    const stored = await this.storage.get(this.key(name));
     if (!stored) return null;
     try {
       return decryptBackup(stored, parseBackupKey(process.env.BACKUP_ENCRYPTION_KEY), requireTenantId());
@@ -355,55 +363,62 @@ export class BackupService implements OnModuleInit {
 
   // ---- Backup ----
 
+  /** The store's data as one gzipped JSON document. */
+  private async snapshot(): Promise<{ body: Buffer; rowCount: number; tableCount: number }> {
+    const order = this.modelOrder();
+    let rowCount = 0;
+
+    // Compressed chunks are collected in memory instead of streamed to a
+    // file. Rows are still read a page at a time, so what accumulates here is
+    // only the gzipped output — a fraction of the database's size.
+    const gzip = createGzip();
+    const chunks: Buffer[] = [];
+    gzip.on('data', (c: Buffer) => chunks.push(c));
+    const donePromise = new Promise<void>((resolve, reject) => {
+      gzip.on('end', () => resolve());
+      gzip.on('error', reject);
+    });
+    gzip.write(`{"meta":${JSON.stringify({ version: BACKUP_FORMAT_VERSION, createdAt: new Date().toISOString() })},"data":{`);
+    for (let i = 0; i < order.length; i++) {
+      const { name, idField } = order[i];
+      const delegate = this.delegate(this.prisma, name);
+      gzip.write(`${JSON.stringify(name)}:[`);
+      let cursor: any;
+      let wroteAny = false;
+      for (;;) {
+        const rows: any[] = await delegate.findMany({
+          take: EXPORT_PAGE_SIZE,
+          ...(cursor !== undefined ? { skip: 1, cursor: { [idField]: cursor } } : {}),
+          orderBy: { [idField]: 'asc' },
+        });
+        if (rows.length === 0) break;
+        for (const row of rows) {
+          gzip.write(wroteAny ? ',' : '');
+          gzip.write(JSON.stringify(row));
+          wroteAny = true;
+        }
+        rowCount += rows.length;
+        cursor = rows[rows.length - 1][idField];
+        if (rows.length < EXPORT_PAGE_SIZE) break;
+      }
+      gzip.write(i === order.length - 1 ? ']' : '],');
+    }
+    gzip.write('}}');
+    gzip.end();
+    await donePromise;
+
+    return { body: Buffer.concat(chunks), rowCount, tableCount: order.length };
+  }
+
   async run(triggeredBy: string) {
     const tenantId = requireTenantId();
     if (this.running.has(tenantId)) throw new BadRequestException('A backup is already running');
     this.running.add(tenantId);
     const start = Date.now();
-    const order = this.modelOrder();
-    let rowCount = 0;
     try {
       // Checked before the export, so a missing key costs nothing but the log row.
       const encryptionKey = this.encryptionKey();
-
-      // Compressed chunks are collected in memory instead of streamed to a
-      // file. Rows are still read a page at a time, so what accumulates here is
-      // only the gzipped output — a fraction of the database's size.
-      const gzip = createGzip();
-      const chunks: Buffer[] = [];
-      gzip.on('data', (c: Buffer) => chunks.push(c));
-      const donePromise = new Promise<void>((resolve, reject) => {
-        gzip.on('end', () => resolve());
-        gzip.on('error', reject);
-      });
-      gzip.write(`{"meta":${JSON.stringify({ version: BACKUP_FORMAT_VERSION, createdAt: new Date().toISOString() })},"data":{`);
-      for (let i = 0; i < order.length; i++) {
-        const { name, idField } = order[i];
-        const delegate = this.delegate(this.prisma, name);
-        gzip.write(`${JSON.stringify(name)}:[`);
-        let cursor: any;
-        let wroteAny = false;
-        for (;;) {
-          const rows: any[] = await delegate.findMany({
-            take: EXPORT_PAGE_SIZE,
-            ...(cursor !== undefined ? { skip: 1, cursor: { [idField]: cursor } } : {}),
-            orderBy: { [idField]: 'asc' },
-          });
-          if (rows.length === 0) break;
-          for (const row of rows) {
-            gzip.write(wroteAny ? ',' : '');
-            gzip.write(JSON.stringify(row));
-            wroteAny = true;
-          }
-          rowCount += rows.length;
-          cursor = rows[rows.length - 1][idField];
-          if (rows.length < EXPORT_PAGE_SIZE) break;
-        }
-        gzip.write(i === order.length - 1 ? ']' : '],');
-      }
-      gzip.write('}}');
-      gzip.end();
-      await donePromise;
+      const { body, rowCount, tableCount } = await this.snapshot();
 
       // Overwrite in place, keeping exactly one prior generation as a safety
       // net against a corrupted/interrupted run — never more than two objects
@@ -411,7 +426,6 @@ export class BackupService implements OnModuleInit {
       //
       // The rotation happens only after the new archive is fully built: if the
       // export throws, the existing backup is still the one in storage.
-      const body = Buffer.concat(chunks);
       // The old archive is sealed on the way across: one written before
       // encryption must not survive as a readable "previous" copy.
       const current = await this.storage.get(this.key(LATEST_NAME));
@@ -427,7 +441,7 @@ export class BackupService implements OnModuleInit {
           status: 'SUCCESS',
           filename: 'backup.json.gz',
           sizeBytes,
-          tableCount: order.length,
+          tableCount,
           rowCount,
           triggeredBy,
           durationMs: Date.now() - start,
@@ -435,8 +449,8 @@ export class BackupService implements OnModuleInit {
       });
       await this.audit.log(triggeredBy === 'SCHEDULER' ? null : triggeredBy, 'BACKUP', 'System', undefined, { rowCount, sizeBytes });
       await this.pruneHistory();
-      this.logger.log(`Backup complete: ${order.length} tables, ${rowCount} rows, ${(sizeBytes / 1024 / 1024).toFixed(2)} MB`);
-      return { success: true, sizeBytes, rowCount, tableCount: order.length };
+      this.logger.log(`Backup complete: ${tableCount} tables, ${rowCount} rows, ${(sizeBytes / 1024 / 1024).toFixed(2)} MB`);
+      return { success: true, sizeBytes, rowCount, tableCount };
     } catch (err: any) {
       await this.prisma.backupLog
         .create({ data: { type: 'BACKUP', status: 'FAILED', error: String(err.message ?? err).slice(0, 1000), triggeredBy, durationMs: Date.now() - start } })
@@ -466,7 +480,8 @@ export class BackupService implements OnModuleInit {
       this.getSchedule(),
     ]);
     const hasLocalFile = !!(await this.storage.stat(this.key(LATEST_NAME)));
-    return { lastBackup, lastRestore, history, schedule, hasLocalFile };
+    const hasUndo = !!(await this.storage.stat(this.key(UNDO_NAME)));
+    return { lastBackup, lastRestore, history, schedule, hasLocalFile, hasUndo };
   }
 
   // ---- Schedule ----
@@ -532,7 +547,7 @@ export class BackupService implements OnModuleInit {
    * blob storage and has no path on this machine.
    */
   async downloadBody(): Promise<Buffer> {
-    const buffer = await this.readLatest();
+    const buffer = await this.readStored();
     if (!buffer) throw new BadRequestException('No backup has been taken yet');
     return buffer;
   }
@@ -552,8 +567,15 @@ export class BackupService implements OnModuleInit {
   // ---- Restore ----
 
   async restoreFromLocal(userId: string) {
-    const buffer = await this.readLatest();
+    const buffer = await this.readStored();
     if (!buffer) throw new BadRequestException('No stored backup to restore from');
+    return this.restoreFromBuffer(userId, buffer);
+  }
+
+  /** Put back the data as it was before the last successful restore. */
+  async undoRestore(userId: string) {
+    const buffer = await this.readStored(UNDO_NAME);
+    if (!buffer) throw new BadRequestException('There is no restore to undo');
     return this.restoreFromBuffer(userId, buffer);
   }
 
@@ -625,6 +647,14 @@ export class BackupService implements OnModuleInit {
       throw new BadRequestException('This backup was made by a newer version of the system and cannot be restored here');
     }
 
+    const missing = REQUIRED_TABLES.filter((name) => !Array.isArray(parsed.data[name]));
+    if (missing.length) {
+      this.running.delete(tenantId);
+      throw new BadRequestException(
+        `This file is not a complete backup (missing: ${missing.join(', ')}). Nothing was changed.`,
+      );
+    }
+
     const order = this.modelOrder();
     let rowCount = 0;
     let tableCount = 0;
@@ -654,6 +684,18 @@ export class BackupService implements OnModuleInit {
       // the wrong trade.
       const fallbackUserId = insertedIdsByModel.get('User')?.has(userId) ? userId : null;
 
+      // Saved before anything is deleted; no copy, no restore.
+      let safetyCopy: Buffer;
+      try {
+        const encryptionKey = this.encryptionKey();
+        safetyCopy = this.seal((await this.snapshot()).body, encryptionKey);
+        await this.storage.put(this.key(UNDO_PENDING_NAME), safetyCopy, 'application/octet-stream');
+      } catch (err: any) {
+        throw new ServiceUnavailableException(
+          `Restore did not start: a safety copy of the current data could not be saved. ${err.message}`,
+        );
+      }
+
       await this.prisma.$transaction(
         async (tx) => {
           // Children before parents for clean delete
@@ -678,8 +720,12 @@ export class BackupService implements OnModuleInit {
             const rawRows: any[] = parsed.data[name] ?? [];
             if (!rawRows.length) continue;
 
+            const selfColumns = [...relationFieldMap].filter(([, target]) => target === name).map(([column]) => column);
+            const tableIdSet = insertedIdsByModel.get(name) ?? new Set<string>();
+            insertedIdsByModel.set(name, tableIdSet);
+
             const validRows: any[] = [];
-            for (const row of rawRows) {
+            for (const row of parentsFirst(rawRows, selfColumns)) {
               const outcome = buildRestoreRow(row as Record<string, unknown>, {
                 fieldMap: fieldMap as any,
                 relationFieldMap,
@@ -693,22 +739,32 @@ export class BackupService implements OnModuleInit {
                 continue;
               }
               validRows.push(outcome.row);
+              if (outcome.row.id) tableIdSet.add(String(outcome.row.id));
             }
 
-            if (!validRows.length) continue;
+            if (!validRows.length) {
+              throw new BadRequestException(
+                `Restore cancelled, nothing was changed: none of the ${rawRows.length} ${name} row(s) in the file could be matched to this database. First problems: ${skipReasons.slice(0, 5).join('; ')}`,
+              );
+            }
             tableCount++;
 
             const delegate = this.delegate(tx, name);
-            const tableIdSet = insertedIdsByModel.get(name) ?? new Set<string>();
             for (let i = 0; i < validRows.length; i += RESTORE_CHUNK_SIZE) {
               const chunk = validRows.slice(i, i + RESTORE_CHUNK_SIZE);
-              await delegate.createMany({ data: chunk, skipDuplicates: true });
-              for (const r of chunk) {
-                if (r.id) tableIdSet.add(String(r.id));
+              const { count } = await delegate.createMany({ data: chunk, skipDuplicates: true });
+              if (count !== chunk.length) {
+                throw new BadRequestException(
+                  `Restore cancelled, nothing was changed: the database refused ${chunk.length - count} ${name} row(s) as duplicates of rows that already exist.`,
+                );
               }
-              rowCount += chunk.length;
+              rowCount += count;
             }
-            insertedIdsByModel.set(name, tableIdSet);
+          }
+
+          // Thrown inside the transaction, so the deletes above are undone.
+          if (rowCount === 0) {
+            throw new BadRequestException('Restore cancelled, nothing was changed: the file has no rows.');
           }
 
           // Restore local settings
@@ -723,31 +779,28 @@ export class BackupService implements OnModuleInit {
         { timeout: RESTORE_TIMEOUT_MS, maxWait: RESTORE_MAX_WAIT_MS },
       );
 
-      // A restore that inserted nothing is a failure, whatever the file
-      // contained. Reporting it as success is how an unusable backup goes
-      // unnoticed until the day it is actually needed.
-      if (rowCount === 0) {
-        const detail = skipReasons.length ? ` First problems: ${skipReasons.slice(0, 5).join('; ')}` : '';
-        throw new BadRequestException(
-          `Restore added no rows. ${skippedRows} row(s) in the file could not be matched to this database.${detail}`,
-        );
+      // The data is restored from here on: nothing below may report it as failed.
+      try {
+        await this.storage.put(this.key(UNDO_NAME), safetyCopy, 'application/octet-stream');
+        await this.prisma.backupLog.create({
+          data: { type: 'RESTORE', status: 'SUCCESS', tableCount, rowCount, triggeredBy: userId, durationMs: Date.now() - start },
+        });
+        await this.audit.log(userId, 'RESTORE', 'System', undefined, { rowCount, tableCount, skippedRows });
+      } catch (err: any) {
+        this.logger.error(`Restore succeeded but could not be recorded: ${err.message}`);
       }
-
-      await this.prisma.backupLog.create({
-        data: { type: 'RESTORE', status: 'SUCCESS', tableCount, rowCount, triggeredBy: userId, durationMs: Date.now() - start },
-      });
-      await this.audit.log(userId, 'RESTORE', 'System', undefined, { rowCount, tableCount, skippedRows });
       this.logger.warn(
         `Restore complete: ${tableCount} tables, ${rowCount} rows restored by ${userId}` +
-          (skippedRows ? ` (${skippedRows} row(s) skipped)` : ''),
+          (skippedRows ? ` (${skippedRows} row(s) skipped: ${skipReasons.join('; ')})` : ''),
       );
       return { success: true, rowCount, tableCount, skippedRows };
     } catch (err: any) {
       await this.prisma.backupLog
-        .create({ data: { type: 'RESTORE', status: 'FAILED', error: String(err.message ?? err).slice(0, 1000), triggeredBy: userId, durationMs: Date.now() - start } })
+        .create({ data: { type: 'RESTORE', status: 'FAILED', error: String(err.message ?? err).slice(-1000), triggeredBy: userId, durationMs: Date.now() - start } })
         .catch(() => {});
       this.logger.error(`Restore failed: ${err.message}`);
-      throw err;
+      if (err instanceof HttpException) throw err;
+      throw new BadRequestException('Restore failed and was rolled back, so your data is as it was. The reason is in the backup history.');
     } finally {
       this.running.delete(tenantId);
     }
