@@ -1305,6 +1305,7 @@ export class SalesOrdersService {
       // the stock back and voids the invoices. Deleting straight from CONFIRMED
       // would drop the order while its goods stayed out of inventory.
       blockedReason: so.status === 'CANCELLED' ? undefined : 'NOT_CANCELLED',
+      archivable: so.status === 'CANCELLED',
     };
   }
 
@@ -1326,11 +1327,10 @@ export class SalesOrdersService {
 
     const counts = await this.orderUsage(id);
     if (!isUnused(counts)) {
-      const used = usedBy(counts);
-      const parts = Object.entries(used).map(([k, v]) => `${v} ${k}`);
-      throw new BadRequestException(
-        `Cannot delete sales order "${so.number}" because it has existing relations (${parts.join(', ')}).`,
-      );
+      // Only the order leaves the list; what points at it is left as it is.
+      await this.prisma.salesOrder.update({ where: { id }, data: { deletedAt: new Date() } });
+      await this.audit.log(userId, 'ARCHIVE', 'SalesOrder', id, { number: so.number });
+      return { success: true, mode: 'ARCHIVED', usedBy: usedBy(counts) };
     }
 
     // Items cascade with the order.

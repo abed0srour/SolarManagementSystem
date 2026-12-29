@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
-import { Plus, CheckCircle2, Truck, XCircle, Undo2, Pencil, FileDown, MessageCircle, Banknote, CreditCard, Trash2, RotateCcw, ScanLine, AlertTriangle, Receipt, Lock } from 'lucide-react';
+import { Plus, CheckCircle2, Truck, XCircle, Undo2, Pencil, FileDown, MessageCircle, Banknote, CreditCard, Archive, RotateCcw, ScanLine, AlertTriangle, Receipt, Lock } from 'lucide-react';
 import { api, errMsg, fmtMoney, fmtDate, downloadFile } from '../../../lib/api';
 import { payOnce } from '../../../lib/pay-once';
 import { cn } from '../../../lib/utils';
@@ -421,8 +421,8 @@ export default function SalesOrdersPage() {
                   order that was cancelled rather than refunded away.
                 */}
                 {!archived && r.status === 'CANCELLED' && (
-                  <Button variant="ghost" size="icon" className="h-8 w-8 text-red-600 dark:text-red-400" title={t('common.delete')} onClick={(e) => { e.stopPropagation(); setDeleteTarget(r); }}>
-                    <Trash2 />
+                  <Button variant="ghost" size="icon" className="h-8 w-8 text-red-600 dark:text-red-400" title={t('common.archive')} onClick={(e) => { e.stopPropagation(); setDeleteTarget(r); }}>
+                    <Archive />
                   </Button>
                 )}
                 {archived && (

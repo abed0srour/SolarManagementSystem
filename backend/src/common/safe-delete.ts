@@ -43,6 +43,11 @@ export interface UsageReport {
    * would offer Archive and only discover the refusal after the user confirmed.
    */
   blockedReason?: string;
+  /**
+   * Set when a used record can be archived instead. Without it the dialog
+   * treats `used` as a refusal.
+   */
+  archivable?: boolean;
 }
 
 export interface SafeDeleteResult {

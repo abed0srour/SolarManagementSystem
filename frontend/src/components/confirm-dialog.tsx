@@ -30,7 +30,7 @@ export default function ConfirmDialog({ open, onOpenChange, title, description, 
   const t = useTranslations();
   const [busy, setBusy] = useState(false);
   const [typed, setTyped] = useState('');
-  const [usage, setUsage] = useState<{ used: boolean; usedBy: Record<string, number>; blockedReason?: string } | null>(null);
+  const [usage, setUsage] = useState<{ used: boolean; usedBy: Record<string, number>; blockedReason?: string; archivable?: boolean } | null>(null);
   const [checking, setChecking] = useState(false);
 
   useEffect(() => {
@@ -62,12 +62,16 @@ export default function ConfirmDialog({ open, onOpenChange, title, description, 
 
   /** Unused records are deleted outright, so the archive ceremony is skipped. */
   const canDelete = usage !== null && !usage.used && !blockedReason;
+  /** Used, but the server will archive it rather than refuse. */
+  const canArchive = !!usage?.used && !!usage.archivable && !blockedReason;
+  const refused = !!usage?.used && !canArchive;
 
   const entered = typed.trim();
   // A deletable record needs no typed confirmation — there is no history to lose.
-  const blocked = !canDelete && !!requireText && entered !== requireText;
+  // Archiving can be undone, so it needs no typed confirmation either.
+  const blocked = !canDelete && !canArchive && !!requireText && entered !== requireText;
   // Only flag a mismatch once something has been typed — an empty box is not an error.
-  const mismatch = !canDelete && !!requireText && entered.length > 0 && entered !== requireText;
+  const mismatch = !canDelete && !canArchive && !!requireText && entered.length > 0 && entered !== requireText;
 
   const run = async () => {
     if (busy || blocked) return;
@@ -100,26 +104,30 @@ export default function ConfirmDialog({ open, onOpenChange, title, description, 
             <span
               className={cn(
                 'mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full',
-                destructive ? 'bg-destructive/10 text-destructive' : 'bg-primary/10 text-primary',
+                destructive && !canArchive ? 'bg-destructive/10 text-destructive' : 'bg-primary/10 text-primary',
               )}
             >
               <AlertTriangle className="h-[18px] w-[18px]" />
             </span>
             <div className="space-y-1.5">
-              <DialogTitle>{canDelete ? t('common.deleteTitle') : (title ?? t('common.confirmTitle'))}</DialogTitle>
+              <DialogTitle>
+                {canDelete ? t('common.deleteTitle') : canArchive ? t('common.archiveTitle') : (title ?? t('common.confirmTitle'))}
+              </DialogTitle>
               <DialogDescription>
                 {checking
                   ? t('common.loading')
                   : blockedReason
                     ? t('common.blocked.' + blockedReason)
-                    : usage?.used
+                    : canArchive
+                      ? t('common.archiveDescription')
+                    : refused
                       ? t('common.hasRelationsBlocked')
                       : canDelete
                         ? t('common.deleteForeverDescription')
                         : (description ?? t('common.confirmDelete'))}
               </DialogDescription>
               {/* Say exactly what is holding the record back from deletion. */}
-              {usage?.used && Object.keys(usage.usedBy).length > 0 && (
+              {refused && usage && Object.keys(usage.usedBy).length > 0 && (
                 <div className="rounded-md bg-destructive/10 border border-destructive/20 p-2.5 text-xs text-destructive font-medium">
                   {t('common.usedBy')}: {Object.entries(usage.usedBy).map(([k, n]) => `${k} (${n})`).join(', ')}
                 </div>
@@ -162,7 +170,7 @@ export default function ConfirmDialog({ open, onOpenChange, title, description, 
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
             {t('common.cancel')}
           </Button>
-          <Button variant={destructive ? 'destructive' : 'default'} disabled={busy || blocked || checking || !!blockedReason || (usage !== null && usage.used)} onClick={run}>
+          <Button variant={destructive && !canArchive ? 'destructive' : 'default'} disabled={busy || blocked || checking || !!blockedReason || refused} onClick={run}>
             {busy ? t('common.loading') : canDelete ? t('common.deleteForever') : t('common.confirm')}
           </Button>
         </DialogFooter>

@@ -163,6 +163,8 @@
     "archive": "Archive",
     "archived": "Archive",
     "archivedToast": "Moved to the archive — restore it any time from the Archive view",
+    "archiveTitle": "Archive this record?",
+    "archiveDescription": "It leaves the list and nothing is deleted. You can restore it from the Archive view.",
     "back": "Back",
     "batchDelete": "Batch delete",
     "blocked": {
