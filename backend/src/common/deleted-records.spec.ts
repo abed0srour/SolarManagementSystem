@@ -33,9 +33,9 @@ describe('deleted records are left out of totals', () => {
   it('cash flow ignores a deleted payment', async () => {
     const { prisma } = stubPrisma({
       payment: [
-        { direction: 'INCOMING', amount: 100, paymentDate: new Date('2026-01-01'), deletedAt: null },
-        { direction: 'INCOMING', amount: 70, paymentDate: new Date('2026-01-01'), deletedAt: deleted },
-        { direction: 'OUTGOING', amount: 30, paymentDate: new Date('2026-01-01'), deletedAt: deleted },
+        { direction: 'INCOMING', method: 'CASH', amount: 100, paymentDate: new Date('2026-01-01'), deletedAt: null },
+        { direction: 'INCOMING', method: 'CASH', amount: 70, paymentDate: new Date('2026-01-01'), deletedAt: deleted },
+        { direction: 'OUTGOING', method: 'CASH', amount: 30, paymentDate: new Date('2026-01-01'), deletedAt: deleted },
       ],
     });
 
