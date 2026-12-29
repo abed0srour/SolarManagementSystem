@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Header, Param, Patch, Post, Query, Res } from '@nestjs/common';
 import { Response } from 'express';
 import { Type } from 'class-transformer';
-import { IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Min, ValidateNested } from 'class-validator';
+import { IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Min, ValidateNested } from 'class-validator';
 import { PurchaseOrdersService } from './purchase-orders.service';
 import { InvoicePdfService } from '../invoices/invoice-pdf.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
@@ -111,6 +111,11 @@ class StatusDto {
 }
 
 class PayDto {
+  /** Sent again unchanged on a retry, so the payment is recorded once. */
+  @IsOptional()
+  @IsUUID()
+  requestId?: string;
+
   @IsNumber()
   @Min(0.01)
   amount: number;

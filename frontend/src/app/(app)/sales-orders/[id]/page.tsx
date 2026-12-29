@@ -21,6 +21,7 @@ import {
   StickyNote,
 } from 'lucide-react';
 import { api, errMsg, fmtMoney, fmtDate, downloadFile, printPdf } from '../../../../lib/api';
+import { payOnce } from '../../../../lib/pay-once';
 import { cn } from '../../../../lib/utils';
 import StatusChip from '../../../../components/status-chip';
 import ConfirmDialog from '../../../../components/confirm-dialog';
@@ -152,12 +153,15 @@ export default function SalesOrderDetailPage() {
 
   const doPay = async () => {
     try {
-      await api.post(`/sales-orders/${so.id}/pay`, {
-        amount: Number(payForm.amount),
-        method: payForm.method,
-        reference: payForm.reference || undefined,
-        paymentDate: payForm.paymentDate || undefined,
-      });
+      await payOnce(`order:${so.id}`, (requestId) =>
+        api.post(`/sales-orders/${so.id}/pay`, {
+          requestId,
+          amount: Number(payForm.amount),
+          method: payForm.method,
+          reference: payForm.reference || undefined,
+          paymentDate: payForm.paymentDate || undefined,
+        }),
+      );
       toast.success(t('common.saved'));
       setPayOpen(false);
       load();

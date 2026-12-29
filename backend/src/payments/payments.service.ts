@@ -6,6 +6,7 @@ import { NumberingService } from '../common/numbering.service';
 import { InvoicesService } from '../invoices/invoices.service';
 import { dateWhere } from '../common/date-range';
 import { round2 } from '../common/calc';
+import { assertSameRequest, recordOnce } from '../common/repeat-payment';
 
 @Injectable()
 export class PaymentsService {
@@ -119,9 +120,28 @@ export class PaymentsService {
   }
 
   async create(userId: string, dto: any) {
-    const payment = await this.prisma.$transaction((tx) => this.createIn(tx, userId, dto));
-    await this.logCreated(userId, payment);
-    return this.findOne(payment.id);
+    return recordOnce(
+      () => this.repeatOf(dto),
+      async () => {
+        const payment = await this.prisma.$transaction((tx) => this.createIn(tx, userId, { ...dto, id: dto.requestId }));
+        await this.logCreated(userId, payment);
+        return this.findOne(payment.id);
+      },
+    );
+  }
+
+  /** The payment this request already made, if it is a retry. */
+  private async repeatOf(dto: any) {
+    if (!dto.requestId) return null;
+    const p = await this.prisma.payment.findUnique({ where: { id: dto.requestId } });
+    if (!p) return null;
+    const same =
+      p.direction === dto.direction &&
+      p.method === dto.method &&
+      (p.invoiceId ?? undefined) === (dto.invoiceId || undefined) &&
+      (['clientId', 'supplierId', 'purchaseOrderId'] as const).every((k) => !dto[k] || p[k] === dto[k]);
+    assertSameRequest([p], dto.amount, same);
+    return this.findOne(p.id);
   }
 
   /** The audit entry for a payment; written once its transaction has committed. */
@@ -207,6 +227,8 @@ export class PaymentsService {
     const number = await this.numbering.next('PAYMENT', tx);
     const p = await tx.payment.create({
       data: {
+        // Set by this service only; the request body cannot carry it.
+        ...(dto.id ? { id: dto.id } : {}),
         number,
         direction: dto.direction,
         invoiceId: dto.invoiceId,

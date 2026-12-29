@@ -2,7 +2,7 @@
 import type { Response } from 'express';
 import { InvoicePdfService } from '../invoices/invoice-pdf.service';
 import { Type } from 'class-transformer';
-import { IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Min, MinLength, ValidateNested } from 'class-validator';
+import { IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Min, MinLength, ValidateNested } from 'class-validator';
 import { SalesOrdersService } from './sales-orders.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
 import { LineItemDto } from '../common/line-item.dto';
@@ -130,6 +130,11 @@ class DeliverDto {
 }
 
 class PayDto {
+  /** Sent again unchanged on a retry, so the payment is recorded once. */
+  @IsOptional()
+  @IsUUID()
+  requestId?: string;
+
   @IsNumber()
   @Min(0.01)
   amount: number;

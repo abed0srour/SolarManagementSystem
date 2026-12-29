@@ -9,6 +9,7 @@ import { dateWhere } from '../common/date-range';
 import { applyWeightedAverageCost } from '../common/costing';
 import { isFullyReceived, receiptDiscrepancies } from '../common/receiving';
 import { isUnused, SafeDeleteResult, UsageReport, usedBy } from '../common/safe-delete';
+import { assertSameRequest, recordOnce } from '../common/repeat-payment';
 
 /**
  * Money left stranded by re-pricing an order below what has been paid on it.
@@ -426,7 +427,27 @@ export class PurchaseOrdersService {
   async pay(
     userId: string,
     id: string,
-    dto: { amount: number; method: string; reference?: string; notes?: string; paymentDate?: string },
+    dto: { amount: number; method: string; reference?: string; notes?: string; paymentDate?: string; requestId?: string },
+  ) {
+    return recordOnce(
+      () => this.repeatOfPayment(id, dto),
+      () => this.recordPayment(userId, id, dto),
+    );
+  }
+
+  /** The order as it stands, if this request has already paid it. */
+  private async repeatOfPayment(id: string, dto: { amount: number; method: string; requestId?: string }) {
+    if (!dto.requestId) return null;
+    const p = await this.prisma.payment.findUnique({ where: { id: dto.requestId } });
+    if (!p) return null;
+    assertSameRequest([p], dto.amount, p.method === dto.method && p.purchaseOrderId === id);
+    return this.findOne(id);
+  }
+
+  private async recordPayment(
+    userId: string,
+    id: string,
+    dto: { amount: number; method: string; reference?: string; notes?: string; paymentDate?: string; requestId?: string },
   ) {
     const po = await this.prisma.purchaseOrder.findUnique({ where: { id } });
     if (!po) throw new NotFoundException('Purchase order not found');
@@ -449,6 +470,7 @@ export class PurchaseOrdersService {
         throw new BadRequestException(`Payment exceeds remaining balance (${left.toFixed(2)})`);
       await tx.payment.create({
         data: {
+          id: dto.requestId,
           number,
           direction: 'OUTGOING',
           purchaseOrderId: po.id,

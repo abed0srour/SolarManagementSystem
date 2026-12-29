@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { Banknote, Eye, ShoppingCart } from 'lucide-react';
 import { api, errMsg, fmtMoney, fmtDate } from '../../../../../lib/api';
+import { payOnce } from '../../../../../lib/pay-once';
 import StatusChip from '../../../../../components/status-chip';
 import Field from '../../../../../components/form-field';
 import { Button } from '../../../../../components/ui/button';
@@ -39,12 +40,15 @@ export default function ClientOrdersPage() {
 
   const doPay = async () => {
     try {
-      await api.post(`/sales-orders/${payFor.id}/pay`, {
-        amount: Number(payForm.amount),
-        method: payForm.method,
-        reference: payForm.reference || undefined,
-        paymentDate: payForm.paymentDate || undefined,
-      });
+      await payOnce(`order:${payFor.id}`, (requestId) =>
+        api.post(`/sales-orders/${payFor.id}/pay`, {
+          requestId,
+          amount: Number(payForm.amount),
+          method: payForm.method,
+          reference: payForm.reference || undefined,
+          paymentDate: payForm.paymentDate || undefined,
+        }),
+      );
       toast.success(t('common.saved'));
       setPayFor(null);
       load();

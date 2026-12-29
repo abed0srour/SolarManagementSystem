@@ -7,6 +7,7 @@ import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { Plus, CheckCircle2, Truck, XCircle, Undo2, Pencil, FileDown, MessageCircle, Banknote, CreditCard, Trash2, RotateCcw, ScanLine, AlertTriangle, Receipt, Lock } from 'lucide-react';
 import { api, errMsg, fmtMoney, fmtDate, downloadFile } from '../../../lib/api';
+import { payOnce } from '../../../lib/pay-once';
 import { cn } from '../../../lib/utils';
 import { openWhatsApp, waMoney } from '../../../lib/whatsapp';
 import DataTable from '../../../components/data-table';
@@ -63,12 +64,15 @@ export default function SalesOrdersPage() {
 
   const doPay = async () => {
     try {
-      await api.post(`/sales-orders/${payFor.id}/pay`, {
-        amount: Number(payForm.amount),
-        method: payForm.method,
-        reference: payForm.reference || undefined,
-        paymentDate: payForm.paymentDate || undefined,
-      });
+      await payOnce(`order:${payFor.id}`, (requestId) =>
+        api.post(`/sales-orders/${payFor.id}/pay`, {
+          requestId,
+          amount: Number(payForm.amount),
+          method: payForm.method,
+          reference: payForm.reference || undefined,
+          paymentDate: payForm.paymentDate || undefined,
+        }),
+      );
       toast.success(t('common.saved'));
       setPayFor(null);
       setRefreshKey((k) => k + 1);

@@ -7,6 +7,7 @@ import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { Plus, PackageCheck, Banknote, CreditCard, Undo2, XCircle, Trash2, RotateCcw, Printer } from 'lucide-react';
 import { api, errMsg, fmtMoney, fmtDate, printPdf } from '../../../lib/api';
+import { payOnce } from '../../../lib/pay-once';
 import DataTable from '../../../components/data-table';
 import DateRangeFilter, { EMPTY_RANGE, DateRangeValue, rangeParams } from '../../../components/date-range-filter';
 import ConfirmDialog from '../../../components/confirm-dialog';
@@ -53,13 +54,16 @@ export default function PurchaseOrdersPage() {
 
   const doPay = async () => {
     try {
-      await api.post(`/purchase-orders/${payFor.id}/pay`, {
-        amount: Number(payForm.amount),
-        method: payForm.method,
-        reference: payForm.reference || undefined,
-        notes: payForm.notes || undefined,
-        paymentDate: payForm.paymentDate || undefined,
-      });
+      await payOnce(`po:${payFor.id}`, (requestId) =>
+        api.post(`/purchase-orders/${payFor.id}/pay`, {
+          requestId,
+          amount: Number(payForm.amount),
+          method: payForm.method,
+          reference: payForm.reference || undefined,
+          notes: payForm.notes || undefined,
+          paymentDate: payForm.paymentDate || undefined,
+        }),
+      );
       toast.success(t('common.saved'));
       setPayFor(null);
       setRefreshKey((k) => k + 1);

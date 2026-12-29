@@ -7,6 +7,7 @@ import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { Plus, Trash2, X } from 'lucide-react';
 import { api, errMsg, fmtMoney, fmtDate } from '../../../lib/api';
+import { payOnce } from '../../../lib/pay-once';
 import DataTable from '../../../components/data-table';
 import DateRangeFilter, { EMPTY_RANGE, DateRangeValue, rangeParams } from '../../../components/date-range-filter';
 import ConfirmDialog from '../../../components/confirm-dialog';
@@ -47,20 +48,23 @@ export default function PaymentsPage() {
 
   const save = async () => {
     try {
-      await api.post('/payments', {
-        direction: form.direction ?? 'INCOMING',
-        invoiceId: form.invoice?.id,
-        clientId: form.client?.id,
-        supplierId: form.supplier?.id,
-        // What settles the order. Without it the payment was recorded but paid
-        // nothing off, and the supplier kept showing a balance already cleared.
-        purchaseOrderId: form.purchaseOrder?.id,
-        method: form.method ?? 'CASH',
-        amount: Number(form.amount),
-        paymentDate: form.paymentDate || undefined,
-        reference: form.reference || undefined,
-        notes: form.notes || undefined,
-      });
+      await payOnce(`new:${form.direction ?? 'INCOMING'}:${form.invoice?.id ?? form.purchaseOrder?.id ?? form.client?.id ?? form.supplier?.id ?? ''}`, (requestId) =>
+        api.post('/payments', {
+          requestId,
+          direction: form.direction ?? 'INCOMING',
+          invoiceId: form.invoice?.id,
+          clientId: form.client?.id,
+          supplierId: form.supplier?.id,
+          // What settles the order. Without it the payment was recorded but paid
+          // nothing off, and the supplier kept showing a balance already cleared.
+          purchaseOrderId: form.purchaseOrder?.id,
+          method: form.method ?? 'CASH',
+          amount: Number(form.amount),
+          paymentDate: form.paymentDate || undefined,
+          reference: form.reference || undefined,
+          notes: form.notes || undefined,
+        }),
+      );
       toast.success(t('common.saved'));
       setOpen(false);
       setRefreshKey((k) => k + 1);

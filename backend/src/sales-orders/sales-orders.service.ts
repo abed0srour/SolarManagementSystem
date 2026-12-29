@@ -15,6 +15,7 @@ import { assertCustomLines, isCustomLine } from './custom-items';
 import { describeSerialMismatches, serialMismatches } from './serial-requirements';
 import { netStockOut } from './stock-out';
 import { SafeDeleteResult, UsageReport, isUnused, usedBy } from '../common/safe-delete';
+import { paymentPartId, paymentPartIds, assertSameRequest, recordOnce } from '../common/repeat-payment';
 
 /**
  * Whether an order's active invoices still add up to what the order says.
@@ -1021,7 +1022,31 @@ export class SalesOrdersService {
   async pay(
     userId: string,
     id: string,
-    dto: { amount: number; method: string; reference?: string; notes?: string; paymentDate?: string },
+    dto: { amount: number; method: string; reference?: string; notes?: string; paymentDate?: string; requestId?: string },
+  ) {
+    return recordOnce(
+      () => this.repeatOfPayment(id, dto),
+      () => this.recordPayment(userId, id, dto),
+    );
+  }
+
+  /** The order as it stands, if this request has already paid it. */
+  private async repeatOfPayment(id: string, dto: { amount: number; method: string; requestId?: string }) {
+    if (!dto.requestId) return null;
+    const recorded = await this.prisma.payment.findMany({
+      where: { id: { in: paymentPartIds(dto.requestId) } },
+      include: { invoice: { select: { salesOrderId: true } } },
+    });
+    if (!recorded.length) return null;
+    const same = recorded.every((p) => p.method === dto.method && p.invoice?.salesOrderId === id);
+    assertSameRequest(recorded, dto.amount, same);
+    return this.findOne(id);
+  }
+
+  private async recordPayment(
+    userId: string,
+    id: string,
+    dto: { amount: number; method: string; reference?: string; notes?: string; paymentDate?: string; requestId?: string },
   ) {
     // One transaction for the whole payment: either all of it is recorded or none.
     const done = await this.prisma.$transaction(async (tx) => {
@@ -1074,6 +1099,7 @@ export class SalesOrdersService {
         const slice = Math.min(remaining, round2(Number(inv.total) - Number(inv.paidAmount)));
         payments.push(
           await this.payments.createIn(tx, userId, {
+            id: dto.requestId && paymentPartId(dto.requestId, payments.length),
             direction: 'INCOMING',
             invoiceId: inv.id,
             clientId: so.clientId,

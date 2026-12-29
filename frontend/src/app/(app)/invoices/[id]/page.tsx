@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { Printer, FileDown, MessageCircle, CreditCard, CalendarClock, XCircle, Plus, Trash2 } from 'lucide-react';
 import { api, errMsg, fmtMoney, fmtDate, downloadFile } from '../../../../lib/api';
+import { payOnce } from '../../../../lib/pay-once';
 import { openWhatsApp, waMoney } from '../../../../lib/whatsapp';
 import StatusChip from '../../../../components/status-chip';
 import ConfirmDialog from '../../../../components/confirm-dialog';
@@ -49,14 +50,17 @@ export default function InvoiceDetailPage() {
 
   const recordPayment = async () => {
     try {
-      await api.post('/payments', {
-        direction: inv.type === 'SALE' ? 'INCOMING' : 'OUTGOING',
-        invoiceId: inv.id,
-        method: payForm.method ?? 'CASH',
-        amount: Number(payForm.amount),
-        paymentDate: payForm.paymentDate || undefined,
-        reference: payForm.reference || undefined,
-      });
+      await payOnce(`invoice:${inv.id}`, (requestId) =>
+        api.post('/payments', {
+          requestId,
+          direction: inv.type === 'SALE' ? 'INCOMING' : 'OUTGOING',
+          invoiceId: inv.id,
+          method: payForm.method ?? 'CASH',
+          amount: Number(payForm.amount),
+          paymentDate: payForm.paymentDate || undefined,
+          reference: payForm.reference || undefined,
+        }),
+      );
       toast.success(t('common.saved'));
       setPayOpen(false);
       load();
