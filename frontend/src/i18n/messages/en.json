@@ -1497,6 +1497,7 @@
     "alreadyRegistered": "This serial is already registered to a unit in stock",
     "nothingToReceive": "Scan or count at least one unit first",
     "receivedUnits": "{count} units received",
+    "alreadyReceived": "This delivery was already recorded, so nothing was added again",
     "torch": "Flashlight",
     "torchFailed": "This device would not turn the flashlight on",
     "fromLabel": "from {label}"

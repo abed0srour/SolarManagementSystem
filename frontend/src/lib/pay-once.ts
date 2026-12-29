@@ -13,8 +13,8 @@ const newId = () =>
     (Number(c) ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (Number(c) / 4)))).toString(16),
   );
 
-/** `target` names what is being paid, e.g. `order:<id>`. */
-export async function payOnce<T>(target: string, send: (requestId: string) => Promise<T>): Promise<T> {
+/** `target` names what the request is for, e.g. `order:<id>`. Also used for receiving goods. */
+export async function sendOnce<T>(target: string, send: (requestId: string) => Promise<T>): Promise<T> {
   const key = `sms:pay:${target}`;
   const [savedId, savedAt] = (sessionStorage.getItem(key) ?? '').split('|');
   const requestId = savedId && Date.now() - Number(savedAt) < KEEP_MS ? savedId : newId();
@@ -29,3 +29,5 @@ export async function payOnce<T>(target: string, send: (requestId: string) => Pr
     throw e;
   }
 }
+
+export const payOnce = sendOnce;

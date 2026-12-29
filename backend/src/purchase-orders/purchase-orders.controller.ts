@@ -95,6 +95,11 @@ class ReceiveLineDto {
 }
 
 class ReceiveDto {
+  /** Sent again unchanged on a retry, so the delivery is recorded once. */
+  @IsOptional()
+  @IsUUID()
+  requestId?: string;
+
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => ReceiveLineDto)

@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
@@ -7,7 +7,7 @@ import { StockService } from '../inventory/stock.service';
 import { round2 } from '../common/calc';
 import { dateWhere } from '../common/date-range';
 import { applyWeightedAverageCost } from '../common/costing';
-import { isFullyReceived, receiptDiscrepancies } from '../common/receiving';
+import { isFullyReceived, receiptDiscrepancies, statusChangeBlocker } from '../common/receiving';
 import { isUnused, SafeDeleteResult, UsageReport, usedBy } from '../common/safe-delete';
 import { assertSameRequest, recordOnce } from '../common/repeat-payment';
 
@@ -28,6 +28,12 @@ export function strandedByReprice(po: { paidAmount: any; returnedAmount?: any },
   const bill = round2(newTotal - Number(po.returnedAmount ?? 0));
   return Math.max(0, round2(Number(po.paidAmount) - bill));
 }
+
+type ReceiveInput = {
+  lines: { productId: string; quantity: number; serialNumbers?: string[]; manufactureDate?: string }[];
+  notes?: string;
+  requestId?: string;
+};
 
 @Injectable()
 export class PurchaseOrdersService {
@@ -94,6 +100,8 @@ export class PurchaseOrdersService {
     const reason =
       po.status === 'CANCELLED'
         ? 'ALREADY_CANCELLED'
+        : po.status === 'CLOSED'
+        ? 'CLOSED'
         : hasReceipts
         ? 'HAS_RECEIPTS'
         : hasPayments
@@ -251,68 +259,69 @@ export class PurchaseOrdersService {
   }
 
   async update(userId: string, id: string, dto: any) {
-    const existing = await this.prisma.purchaseOrder.findUnique({ where: { id }, include: { items: true } });
-    if (!existing) throw new NotFoundException('Purchase order not found');
-    if (!['DRAFT', 'SENT'].includes(existing.status))
-      throw new BadRequestException('Only draft/sent purchase orders can be edited');
+    const po = await this.prisma.$transaction(async (tx) => {
+      const existing = await this.lockOrder(tx, id);
+      if (!['DRAFT', 'SENT'].includes(existing.status) || this.hasReceipts(existing))
+        throw new BadRequestException('Only draft/sent purchase orders can be edited');
 
-    let itemsData = undefined as any;
-    let subtotal = Number(existing.subtotal);
-    if (dto.items) {
-      const items = dto.items.map((i: any) => ({
-        productId: i.productId,
-        quantity: i.quantity,
-        unitCost: i.unitCost,
-        lineTotal: round2(i.quantity * i.unitCost),
-      }));
-      subtotal = round2(items.reduce((s: number, i: any) => s + i.lineTotal, 0));
-      itemsData = { deleteMany: {}, create: items };
-    }
-    const hasDeliveryCost = dto.hasDeliveryCost ?? existing.hasDeliveryCost;
-    const deliveryCost = hasDeliveryCost ? round2(Number(dto.deliveryCost ?? existing.deliveryCost) || 0) : 0;
-    const total = round2(subtotal + deliveryCost);
+      let itemsData = undefined as any;
+      let subtotal = Number(existing.subtotal);
+      if (dto.items) {
+        const items = dto.items.map((i: any) => ({
+          productId: i.productId,
+          quantity: i.quantity,
+          unitCost: i.unitCost,
+          lineTotal: round2(i.quantity * i.unitCost),
+        }));
+        subtotal = round2(items.reduce((s: number, i: any) => s + i.lineTotal, 0));
+        itemsData = { deleteMany: {}, create: items };
+      }
+      const hasDeliveryCost = dto.hasDeliveryCost ?? existing.hasDeliveryCost;
+      const deliveryCost = hasDeliveryCost ? round2(Number(dto.deliveryCost ?? existing.deliveryCost) || 0) : 0;
+      const total = round2(subtotal + deliveryCost);
 
-    /*
-     * Refuse to re-price the order below what has already been paid on it.
-     *
-     * `pay()` has always refused to overpay an order; this is the same rule
-     * approached from the other side, and its absence was the way round it —
-     * pay the right amount, then shrink the order underneath the payment. The
-     * money does not disappear, it just stops being attached to anything the
-     * order can explain, and the supplier's balance quietly drops by the
-     * difference.
-     *
-     * Refused rather than adjusted, because only the operator knows which of
-     * the two figures is wrong: the payment may have been mistyped, or it may
-     * be a genuine deposit that belongs on the supplier's account instead of
-     * this order.
-     */
-    const stranded = strandedByReprice(existing, total);
-    if (stranded > 0) {
-      throw new BadRequestException(
-        `${Number(existing.paidAmount).toFixed(2)} has already been paid on ${existing.number}, so it cannot be re-priced to ` +
-          `${total.toFixed(2)} — that would leave ${stranded.toFixed(2)} paid against nothing. ` +
-          `Correct or remove the payment first, then edit the order.`,
-      );
-    }
+      /*
+       * Refuse to re-price the order below what has already been paid on it.
+       *
+       * `pay()` has always refused to overpay an order; this is the same rule
+       * approached from the other side, and its absence was the way round it —
+       * pay the right amount, then shrink the order underneath the payment. The
+       * money does not disappear, it just stops being attached to anything the
+       * order can explain, and the supplier's balance quietly drops by the
+       * difference.
+       *
+       * Refused rather than adjusted, because only the operator knows which of
+       * the two figures is wrong: the payment may have been mistyped, or it may
+       * be a genuine deposit that belongs on the supplier's account instead of
+       * this order.
+       */
+      const stranded = strandedByReprice(existing, total);
+      if (stranded > 0) {
+        throw new BadRequestException(
+          `${Number(existing.paidAmount).toFixed(2)} has already been paid on ${existing.number}, so it cannot be re-priced to ` +
+            `${total.toFixed(2)} — that would leave ${stranded.toFixed(2)} paid against nothing. ` +
+            `Correct or remove the payment first, then edit the order.`,
+        );
+      }
 
-    const po = await this.prisma.purchaseOrder.update({
-      where: { id },
-      data: {
-        supplierId: dto.supplierId,
-        warehouseId: dto.warehouseId,
-        status: dto.status,
-        expectedDelivery: dto.expectedDelivery ? new Date(dto.expectedDelivery) : undefined,
-        currency: dto.currency,
-        exchangeRate: dto.exchangeRate,
-        notes: dto.notes,
-        subtotal,
-        hasDeliveryCost,
-        deliveryCost,
-        total,
-        ...(itemsData ? { items: itemsData } : {}),
-      },
-      include: { items: true },
+      return tx.purchaseOrder.update({
+        where: { id },
+        data: {
+          supplierId: dto.supplierId,
+          warehouseId: dto.warehouseId,
+          status: dto.status,
+          expectedDelivery: dto.expectedDelivery ? new Date(dto.expectedDelivery) : undefined,
+          currency: dto.currency,
+          exchangeRate: dto.exchangeRate,
+          notes: dto.notes,
+          subtotal,
+          hasDeliveryCost,
+          deliveryCost,
+          total,
+          ...(itemsData ? { items: itemsData } : {}),
+        },
+        include: { items: true },
+      });
     });
     await this.audit.log(userId, 'UPDATE', 'PurchaseOrder', id);
     return po;
@@ -325,8 +334,34 @@ export class PurchaseOrdersService {
   async receive(
     userId: string,
     id: string,
-    dto: { lines: { productId: string; quantity: number; serialNumbers?: string[]; manufactureDate?: string }[]; notes?: string },
+    dto: ReceiveInput,
   ) {
+    return recordOnce(
+      () => this.repeatOfReceipt(id, dto),
+      () => this.recordReceipt(userId, id, dto),
+    );
+  }
+
+  /** The order as it stands, if this delivery is already recorded on it. */
+  private async repeatOfReceipt(id: string, dto: ReceiveInput) {
+    if (!dto.requestId) return null;
+    const receipt = await this.prisma.goodsReceipt.findUnique({ where: { id: dto.requestId } });
+    if (!receipt) return null;
+    const contents = (lines: ReceiveInput['lines']) =>
+      lines.map((l) => `${l.productId}:${l.quantity}:${[...(l.serialNumbers ?? [])].sort().join()}`).sort().join('|');
+    if (receipt.purchaseOrderId !== id || contents(receipt.items as ReceiveInput['lines']) !== contents(dto.lines)) {
+      throw new ConflictException(
+        'A delivery was already recorded from this screen. Check what has been received, then press again if this is another one.',
+      );
+    }
+    return {
+      ...(await this.findOne(id)),
+      receiptDiscrepancies: receipt.discrepancies ? receipt.discrepancies.split('; ') : [],
+      alreadyReceived: true,
+    };
+  }
+
+  private async recordReceipt(userId: string, id: string, dto: ReceiveInput) {
     const po = await this.prisma.purchaseOrder.findUnique({ relationLoadStrategy: 'join',
       where: { id },
       include: { items: true },
@@ -399,6 +434,7 @@ export class PurchaseOrdersService {
 
       await tx.goodsReceipt.create({
         data: {
+          id: dto.requestId,
           purchaseOrderId: po.id,
           notes: dto.notes,
           discrepancies: discrepancies.length ? discrepancies.join('; ') : null,
@@ -494,36 +530,39 @@ export class PurchaseOrdersService {
     return this.findOne(id);
   }
 
+  /**
+   * The order with its row locked until the transaction ends, so that editing,
+   * cancelling, receiving and paying it happen one at a time.
+   */
+  private async lockOrder(tx: Prisma.TransactionClient, id: string) {
+    const locked = await tx.purchaseOrder.updateMany({ where: { id }, data: { total: { increment: 0 } } });
+    if (!locked.count) throw new NotFoundException('Purchase order not found');
+    return (await tx.purchaseOrder.findUnique({
+      where: { id },
+      include: { items: true, goodsReceipts: true, payments: { where: { deletedAt: null } } },
+    }))!;
+  }
+
+  private hasReceipts(po: { items?: { receivedQty: number }[]; goodsReceipts?: unknown[] }) {
+    return (po.items ?? []).some((i) => i.receivedQty > 0) || (po.goodsReceipts ?? []).length > 0;
+  }
+
   async cancel(userId: string, id: string) {
-    const po = await this.prisma.purchaseOrder.findUnique({
-      relationLoadStrategy: 'join',
-      where: { id },
-      include: {
-        items: true,
-        goodsReceipts: true,
-        payments: { where: { deletedAt: null } },
-      },
+    const { number, updated } = await this.prisma.$transaction(async (tx) => {
+      const po = await this.lockOrder(tx, id);
+      if (po.status === 'CANCELLED') throw new BadRequestException('Purchase order already cancelled');
+      const blocked = statusChangeBlocker(po.status, 'CANCELLED', false);
+      if (blocked) throw new BadRequestException(blocked);
+      if (this.hasReceipts(po)) throw new BadRequestException('Cannot cancel a purchase order with received goods');
+      if (Number(po.paidAmount ?? 0) > 0 || (po.payments ?? []).length > 0) {
+        throw new BadRequestException('Cannot cancel a purchase order with recorded payments');
+      }
+      return {
+        number: po.number,
+        updated: await tx.purchaseOrder.update({ where: { id }, data: { status: 'CANCELLED' } }),
+      };
     });
-    if (!po) throw new NotFoundException('Purchase order not found');
-    if (po.status === 'CANCELLED') throw new BadRequestException('Purchase order already cancelled');
-
-    const hasReceipts =
-      (po.items ?? []).some((i) => i.receivedQty > 0) || (po.goodsReceipts ?? []).length > 0;
-    if (hasReceipts) {
-      throw new BadRequestException('Cannot cancel a purchase order with received goods');
-    }
-
-    const hasPayments =
-      Number(po.paidAmount ?? 0) > 0 || (po.payments ?? []).length > 0;
-    if (hasPayments) {
-      throw new BadRequestException('Cannot cancel a purchase order with recorded payments');
-    }
-
-    const updated = await this.prisma.purchaseOrder.update({
-      where: { id },
-      data: { status: 'CANCELLED' },
-    });
-    await this.audit.log(userId, 'CANCEL', 'PurchaseOrder', id, { number: po.number });
+    await this.audit.log(userId, 'CANCEL', 'PurchaseOrder', id, { number });
     return updated;
   }
 
@@ -533,7 +572,12 @@ export class PurchaseOrdersService {
     if (status === 'CANCELLED') {
       return this.cancel(userId, id);
     }
-    const po = await this.prisma.purchaseOrder.update({ where: { id }, data: { status: status as any } });
+    const po = await this.prisma.$transaction(async (tx) => {
+      const current = await this.lockOrder(tx, id);
+      const blocked = statusChangeBlocker(current.status, status, this.hasReceipts(current));
+      if (blocked) throw new BadRequestException(blocked);
+      return tx.purchaseOrder.update({ where: { id }, data: { status: status as any } });
+    });
     await this.audit.log(userId, 'STATUS_CHANGE', 'PurchaseOrder', id, { status });
     return po;
   }

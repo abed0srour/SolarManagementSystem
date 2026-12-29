@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { api, errMsg } from '../../../../../lib/api';
 import { invalidateCache } from '../../../../../lib/cache';
+import { sendOnce } from '../../../../../lib/pay-once';
 import { extractSerial } from '../../../../../lib/serial';
 import { beep } from '../../../../../lib/scan-feedback';
 import { useScanner } from '../../../../../lib/use-scanner';
@@ -304,10 +305,13 @@ export default function ReceivePurchaseOrderPage() {
     }
     setSubmitting(true);
     try {
-      await api.post(`/purchase-orders/${poId}/receive`, { lines: payload });
+      const { data } = await sendOnce(`receive:${poId}`, (requestId) =>
+        api.post(`/purchase-orders/${poId}/receive`, { requestId, lines: payload }),
+      );
       invalidateCache('purchase-orders');
       invalidateCache('inventory');
-      toast.success(t('receive.receivedUnits', { count: payload.reduce((s, l) => s + l.quantity, 0) }));
+      if (data?.alreadyReceived) toast.info(t('receive.alreadyReceived'));
+      else toast.success(t('receive.receivedUnits', { count: payload.reduce((s, l) => s + l.quantity, 0) }));
       router.push('/purchase-orders');
     } catch (e) {
       toast.error(errMsg(e));

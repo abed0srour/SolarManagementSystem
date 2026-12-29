@@ -28,3 +28,17 @@ export function receiptDiscrepancies(items: ReceiptItem[], lines: ReceiptLine[])
 /** True once every item has been received in full. */
 export const isFullyReceived = (items: { quantity: number; receivedQty: number }[]) =>
   items.every((i) => i.receivedQty >= i.quantity);
+
+/**
+ * Why a purchase order may not be moved by hand from one status to another, or
+ * null. Received statuses come from receiving only; closed and cancelled are
+ * final. Going back to draft would reopen it for editing, which starts the
+ * received counts again from nothing.
+ */
+export function statusChangeBlocker(from: string, to: string, received: boolean): string | null {
+  if (from === to) return null;
+  if (from === 'CLOSED' || from === 'CANCELLED') return `A ${from.toLowerCase()} purchase order cannot be changed`;
+  if (to === 'CLOSED' || to === 'CANCELLED') return null;
+  if (received || !['DRAFT', 'SENT'].includes(from)) return 'Goods have already been received on this order';
+  return null;
+}
