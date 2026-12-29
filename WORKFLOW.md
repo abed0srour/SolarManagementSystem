@@ -94,10 +94,8 @@ This document establishes the official branching conventions, deployment pipelin
 
 ### Step 3: Staging Deployment & Acceptance Testing
 1. Merge the PR into `staging`.
-2. GitHub Actions `.github/workflows/deploy-staging.yml` triggers automatically:
-   - Applies database migrations to the **Staging Supabase project**.
-   - Generates Prisma client.
-   - Deploys backend API and Next.js frontend to the Staging environment.
+2. Vercel's Git integration builds the branch as a preview. Apply new database migrations to the
+   **Staging Supabase project** by hand.
 3. QA / Product team tests the feature on the Staging preview URL.
 4. If testing fresh features, populate or reset staging demo data:
    ```bash
@@ -107,9 +105,9 @@ This document establishes the official branching conventions, deployment pipelin
 ### Step 4: Production Release
 1. When staging changes are verified, open a Release PR from `staging` into `main`.
 2. Review release diff, confirm automated checks pass, and approve the PR.
-3. Merging to `main` triggers `.github/workflows/deploy-production.yml`:
-   - Runs database migrations against the **Production Supabase project**.
-   - Deploys backend & frontend to the live production domain with zero-downtime.
+3. Apply new database migrations to the **Production Supabase project** by hand.
+4. Pushing to `main` makes Vercel publish the backend and frontend. GitHub accepts the push only
+   if the CI checks already passed on that commit, so push the branch first and wait for them.
 
 ---
 

@@ -1,10 +1,13 @@
 name: Continuous Integration (CI)
 
+# Vercel publishes `main` as soon as it is pushed, so the tests have to pass before
+# that: every branch is tested here, and a rule on GitHub lets `main` take only a
+# commit whose two checks below have passed. Renaming a job means updating the rule.
 on:
   pull_request:
     branches: [ staging, main ]
   push:
-    branches: [ staging, main ]
+    branches: [ '**' ]
   workflow_dispatch:
 
 concurrency:
@@ -15,6 +18,7 @@ jobs:
   backend-ci:
     name: Backend Lint, Typecheck & Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     defaults:
       run:
@@ -40,8 +44,20 @@ jobs:
       - name: Run Typecheck
         run: npm run typecheck
 
+      # The database tests start their own throwaway Postgres and are skipped without it.
+      - name: Install Postgres 17
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq postgresql-17
+          sudo chmod 777 /var/run/postgresql
+
+      # One file at a time: several Postgres servers at once make the sync tests time out.
       - name: Run Unit & Integration Tests
-        run: npm run test -- --passWithNoTests
+        env:
+          SYNC_TEST_PG_BIN: /usr/lib/postgresql/17/bin
+        run: npx jest --runInBand --ci --reporters=default --reporters=github-actions
 
   frontend-ci:
     name: Frontend Typecheck & Build Verification

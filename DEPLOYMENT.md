@@ -100,9 +100,9 @@ For each Supabase project, navigate to **Project Settings &rarr; Database &rarr;
 ### Applying Migrations
 Migrations are stored sequentially in [`supabase/migrations/`](file:///c:/Users/HP/SolarManagementSystem/supabase/migrations).
 
-#### Automated (Recommended):
-- Merging into `staging` triggers [`.github/workflows/deploy-staging.yml`](file:///c:/Users/HP/SolarManagementSystem/.github/workflows/deploy-staging.yml), applying migrations to the Staging DB.
-- Merging into `main` triggers [`.github/workflows/deploy-production.yml`](file:///c:/Users/HP/SolarManagementSystem/.github/workflows/deploy-production.yml), applying migrations to the Production DB.
+Vercel's Git integration publishes the apps; nothing applies migrations automatically.
+[`ci.yml`](.github/workflows/ci.yml) tests every branch, and a GitHub rule on `main`
+accepts only commits that passed.
 
 #### Manual Migration (CLI):
 ```bash
