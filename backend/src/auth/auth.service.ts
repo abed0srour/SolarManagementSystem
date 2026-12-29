@@ -125,17 +125,21 @@ export class AuthService {
   }
 
   /** Sign-in history for this store, newest first. */
-  loginHistory(query: { page?: number; pageSize?: number }) {
+  /** Your own sign-ins; the whole store's only for someone who may see its accounts. */
+  loginHistory(user: AuthUser, query: { page?: number; pageSize?: number }) {
+    // A platform administrator has no store, so there is no "whole store" to show.
+    const where = user.tenantId && user.permissions.includes('users.read') ? {} : { userId: user.id };
     const page = Number(query.page) || 1;
     const pageSize = Math.min(Number(query.pageSize) || 30, 200);
     const run = async () => {
       const [items, total] = await Promise.all([
         this.prisma.loginHistory.findMany({
+          where,
           orderBy: { createdAt: 'desc' },
           skip: (page - 1) * pageSize,
           take: pageSize,
         }),
-        this.prisma.loginHistory.count(),
+        this.prisma.loginHistory.count({ where }),
       ]);
       return { items, total, page, pageSize };
     };

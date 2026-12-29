@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { ALL_PERMISSIONS, ROLE_PERMISSIONS, effectivePermissions } from '../auth/permissions';
 import { SupabaseAdminService } from '../auth/supabase-admin.service';
+import { AuthUser } from '../auth/user.decorator';
 import { requireTenantId, runUnscoped } from '../common/tenant-context';
 
 const SAFE_SELECT = {
@@ -94,6 +95,9 @@ export class UsersService {
    * owner is the right place for that decision.
    */
   private validate(role?: string, permissions?: string[]) {
+    if (permissions?.includes('users.write')) {
+      throw new ForbiddenException('Only the store admin can manage accounts');
+    }
     if (role === 'SUPER_ADMIN') {
       throw new ForbiddenException('The platform administrator role cannot be granted from within a store');
     }
@@ -102,6 +106,15 @@ export class UsersService {
     }
     const unknown = (permissions ?? []).filter((p) => !ALL_PERMISSIONS.includes(p as any));
     if (unknown.length) throw new BadRequestException(`Unknown permissions: ${unknown.join(', ')}`);
+  }
+
+  /**
+   * Holding `users.write` is not enough. Whoever can set rights or passwords can
+   * give themselves every right, or sign in as someone who has more, so account
+   * changes stay with the store admin.
+   */
+  private assertStoreAdmin(actor: AuthUser) {
+    if (actor.role !== 'ADMIN') throw new ForbiddenException('Only the store admin can manage accounts');
   }
 
   /** Refuse a new account once the store is at the seat limit the platform set. */
@@ -119,9 +132,10 @@ export class UsersService {
   }
 
   async create(
-    actorId: string,
+    actor: AuthUser,
     dto: { email: string; name: string; password: string; role: string; permissions?: string[] },
   ) {
+    this.assertStoreAdmin(actor);
     this.validate(dto.role, dto.permissions);
     const tenantId = requireTenantId();
     await this.assertSeatAvailable(tenantId);
@@ -145,21 +159,22 @@ export class UsersService {
       permissions: dto.permissions ?? [],
     });
 
-    await this.audit.log(actorId, 'CREATE', 'Profile', created.id, { email, role: dto.role });
+    await this.audit.log(actor.id, 'CREATE', 'Profile', created.id, { email, role: dto.role });
     return this.findOne(created.id);
   }
 
   async update(
-    actorId: string,
+    actor: AuthUser,
     id: string,
     dto: { name?: string; role?: string; permissions?: string[]; isActive?: boolean; password?: string },
   ) {
+    this.assertStoreAdmin(actor);
     const target = await this.prisma.profile.findUnique({ where: { id } });
     if (!target) throw new NotFoundException('Account not found');
     if (target.role === 'super_admin') {
       throw new ForbiddenException('The platform administrator account cannot be changed here');
     }
-    if (target.appRole === 'ADMIN' && target.id !== actorId) {
+    if (target.appRole === 'ADMIN' && target.id !== actor.id) {
       throw new ForbiddenException('Only the platform administrator can change another store admin');
     }
     this.validate(dto.role, dto.permissions);
@@ -171,6 +186,11 @@ export class UsersService {
     const roleChanged = dto.role !== undefined && dto.role !== target.appRole;
     const permissionsChanged =
       dto.permissions !== undefined && [...dto.permissions].sort().join() !== [...target.permissions].sort().join();
+
+    // One slip on your own account would leave the store with nobody able to manage it.
+    if (id === actor.id && (roleChanged || permissionsChanged || dto.isActive === false)) {
+      throw new BadRequestException('You cannot change your own role or access, or switch yourself off');
+    }
 
     const profile = await this.prisma.profile.update({
       where: { id },
@@ -195,7 +215,7 @@ export class UsersService {
       await this.supabase.signOutEverywhere(id);
     }
 
-    await this.audit.log(actorId, 'UPDATE', 'Profile', id, {
+    await this.audit.log(actor.id, 'UPDATE', 'Profile', id, {
       role: dto.role,
       isActive: dto.isActive,
       passwordReset: !!dto.password,
@@ -203,14 +223,15 @@ export class UsersService {
     return profile;
   }
 
-  async remove(actorId: string, id: string) {
+  async remove(actor: AuthUser, id: string) {
+    this.assertStoreAdmin(actor);
     const target = await this.prisma.profile.findUnique({ where: { id } });
     if (!target) throw new NotFoundException('Account not found');
     if (target.role === 'super_admin') throw new ForbiddenException('The platform administrator cannot be deleted');
     if (target.appRole === 'ADMIN') {
       throw new ForbiddenException('Only the platform administrator can remove a store admin');
     }
-    if (target.id === actorId) throw new BadRequestException('You cannot delete your own account');
+    if (target.id === actor.id) throw new BadRequestException('You cannot delete your own account');
 
     /*
      * The sign-in goes; the "User" row stays, archived.
@@ -221,7 +242,7 @@ export class UsersService {
      */
     await this.supabase.deleteUser(id);
     await this.prisma.user.updateMany({ where: { id }, data: { deletedAt: new Date(), isActive: false } });
-    await this.audit.log(actorId, 'DELETE', 'Profile', id, { email: target.email });
+    await this.audit.log(actor.id, 'DELETE', 'Profile', id, { email: target.email });
     return { success: true };
   }
 

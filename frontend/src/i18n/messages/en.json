@@ -1383,7 +1383,7 @@
   },
   "users": {
     "title": "Users & Roles",
-    "hint": "Only the super admin can create accounts and set what they can reach.",
+    "hint": "Only the store admin can create accounts and set what they can reach.",
     "newUser": "New account",
     "role": "Role",
     "permissions": "Permissions",

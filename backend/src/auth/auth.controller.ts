@@ -47,7 +47,7 @@ export class AuthController {
   }
 
   @Get('login-history')
-  loginHistory(@Query() query: any) {
-    return this.authService.loginHistory(query);
+  loginHistory(@CurrentUser() user: AuthUser, @Query() query: any) {
+    return this.authService.loginHistory(user, query);
   }
 }

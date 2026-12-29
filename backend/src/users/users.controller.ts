@@ -83,16 +83,16 @@ export class UsersController {
 
   @Post()
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateUserDto) {
-    return this.service.create(user.id, dto);
+    return this.service.create(user, dto);
   }
 
   @Patch(':id')
   update(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: UpdateUserDto) {
-    return this.service.update(user.id, id, dto);
+    return this.service.update(user, id, dto);
   }
 
   @Delete(':id')
   remove(@CurrentUser() user: AuthUser, @Param('id') id: string) {
-    return this.service.remove(user.id, id);
+    return this.service.remove(user, id);
   }
 }

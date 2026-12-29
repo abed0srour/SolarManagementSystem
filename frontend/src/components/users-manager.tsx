@@ -21,13 +21,16 @@ import LoadError from './load-error';
  */
 const ASSIGNABLE_ROLES = ['MANAGER', 'STAFF', 'VIEWER'];
 
+/** Managing accounts stays with the store admin, so it cannot be ticked for anyone else. */
+const ADMIN_ONLY = 'users.write';
+
 /**
- * Accounts and what they can reach. Visible only to the super admin — the API
+ * Accounts and what they can reach. Visible only to the store admin — the API
  * enforces that independently, so hiding the tab is presentation, not security.
  *
  * Permissions are shown as a module × read/write grid because that is how they
  * are actually granted; the role picker just pre-ticks a sensible set, which
- * the super admin can then adjust per account.
+ * the store admin can then adjust per account.
  */
 export default function UsersManager() {
   const t = useTranslations();
@@ -70,7 +73,7 @@ export default function UsersManager() {
       role: u.role,
       // Show what the account effectively has, so unticking starts from reality
       // rather than from an empty grid.
-      permissions: u.effectivePermissions ?? [],
+      permissions: (u.effectivePermissions ?? []).filter((p: string) => p !== ADMIN_ONLY),
       isActive: u.isActive,
       password: '',
       isNew: false,
@@ -278,6 +281,7 @@ export default function UsersManager() {
                         <TableCell className="font-medium">{t(`users.modules.${m}`)}</TableCell>
                         {['read', 'write'].map((kind) => {
                           const key = `${m}.${kind}`;
+                          if (key === ADMIN_ONLY) return <TableCell key={kind} />;
                           return (
                             <TableCell key={kind} className="text-center">
                               <input
