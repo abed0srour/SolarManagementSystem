@@ -352,9 +352,18 @@ export class PurchaseReturnsService {
     return ret;
   }
 
+  /**
+   * Deleting only takes a return off the list. One made from a purchase order
+   * has moved stock and money, so it stays. One typed in by hand moved neither.
+   */
   async remove(userId: string, id: string) {
     const ret = await this.prisma.supplierReturn.findUnique({ where: { id } });
     if (!ret) throw new NotFoundException('Supplier return not found');
+    if (ret.purchaseOrderId) {
+      throw new BadRequestException(
+        'This return took goods out of stock and changed the purchase order, so it cannot be deleted',
+      );
+    }
     await this.prisma.supplierReturn.update({
       where: { id },
       data: { deletedAt: new Date() },

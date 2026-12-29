@@ -29,6 +29,34 @@ const soldOnSale = (
 });
 
 const NOT_SOLD_HERE = 'A serial number on this refund was not sold on this sale';
+const DELETED = 'This refund has been deleted';
+const CANNOT_DELETE_COMPLETED =
+  'A completed refund cannot be deleted: its goods and money have already gone back';
+
+/**
+ * The invoice lines a refund line gives back. Parts of a bundle come back only
+ * with their bundle, which is what was charged for.
+ */
+type InvoicedLine = Parameters<typeof withPieceQuantities>[0][number] & { productId: string | null; description: string | null };
+
+const invoicedLines = <T extends InvoicedLine>(
+  items: T[],
+  productId: string | null | undefined,
+  description: string | null | undefined,
+) =>
+  withPieceQuantities(items).filter(
+    (i) => !i.parentItemId && (productId ? i.productId === productId : !i.productId && i.description === description),
+  );
+
+/**
+ * The refunds that use up what was invoiced. A completed one always does, its
+ * goods did come back. A waiting one only until it is rejected or deleted.
+ */
+const counted = (invoiceId: string): Prisma.RefundWhereInput => ({
+  invoiceId,
+  status: { not: 'REJECTED' },
+  OR: [{ deletedAt: null }, { status: 'COMPLETED' }],
+});
 
 @Injectable()
 export class RefundsService {
@@ -135,17 +163,13 @@ export class RefundsService {
         ? { productId: item.productId }
         : { productId: null, description: item.description };
       const label = item.productId ? `product #${item.productId}` : `"${item.description}"`;
-      // Parts of a bundle come back only with their bundle, which is what was charged for.
-      const lines = withPieceQuantities(invoice.items).filter((i) =>
-        !i.parentItemId &&
-        (item.productId ? i.productId === item.productId : !i.productId && i.description === item.description),
-      );
+      const lines = invoicedLines(invoice.items, item.productId, item.description);
       const isBundle = !item.productId && lines.some((i) => i.isComposite);
       const invoicedQty = lines.reduce((s, i) => s + i.quantity, 0);
       const previouslyReturned = await this.prisma.returnItem.aggregate({
         where: {
           ...match,
-          refund: { invoiceId: dto.invoiceId, status: { notIn: ['REJECTED'] } },
+          refund: counted(dto.invoiceId),
         },
         _sum: { quantity: true },
       });
@@ -238,14 +262,15 @@ export class RefundsService {
 
   /** Approve or reject once: whichever request arrives second is refused. */
   private async decide(id: string, data: Prisma.RefundUncheckedUpdateManyInput) {
-    const claimed = await this.prisma.refund.updateMany({ where: { id, status: 'PENDING' }, data });
-    if (!claimed.count) throw new BadRequestException('Refund has already been approved or rejected');
+    const claimed = await this.prisma.refund.updateMany({ where: { id, status: 'PENDING', deletedAt: null }, data });
+    if (!claimed.count) throw new BadRequestException('Refund has already been approved, rejected or deleted');
     return this.prisma.refund.findUnique({ where: { id } });
   }
 
   async approve(userId: string, id: string) {
     const r = await this.prisma.refund.findUnique({ where: { id } });
     if (!r) throw new NotFoundException('Refund not found');
+    if (r.deletedAt) throw new BadRequestException(DELETED);
     if (r.status !== 'PENDING') throw new BadRequestException(`Refund is ${r.status}`);
     const updated = await this.decide(id, { status: 'APPROVED', approvedById: userId });
     await this.audit.log(userId, 'APPROVE', 'Refund', id, { number: r.number });
@@ -255,6 +280,7 @@ export class RefundsService {
   async reject(userId: string, id: string, reason?: string) {
     const r = await this.prisma.refund.findUnique({ where: { id } });
     if (!r) throw new NotFoundException('Refund not found');
+    if (r.deletedAt) throw new BadRequestException(DELETED);
     if (r.status !== 'PENDING') throw new BadRequestException(`Refund is ${r.status}`);
     const updated = await this.decide(id, {
       status: 'REJECTED',
@@ -280,12 +306,16 @@ export class RefundsService {
       },
     });
     if (!r) throw new NotFoundException('Refund not found');
+    if (r.deletedAt) throw new BadRequestException(DELETED);
     if (r.status !== 'APPROVED') throw new BadRequestException('Refund must be approved first');
 
     await this.prisma.$transaction(async (tx) => {
       // Claim first, so a second request cannot restock or credit again.
-      const claimed = await tx.refund.updateMany({ where: { id, status: 'APPROVED' }, data: { status: 'COMPLETED' } });
-      if (!claimed.count) throw new BadRequestException('Refund is already completed');
+      const claimed = await tx.refund.updateMany({
+        where: { id, status: 'APPROVED', deletedAt: null },
+        data: { status: 'COMPLETED' },
+      });
+      if (!claimed.count) throw new BadRequestException('Refund is already completed or deleted');
       // Cancelling an order puts back whatever its refunds have not, so goods
       // cannot also come back afterwards. Writing to the order waits for a
       // cancel that is under way, then sees it.
@@ -395,25 +425,65 @@ export class RefundsService {
     }
   }
 
+  /**
+   * Deleting only takes a refund off the list; it undoes nothing. So one that
+   * has moved goods or money stays. The status is part of the write, so a
+   * refund being completed at the same moment cannot slip through.
+   */
   async remove(userId: string, id: string) {
     const refund = await this.prisma.refund.findUnique({ where: { id } });
     if (!refund) throw new NotFoundException('Refund not found');
-    await this.prisma.refund.update({
-      where: { id },
+    const deleted = await this.prisma.refund.updateMany({
+      where: { id, status: { not: 'COMPLETED' } },
       data: { deletedAt: new Date() },
     });
+    if (!deleted.count) throw new BadRequestException(CANNOT_DELETE_COMPLETED);
     await this.audit.log(userId, 'DELETE', 'Refund', id, { number: refund.number });
     return { success: true };
   }
 
   async restore(userId: string, id: string) {
-    const refund = await this.prisma.refund.findUnique({ where: { id } });
+    const refund = await this.prisma.refund.findUnique({ relationLoadStrategy: 'join',
+      where: { id },
+      include: { items: true, invoice: { include: { items: true } } },
+    });
     if (!refund) throw new NotFoundException('Refund not found');
+    if (refund.deletedAt && (refund.status === 'PENDING' || refund.status === 'APPROVED')) {
+      await this.assertStillRefundable(refund);
+    }
     await this.prisma.refund.update({
       where: { id },
       data: { deletedAt: null },
     });
     await this.audit.log(userId, 'RESTORE', 'Refund', id, { number: refund.number });
     return { success: true };
+  }
+
+  /** While a refund was deleted, its items could be refunded again or its invoice replaced. */
+  private async assertStillRefundable(
+    refund: Prisma.RefundGetPayload<{ include: { items: true; invoice: { include: { items: true } } } }>,
+  ) {
+    const { invoice } = refund;
+    if (invoice.deletedAt || invoice.status === 'CANCELLED') {
+      throw new BadRequestException('The invoice behind this refund was cancelled or replaced');
+    }
+    const wanted = new Map<string, { productId: string | null; description: string | null; quantity: number }>();
+    for (const { productId, description, quantity } of refund.items) {
+      const key = productId ?? `custom:${description}`;
+      wanted.set(key, { productId, description, quantity: (wanted.get(key)?.quantity ?? 0) + quantity });
+    }
+    for (const { productId, description, quantity } of wanted.values()) {
+      const returned = await this.prisma.returnItem.aggregate({
+        where: {
+          ...(productId ? { productId } : { productId: null, description }),
+          refund: counted(refund.invoiceId),
+        },
+        _sum: { quantity: true },
+      });
+      const invoiced = invoicedLines(invoice.items, productId, description).reduce((s, i) => s + i.quantity, 0);
+      if (quantity + (returned._sum.quantity ?? 0) > invoiced) {
+        throw new BadRequestException('Items on this refund have been refunded since it was deleted');
+      }
+    }
   }
 }
