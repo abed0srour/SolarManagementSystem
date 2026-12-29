@@ -19,6 +19,10 @@ export class HttpExceptionFilter implements ExceptionFilter {
       status = exception.getStatus();
       const body = exception.getResponse();
       message = typeof body === 'string' ? body : ((body as any).message ?? exception.message);
+    } else if ((exception as Error)?.message?.includes('cross_store_link')) {
+      // Raised by the database when a request names another store's record.
+      status = HttpStatus.BAD_REQUEST;
+      message = 'A linked record was not found in your store';
     } else if (exception instanceof Prisma.PrismaClientKnownRequestError) {
       if (exception.code === 'P2002') {
         status = HttpStatus.CONFLICT;
