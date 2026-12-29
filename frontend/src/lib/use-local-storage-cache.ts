@@ -25,6 +25,8 @@ export type UseLocalStorageCacheResult<T> = {
   validating: boolean;
   /** True when `data` came from an entry older than the TTL. */
   stale: boolean;
+  /** When `data` was fetched, so a failed refresh can say how old it is. */
+  savedAt: number | undefined;
   /** Force a refetch, bypassing the cache. */
   refresh: () => Promise<void>;
   /** Overwrite cache + state locally, e.g. after an optimistic update. */
@@ -69,6 +71,7 @@ export function useLocalStorageCache<T>(
 
   const [data, setData] = useState<T | undefined>(usableInitial?.data);
   const [stale, setStale] = useState<boolean>(usableInitial?.stale ?? false);
+  const [savedAt, setSavedAt] = useState<number | undefined>(usableInitial ? Date.now() - usableInitial.age : undefined);
   const [error, setError] = useState<unknown>(null);
   const [validating, setValidating] = useState<boolean>(false);
 
@@ -96,6 +99,7 @@ export function useLocalStorageCache<T>(
       if (!mounted.current || id !== requestId.current) return;
       writeCache(key, fresh);
       setData(fresh);
+      setSavedAt(Date.now());
       setStale(false);
       setError(null);
     } catch (e) {
@@ -114,6 +118,7 @@ export function useLocalStorageCache<T>(
     const hit = readCache<T>(key, ttl);
     const usable = hit && (serveStale || !hit.stale) ? hit : null;
     setData(usable?.data);
+    setSavedAt(usable ? Date.now() - usable.age : undefined);
     setStale(usable?.stale ?? false);
     setError(null);
     void revalidate();
@@ -134,6 +139,7 @@ export function useLocalStorageCache<T>(
     (next: T) => {
       if (key) writeCache(key, next);
       setData(next);
+      setSavedAt(Date.now());
       setStale(false);
     },
     [key],
@@ -149,6 +155,7 @@ export function useLocalStorageCache<T>(
     loading: data === undefined && error === null && enabled && Boolean(key),
     validating,
     stale,
+    savedAt,
     refresh: revalidate,
     mutate,
   };

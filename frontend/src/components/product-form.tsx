@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { Wand2, ArrowLeft, Image as ImageIcon, Upload, Trash2, X } from 'lucide-react';
-import { api, errMsg } from '../lib/api';
+import { api, errMsg, isNotFound } from '../lib/api';
 import { invalidateCache } from '../lib/cache';
 import { cn } from '../lib/utils';
 import Field, { AlignedFieldGrid } from './form-field';
@@ -17,6 +17,7 @@ import { Select } from './ui/select';
 import { Textarea } from './ui/textarea';
 import { Skeleton } from './ui/skeleton';
 import ProductVariantManager from './product-variant-manager';
+import LoadError from './load-error';
 
 /** Static class strings — Tailwind cannot see dynamically built class names. */
 const COLS = {
@@ -110,12 +111,13 @@ export default function ProductForm({ productId }: { productId?: string }) {
   const [categories, setCategories] = useState<any[]>([]);
   const [loading, setLoading] = useState(editing);
   const [notFound, setNotFound] = useState(false);
+  const [loadError, setLoadError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
   const [skuLoading, setSkuLoading] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
 
   useEffect(() => {
-    api.get('/categories').then((r) => setCategories(r.data)).catch(() => {});
+    api.get('/categories').then((r) => setCategories(r.data)).catch((e) => toast.error(errMsg(e)));
   }, []);
 
   useEffect(() => {
@@ -138,7 +140,7 @@ export default function ProductForm({ productId }: { productId?: string }) {
         });
         setAttrs(p.attributes ?? {});
       })
-      .catch(() => !cancelled && setNotFound(true))
+      .catch((e) => !cancelled && (isNotFound(e) ? setNotFound(true) : setLoadError(e)))
       .finally(() => !cancelled && setLoading(false));
     return () => {
       cancelled = true;
@@ -241,6 +243,8 @@ export default function ProductForm({ productId }: { productId?: string }) {
       </div>
     );
   }
+
+  if (loadError) return <LoadError error={loadError} />;
 
   if (notFound) {
     return (

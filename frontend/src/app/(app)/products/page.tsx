@@ -61,7 +61,7 @@ export default function ProductsPage() {
   const [detailsLoading, setDetailsLoading] = useState(false);
 
   useEffect(() => {
-    api.get('/categories').then((r) => setCategories(r.data)).catch(() => {});
+    api.get('/categories').then((r) => setCategories(r.data)).catch((e) => toast.error(errMsg(e)));
   }, []);
 
   const toggleShowImages = () => {
@@ -99,9 +99,13 @@ export default function ProductsPage() {
   };
 
   const showHistory = async (row: any) => {
-    setHistoryFor(row);
-    const { data } = await api.get(`/products/${row.id}/price-history`);
-    setHistory(data);
+    try {
+      const { data } = await api.get(`/products/${row.id}/price-history`);
+      setHistory(data);
+      setHistoryFor(row);
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
   };
 
   const importRows = useMemo(() => {

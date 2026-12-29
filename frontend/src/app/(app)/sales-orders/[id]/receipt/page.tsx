@@ -4,10 +4,12 @@ import { use, useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Printer } from 'lucide-react';
 import QRCode from 'qrcode';
-import { api, fmtMoney, fmtDateTime } from '../../../../../lib/api';
+import { api, errMsg, fmtMoney, fmtDateTime } from '../../../../../lib/api';
 import { useLocalFirstData } from '../../../../../lib/use-local-storage-cache';
 import { Button } from '../../../../../components/ui/button';
 import { Skeleton } from '../../../../../components/ui/skeleton';
+import LoadError, { StaleNotice } from '../../../../../components/load-error';
+import { toast } from 'sonner';
 
 /**
  * POS receipt sized for an 80 mm thermal roll.
@@ -25,7 +27,7 @@ export default function ReceiptPage({ params }: { params: Promise<{ id: string }
   const t = useTranslations();
   const { id } = use(params);
 
-  const { data: order } = useLocalFirstData<any>(`sales-orders:receipt:${id}`, () =>
+  const { data: order, error, savedAt, refresh } = useLocalFirstData<any>(`sales-orders:receipt:${id}`, () =>
     api.get(`/sales-orders/${id}`).then((r) => r.data),
   );
   const { data: settings } = useLocalFirstData<any>('settings', () => api.get('/settings').then((r) => r.data));
@@ -59,7 +61,8 @@ export default function ReceiptPage({ params }: { params: Promise<{ id: string }
         setQr(url);
         setExpiresLabel(fmtDateTime(data.expiresAt));
       })
-      .catch(() => {});
+      // Without this the receipt would print with no pickup code and no word why.
+      .catch((e) => toast.error(errMsg(e)));
     return () => {
       cancelled = true;
     };
@@ -75,6 +78,7 @@ export default function ReceiptPage({ params }: { params: Promise<{ id: string }
     }
   }, [order, qr]);
 
+  if (!order && error) return <LoadError error={error} onRetry={refresh} />;
   if (!order) return <Skeleton className="mx-auto h-96 w-80" />;
 
   const company = settings?.company ?? {};
@@ -83,6 +87,7 @@ export default function ReceiptPage({ params }: { params: Promise<{ id: string }
 
   return (
     <div className="space-y-4">
+      <StaleNotice error={error} savedAt={savedAt} onRetry={refresh} className="no-print" />
       {/*
         `@page` is document-level, so declaring it here scopes it to this route.
         size 80mm + zero margin is what makes the browser stop reserving A4

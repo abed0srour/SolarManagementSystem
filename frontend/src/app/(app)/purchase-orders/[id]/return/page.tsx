@@ -16,6 +16,7 @@ import { Textarea } from '../../../../../components/ui/textarea';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../../../components/ui/card';
 import { Skeleton } from '../../../../../components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../../../components/ui/table';
+import LoadError from '../../../../../components/load-error';
 
 interface ReturnLine {
   productId: string;
@@ -39,13 +40,21 @@ export default function PurchaseOrderReturnPage() {
   });
   const [busy, setBusy] = useState(false);
 
+  const [loadError, setLoadError] = useState<unknown>(null);
+
   const load = useCallback(() => {
+    setLoadError(null);
     api
       .get(`/purchase-returns/returnable/${params.id}`)
       .then((r) => setPo(r.data))
-      .catch((e) => toast.error(errMsg(e)));
+      .catch((e) => {
+        setLoadError(e);
+        toast.error(errMsg(e));
+      });
   }, [params.id]);
   useEffect(load, [load]);
+
+  if (!po && loadError) return <LoadError error={loadError} onRetry={load} />;
 
   if (!po)
     return (

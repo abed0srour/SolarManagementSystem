@@ -72,7 +72,7 @@ export default function PurchaseOrderEditor({ editing }: { editing: any | null }
           setForm((f: any) => ({ ...f, warehouse: list[0] }));
         }
       })
-      .catch(() => {});
+      .catch((e) => toast.error(errMsg(e)));
     return () => {
       cancelled = true;
     };

@@ -2,10 +2,11 @@
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Phone, Mail, MapPin, CreditCard, Wallet, StickyNote, BadgeDollarSign } from 'lucide-react';
-import { api, fmtMoney } from '../lib/api';
+import { api, errMsg, fmtMoney } from '../lib/api';
 import { Badge } from './ui/badge';
 import { Skeleton } from './ui/skeleton';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog';
+import { toast } from 'sonner';
 
 interface Props {
   clientId: string | null;
@@ -22,7 +23,10 @@ export default function ClientInfoDialog({ clientId, onOpenChange }: Props) {
       setClient(null);
       return;
     }
-    api.get(`/clients/${clientId}/brief`).then((r) => setClient(r.data)).catch(() => onOpenChange(false));
+    api.get(`/clients/${clientId}/brief`).then((r) => setClient(r.data)).catch((e) => {
+      toast.error(errMsg(e));
+      onOpenChange(false);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clientId]);
 

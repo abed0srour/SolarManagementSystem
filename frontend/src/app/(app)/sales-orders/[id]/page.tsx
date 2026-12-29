@@ -39,6 +39,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../../../components
 import { Skeleton } from '../../../../components/ui/skeleton';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../../../components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../../components/ui/table';
+import LoadError from '../../../../components/load-error';
 
 export default function SalesOrderDetailPage() {
   const t = useTranslations();
@@ -55,10 +56,21 @@ export default function SalesOrderDetailPage() {
   const [payForm, setPayForm] = useState<any>({});
   const [cancelOpen, setCancelOpen] = useState(false);
 
+  const [loadError, setLoadError] = useState<unknown>(null);
+
   const load = useCallback(() => {
-    api.get(`/sales-orders/${params.id}`).then((r) => setSo(r.data)).catch((e) => toast.error(errMsg(e)));
+    setLoadError(null);
+    api
+      .get(`/sales-orders/${params.id}`)
+      .then((r) => setSo(r.data))
+      .catch((e) => {
+        setLoadError(e);
+        toast.error(errMsg(e));
+      });
   }, [params.id]);
   useEffect(load, [load]);
+
+  if (!so && loadError) return <LoadError error={loadError} onRetry={load} />;
 
   if (!so)
     return (

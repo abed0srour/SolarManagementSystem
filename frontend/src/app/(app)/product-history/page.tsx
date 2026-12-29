@@ -19,6 +19,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../components/ui
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../../components/ui/dialog';
 import { Textarea } from '../../../components/ui/textarea';
+import LoadError from '../../../components/load-error';
 
 const STATUSES = ['IN_STOCK', 'RESERVED', 'SOLD', 'RETURNED', 'DAMAGED', 'RETURNED_TO_SUPPLIER'];
 
@@ -52,6 +53,8 @@ function PurchaseHistory() {
   const [loading, setLoading] = useState(false);
   const [costHistory, setCostHistory] = useState<any[] | null>(null);
   const [costHistoryLoading, setCostHistoryLoading] = useState(false);
+  const [purchasesError, setPurchasesError] = useState<unknown>(null);
+  const [costError, setCostError] = useState<unknown>(null);
 
   useEffect(() => {
     if (!product) {
@@ -59,11 +62,12 @@ function PurchaseHistory() {
       return;
     }
     setLoading(true);
+    setPurchasesError(null);
     api
       .get(`/product-history/products/${product.id}/purchases`)
       .then((r) => setData(r.data))
       .catch((e) => {
-        toast.error(errMsg(e));
+        setPurchasesError(e);
         setData(null);
       })
       .finally(() => setLoading(false));
@@ -79,11 +83,12 @@ function PurchaseHistory() {
       return;
     }
     setCostHistoryLoading(true);
+    setCostError(null);
     api
       .get(`/products/${product.id}/price-history`)
       .then((r) => setCostHistory(r.data))
       .catch((e) => {
-        toast.error(errMsg(e));
+        setCostError(e);
         setCostHistory(null);
       })
       .finally(() => setCostHistoryLoading(false));
@@ -109,6 +114,8 @@ function PurchaseHistory() {
         </div>
       )}
 
+      {!loading && product && !!purchasesError && <LoadError error={purchasesError} onRetry={() => setProduct({ ...product })} />}
+
       {!loading && data && (
         <>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -123,6 +130,8 @@ function PurchaseHistory() {
             <CardContent>
               {costHistoryLoading ? (
                 <Skeleton className="h-24" />
+              ) : costError ? (
+                <LoadError error={costError} onRetry={() => setProduct({ ...product })} />
               ) : !costHistory?.length ? (
                 <p className="text-sm text-muted-foreground">{t('productHistory.noCostChanges')}</p>
               ) : (

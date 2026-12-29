@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { ArrowLeft, PenLine, Receipt, Wrench } from 'lucide-react';
-import { api, errMsg, fmtMoney } from '../lib/api';
+import { api, errMsg, isNotFound, fmtMoney } from '../lib/api';
 import { getClaims } from '../lib/auth';
 import { cn } from '../lib/utils';
 import { invalidateCache } from '../lib/cache';
@@ -21,6 +21,7 @@ import { Input } from './ui/input';
 import { FormattedNumberInput } from './ui/formatted-number-input';
 import { Select } from './ui/select';
 import { Skeleton } from './ui/skeleton';
+import LoadError from './load-error';
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -76,6 +77,7 @@ export default function SalesOrderForm({
   const [warehouses, setWarehouses] = useState<any[]>([]);
   const [loading, setLoading] = useState(Boolean(orderId || lockedClientId));
   const [notFound, setNotFound] = useState(false);
+  const [loadError, setLoadError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
   const [lossConfirmOpen, setLossConfirmOpen] = useState(false);
   const [canAddService, setCanAddService] = useState(false);
@@ -113,7 +115,7 @@ export default function SalesOrderForm({
           setForm((f: any) => ({ ...f, warehouse: list[0] }));
         }
       })
-      .catch(() => {});
+      .catch((e) => toast.error(errMsg(e)));
     return () => {
       cancelled = true;
     };
@@ -126,7 +128,7 @@ export default function SalesOrderForm({
     api
       .get(`/clients/${lockedClientId}/brief`)
       .then((r) => !cancelled && setForm((f: any) => ({ ...f, client: r.data })))
-      .catch(() => !cancelled && setNotFound(true))
+      .catch((e) => !cancelled && (isNotFound(e) ? setNotFound(true) : setLoadError(e)))
       .finally(() => !cancelled && setLoading(false));
     return () => {
       cancelled = true;
@@ -154,7 +156,7 @@ export default function SalesOrderForm({
         });
         setLines(linesFromStored(data.items ?? [], { custom: true }));
       })
-      .catch(() => !cancelled && setNotFound(true))
+      .catch((e) => !cancelled && (isNotFound(e) ? setNotFound(true) : setLoadError(e)))
       .finally(() => !cancelled && setLoading(false));
     return () => {
       cancelled = true;
@@ -236,6 +238,8 @@ export default function SalesOrderForm({
       </div>
     );
   }
+
+  if (loadError) return <LoadError error={loadError} />;
 
   if (notFound) {
     return (

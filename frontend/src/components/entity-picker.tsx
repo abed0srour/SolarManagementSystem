@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, fmtMoney } from '../lib/api';
 import Combobox, { ComboboxOption } from './combobox';
+import { useTranslations } from 'next-intl';
 
 interface Props {
   endpoint: string;
@@ -25,6 +26,8 @@ interface Props {
 export function EntityPicker({ endpoint, value, onChange, getLabel, getSub, placeholder, extraParams, className, required }: Props) {
   const [options, setOptions] = useState<ComboboxOption[]>([]);
   const rows = useRef<Map<string, any>>(new Map());
+  const t = useTranslations();
+  const [failed, setFailed] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const fetchRows = useCallback(
@@ -35,8 +38,13 @@ export function EntityPicker({ endpoint, value, onChange, getLabel, getSub, plac
           const items: any[] = Array.isArray(r.data) ? r.data : (r.data.items ?? []);
           rows.current = new Map(items.map((i) => [i.id, i]));
           setOptions(items.map((i) => ({ value: i.id, label: getLabel(i), sub: getSub?.(i) ?? null })));
+          setFailed(false);
         })
-        .catch(() => setOptions([]));
+        // An empty list alone would invite creating a record that already exists.
+        .catch(() => {
+          setOptions([]);
+          setFailed(true);
+        });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [endpoint, JSON.stringify(extraParams)],
@@ -49,6 +57,7 @@ export function EntityPicker({ endpoint, value, onChange, getLabel, getSub, plac
       value={value ? { value: value.id, label: getLabel(value) } : null}
       onChange={(o) => onChange(o ? (rows.current.get(o.value) ?? null) : null)}
       options={options}
+      emptyText={failed ? t('errors.loadFailed') : undefined}
       placeholder={placeholder}
       className={className}
       required={required}

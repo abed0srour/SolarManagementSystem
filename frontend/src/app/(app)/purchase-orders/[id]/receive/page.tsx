@@ -27,6 +27,7 @@ import { cn } from '../../../../../lib/utils';
 import { Button } from '../../../../../components/ui/button';
 import { Input } from '../../../../../components/ui/input';
 import { Skeleton } from '../../../../../components/ui/skeleton';
+import LoadError from '../../../../../components/load-error';
 
 /** The backend rejects anything longer; catch it at the scanner instead of on submit. */
 const MAX_SERIAL_LEN = 18;
@@ -102,6 +103,7 @@ export default function ReceivePurchaseOrderPage() {
   const poId = params.id;
 
   const [po, setPo] = useState<any>(null);
+  const [loadError, setLoadError] = useState<unknown>(null);
   const [lines, setLines] = useState<Line[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -149,7 +151,7 @@ export default function ReceivePurchaseOrderPage() {
             .filter((l: Line) => l.outstanding > 0),
         );
       })
-      .catch((e) => toast.error(errMsg(e)));
+      .catch(setLoadError);
     return () => {
       cancelled = true;
     };
@@ -320,6 +322,8 @@ export default function ReceivePurchaseOrderPage() {
   };
 
   /* ------------------------------ render ---------------------------------- */
+
+  if (!po && loadError) return <LoadError error={loadError} />;
 
   if (!po) {
     return (

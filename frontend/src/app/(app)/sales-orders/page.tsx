@@ -141,10 +141,14 @@ export default function SalesOrdersPage() {
   }, [searchParams, router]);
 
   const openConfirm = async (row: any) => {
-    const { data } = await api.get(`/sales-orders/${row.id}`);
-    setConfirmFor(data);
-    // Serials scanned while the order was built come back pre-selected.
-    setSerialInputs(pendingSerialsFor(row.id, serialLines(data.items ?? [])));
+    try {
+      const { data } = await api.get(`/sales-orders/${row.id}`);
+      setConfirmFor(data);
+      // Serials scanned while the order was built come back pre-selected.
+      setSerialInputs(pendingSerialsFor(row.id, serialLines(data.items ?? [])));
+    } catch (err) {
+      toast.error(errMsg(err));
+    }
   };
 
 /**
@@ -175,9 +179,13 @@ export default function SalesOrdersPage() {
   };
 
   const openDeliver = async (row: any) => {
-    const { data } = await api.get(`/sales-orders/${row.id}`);
-    setDeliverFor(data);
-    setDeliverQty(Object.fromEntries(data.items.map((i: any) => [i.id, i.quantity - i.deliveredQty])));
+    try {
+      const { data } = await api.get(`/sales-orders/${row.id}`);
+      setDeliverFor(data);
+      setDeliverQty(Object.fromEntries(data.items.map((i: any) => [i.id, i.quantity - i.deliveredQty])));
+    } catch (err) {
+      toast.error(errMsg(err));
+    }
   };
 
   const doDeliver = async () => {

@@ -21,6 +21,7 @@ import {
   DropdownMenuTrigger,
 } from './ui/dropdown-menu';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table';
+import { StaleNotice } from './load-error';
 
 export interface Column<T = any> {
   key: string;
@@ -191,7 +192,7 @@ export default function DataTable({
       : { rows: (r.data.items ?? []) as any[], total: (r.data.total ?? 0) as number };
   }, [endpoint, query]);
 
-  const { data, error, loading, validating, refresh } = useLocalStorageCache(cacheKey, fetcher);
+  const { data, error, savedAt, loading, validating, refresh } = useLocalStorageCache(cacheKey, fetcher);
   const rows = data?.rows ?? [];
   const total = data?.total ?? 0;
 
@@ -382,7 +383,7 @@ export default function DataTable({
       ) : rows.length === 0 ? (
         <div className="flex flex-col items-center gap-2 py-12 text-muted-foreground">
           <Inbox className="h-8 w-8 opacity-50" />
-          <span className="text-sm font-medium">{t('common.noRecords')}</span>
+          <span className="text-sm font-medium">{error && !data ? t('errors.loadFailed') : t('common.noRecords')}</span>
         </div>
       ) : (
         rows.map((row, i) => (
@@ -452,7 +453,8 @@ export default function DataTable({
     <div className="rounded-lg border bg-card overflow-hidden">
       {/* A request that failed with nothing cached has no rows to show, so say
           so rather than leaving an empty table that looks like "no results". */}
-      {!!error && rows.length === 0 && (
+      {!!data && <StaleNotice error={error} savedAt={savedAt} onRetry={() => void refresh()} busy={validating} className="rounded-none border-x-0 border-t-0" />}
+      {!!error && !data && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-destructive/5 px-4 py-3">
           <div className="flex items-center gap-2 text-sm text-destructive">
             <TriangleAlert className="h-4 w-4 shrink-0" />
@@ -681,7 +683,7 @@ export default function DataTable({
               <TableCell colSpan={visibleColumns.length + (selectionMode ? 1 : 0)}>
                 <div className="flex flex-col items-center gap-2 py-10 text-muted-foreground">
                   <Inbox className="h-8 w-8 opacity-50" />
-                  <span className="text-sm">{t('common.noRecords')}</span>
+                  <span className="text-sm">{error && !data ? t('errors.loadFailed') : t('common.noRecords')}</span>
                 </div>
               </TableCell>
             </TableRow>

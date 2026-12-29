@@ -7,6 +7,7 @@ import { api, errMsg } from '../lib/api';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Textarea } from './ui/textarea';
+import LoadError from './load-error';
 
 /**
  * How many empty slots are drawn before the rest are summarised.
@@ -57,6 +58,7 @@ export default function SerialContainer({ productId, onChanged }: { productId: s
   const t = useTranslations();
   const [data, setData] = useState<ContainerResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
@@ -65,11 +67,12 @@ export default function SerialContainer({ productId, onChanged }: { productId: s
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const { data } = await api.get(`/inventory/products/${productId}/serials`);
       setData(data);
     } catch (e) {
-      toast.error(errMsg(e));
+      setLoadError(e);
       setData(null);
     } finally {
       setLoading(false);
@@ -142,7 +145,7 @@ export default function SerialContainer({ productId, onChanged }: { productId: s
       </div>
     );
   }
-  if (!data) return null;
+  if (!data) return <LoadError error={loadError} onRetry={load} />;
 
   if (!data.product.trackSerials) {
     return (

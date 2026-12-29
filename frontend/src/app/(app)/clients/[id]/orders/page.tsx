@@ -15,6 +15,7 @@ import { Select } from '../../../../../components/ui/select';
 import { Skeleton } from '../../../../../components/ui/skeleton';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../../../../components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../../../components/ui/table';
+import LoadError from '../../../../../components/load-error';
 
 export default function ClientOrdersPage() {
   const t = useTranslations();
@@ -25,11 +26,14 @@ export default function ClientOrdersPage() {
   const [payFor, setPayFor] = useState<any>(null);
   const [payForm, setPayForm] = useState<any>({});
 
+  const [loadError, setLoadError] = useState<unknown>(null);
+
   const load = useCallback(() => {
-    api.get(`/clients/${params.id}/brief`).then((r) => setClient(r.data)).catch((e) => toast.error(errMsg(e)));
+    setLoadError(null);
+    api.get(`/clients/${params.id}/brief`).then((r) => setClient(r.data)).catch(setLoadError);
     api.get('/sales-orders', { params: { clientId: params.id, pageSize: 200 } })
       .then((r) => setOrders(r.data.items))
-      .catch((e) => { toast.error(errMsg(e)); setOrders([]); });
+      .catch(setLoadError);
   }, [params.id]);
   useEffect(load, [load]);
 
@@ -56,6 +60,9 @@ export default function ClientOrdersPage() {
       toast.error(errMsg(e));
     }
   };
+
+  // An empty list here would read as a client who owes nothing.
+  if (loadError) return <LoadError error={loadError} onRetry={load} />;
 
   if (!client || orders === null)
     return (

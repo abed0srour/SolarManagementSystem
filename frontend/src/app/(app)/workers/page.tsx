@@ -20,6 +20,7 @@ import { Badge } from '../../../components/ui/badge';
 import { Card, CardContent } from '../../../components/ui/card';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../../components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table';
+import LoadError, { StaleNotice } from '../../../components/load-error';
 
 /** yyyy-mm-dd in local time — `toISOString` shifts the day east of UTC. */
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -51,7 +52,7 @@ export default function WorkersPage() {
   const [anchor, setAnchor] = useState(() => iso(new Date()));
   const { from, to } = useMemo(() => periodRange(period, new Date(`${anchor}T00:00:00`)), [period, anchor]);
 
-  const { data: summary, refresh: refreshSummary } = useLocalFirstData<any>(
+  const { data: summary, error: summaryError, savedAt, refresh: refreshSummary } = useLocalFirstData<any>(
     `workers:payroll:${period}:${from}`,
     () => api.get('/workers/payroll-summary', { params: { from, to } }).then((r) => r.data),
   );
@@ -116,12 +117,15 @@ export default function WorkersPage() {
             </div>
             <div className="w-full sm:w-auto sm:ms-auto text-start sm:text-end pt-2 sm:pt-0">
               <div className="text-xs text-muted-foreground">{t('workers.periodTotal')}</div>
-              <div className="text-2xl font-bold">{fmtMoney(summary?.grandTotal ?? 0)}</div>
+              <div className="text-2xl font-bold">{summary ? fmtMoney(summary.grandTotal ?? 0) : '—'}</div>
               <div className="text-xs text-muted-foreground">{fmtDate(from)} — {fmtDate(to)}</div>
             </div>
           </div>
 
-          {summary?.rows?.length ? (
+          {!summary && !!summaryError && <LoadError error={summaryError} onRetry={refreshSummary} />}
+          {summary && <StaleNotice error={summaryError} savedAt={savedAt} onRetry={refreshSummary} />}
+
+          {!summary && summaryError ? null : summary?.rows?.length ? (
             <Table>
               <TableHeader>
                 <TableRow>

@@ -39,7 +39,7 @@ export default function QuotationsPage() {
         const list: any[] = Array.isArray(r.data) ? r.data : (r.data.items ?? []);
         setWarehouses(list);
       })
-      .catch(() => {});
+      .catch((e) => toast.error(errMsg(e)));
   }, []);
 
   const openCreate = () => {

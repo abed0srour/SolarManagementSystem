@@ -112,6 +112,9 @@ api.interceptors.response.use(
   },
 );
 
+/** The record really does not exist, as opposed to the request having failed. */
+export const isNotFound = (e: unknown): boolean => (e as any)?.response?.status === 404;
+
 /** Extract a readable message from an API error. */
 export function errMsg(e: unknown): string {
   const anyErr = e as any;

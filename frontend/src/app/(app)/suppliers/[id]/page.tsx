@@ -7,7 +7,7 @@ import {
   ArrowDownLeft, ArrowUpRight, BadgeDollarSign, CheckCircle2, Clock, FileText, Mail, MapPin,
   PackageCheck, Phone, ShoppingBag, StickyNote, Truck, Undo2,
 } from 'lucide-react';
-import { api, errMsg, fmtDate, fmtDateTime, fmtMoney } from '../../../../lib/api';
+import { api, errMsg, isNotFound, fmtDate, fmtDateTime, fmtMoney } from '../../../../lib/api';
 import { cn } from '../../../../lib/utils';
 import PageHeader from '../../../../components/page-header';
 import StatusChip from '../../../../components/status-chip';
@@ -20,6 +20,7 @@ import { Skeleton } from '../../../../components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../../components/ui/tabs';
 import { Pager, usePaged } from '../../../../components/ui/pager';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../../components/ui/table';
+import LoadError from '../../../../components/load-error';
 
 /**
  * Everything about one supplier on a page of its own.
@@ -41,14 +42,17 @@ export default function SupplierDetailPage() {
   const params = useParams<{ id: string }>();
   const [supplier, setSupplier] = useState<any>(null);
   const [missing, setMissing] = useState(false);
+  const [loadError, setLoadError] = useState<unknown>(null);
   const [range, setRange] = useState<DateRangeValue>(EMPTY_RANGE);
 
   const load = useCallback(() => {
+    setLoadError(null);
     api
       .get(`/suppliers/${params.id}`, { params: rangeParams(range) })
       .then((r) => setSupplier(r.data))
       .catch((e) => {
-        setMissing(true);
+        if (isNotFound(e)) setMissing(true);
+        else setLoadError(e);
         toast.error(errMsg(e));
       });
   }, [params.id, range]);
@@ -62,6 +66,9 @@ export default function SupplierDetailPage() {
   const activity: any[] = supplier?.activity ?? [];
   /** True counts behind each list; the arrays above stop at the server's window. */
   const totals = supplier?.totals ?? {};
+
+  // Also when a change of period fails: the figures on screen belong to the previous one.
+  if (loadError) return <LoadError error={loadError} onRetry={load} />;
 
   if (missing) {
     return (

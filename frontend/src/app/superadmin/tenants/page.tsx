@@ -15,6 +15,7 @@ import { Skeleton } from '../../../components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table';
 import { STATUS_VARIANT, TENANT_STATUSES } from '../tenant-status';
 import CreateTenantDialog from './create-tenant-dialog';
+import LoadError from '../../../components/load-error';
 
 interface TenantRow {
   id: string;
@@ -31,6 +32,7 @@ interface TenantRow {
 export default function TenantsPage() {
   const t = useTranslations();
   const [rows, setRows] = useState<TenantRow[] | null>(null);
+  const [loadError, setLoadError] = useState<unknown>(null);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [includeArchived, setIncludeArchived] = useState(false);
@@ -38,6 +40,7 @@ export default function TenantsPage() {
 
   const load = useCallback(() => {
     setRows(null);
+    setLoadError(null);
     api
       .get('/superadmin/tenants', {
         params: {
@@ -47,10 +50,7 @@ export default function TenantsPage() {
         },
       })
       .then((r) => setRows(r.data))
-      .catch((e) => {
-        setRows([]);
-        toast.error(errMsg(e));
-      });
+      .catch(setLoadError);
   }, [search, status, includeArchived]);
 
   useEffect(() => {
@@ -110,7 +110,9 @@ export default function TenantsPage() {
 
       <Card>
         <CardContent className="overflow-x-auto p-0">
-          {!rows ? (
+          {!rows && loadError ? (
+            <LoadError error={loadError} onRetry={load} />
+          ) : !rows ? (
             <div className="space-y-2 p-4">
               <Skeleton className="h-10 w-full" />
               <Skeleton className="h-10 w-full" />

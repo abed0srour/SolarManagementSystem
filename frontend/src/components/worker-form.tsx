@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { ArrowLeft } from 'lucide-react';
-import { api, errMsg } from '../lib/api';
+import { api, errMsg, isNotFound } from '../lib/api';
 import { invalidateCache } from '../lib/cache';
 import { cn } from '../lib/utils';
 import Field from './form-field';
@@ -16,6 +16,7 @@ import { FormattedNumberInput } from './ui/formatted-number-input';
 import { Select } from './ui/select';
 import { Textarea } from './ui/textarea';
 import { Skeleton } from './ui/skeleton';
+import LoadError from './load-error';
 
 const COLS = { 1: 'md:grid-cols-1', 2: 'md:grid-cols-2', 3: 'md:grid-cols-3', 4: 'md:grid-cols-4' } as const;
 
@@ -55,6 +56,7 @@ export default function WorkerForm({ workerId }: { workerId?: string }) {
   });
   const [loading, setLoading] = useState(editing);
   const [notFound, setNotFound] = useState(false);
+  const [loadError, setLoadError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
 
@@ -73,7 +75,7 @@ export default function WorkerForm({ workerId }: { workerId?: string }) {
           payPeriod: w.payPeriod, hiredOn: w.hiredOn ? String(w.hiredOn).slice(0, 10) : '', notes: w.notes ?? '',
         });
       })
-      .catch(() => !cancelled && setNotFound(true))
+      .catch((e) => !cancelled && (isNotFound(e) ? setNotFound(true) : setLoadError(e)))
       .finally(() => !cancelled && setLoading(false));
     return () => {
       cancelled = true;
@@ -130,6 +132,8 @@ export default function WorkerForm({ workerId }: { workerId?: string }) {
       </div>
     );
   }
+
+  if (loadError) return <LoadError error={loadError} />;
 
   if (notFound) {
     return (

@@ -20,6 +20,7 @@ import { FormattedNumberInput } from '../../../components/ui/formatted-number-in
 import { Select } from '../../../components/ui/select';
 import { Textarea } from '../../../components/ui/textarea';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../../components/ui/dialog';
+import LoadError from '../../../components/load-error';
 
 const CATEGORIES = ['RENT', 'SALARIES', 'UTILITIES', 'TRANSPORT', 'MARKETING', 'EQUIPMENT', 'MAINTENANCE', 'OTHER'];
 const METHODS = ['CASH', 'WHISH', 'OMT'];
@@ -32,6 +33,7 @@ export default function ExpensesPage() {
   const ink = chartInk[mode];
 
   const [refreshKey, setRefreshKey] = useState(0);
+  const [sideError, setSideError] = useState<unknown>(null);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<any>(null);
   const [form, setForm] = useState<any>({});
@@ -41,7 +43,13 @@ export default function ExpensesPage() {
   const [archived, setArchived] = useState(false);
 
   useEffect(() => {
-    api.get('/expenses/summary').then((r) => setSummary(r.data)).catch(() => {});
+    setSideError(null);
+    api.get('/expenses/summary')
+      .then((r) => setSummary(r.data))
+      .catch((e) => {
+        setSummary(null);
+        setSideError(e);
+      });
   }, [refreshKey]);
 
   const openCreate = () => {
@@ -119,6 +127,8 @@ export default function ExpensesPage() {
   return (
     <div className="space-y-4">
       <PageHeader icon={PageIcon} title={t('expenses.title')} subtitle={t('subtitles.expenses')} />
+
+      {!!sideError && <LoadError error={sideError} onRetry={() => setRefreshKey((k) => k + 1)} />}
 
       {summary && (
         <div className="grid gap-4 lg:grid-cols-3">

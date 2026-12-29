@@ -13,6 +13,7 @@ import { Badge } from './ui/badge';
 import { PasswordInput } from './ui/password-input';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from './ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table';
+import LoadError from './load-error';
 
 /**
  * Roles a store admin may hand out. ADMIN is absent on purpose and the backend
@@ -37,19 +38,23 @@ export default function UsersManager() {
   const [form, setForm] = useState<any>({});
   const [deleteTarget, setDeleteTarget] = useState<any>(null);
   const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState<unknown>(null);
 
   const load = useCallback(() => {
     setLoading(true);
-    api
-      .get('/users')
-      .then((r) => setUsers(r.data.items ?? []))
-      .catch((e) => toast.error(errMsg(e)))
+    setLoadError(null);
+    // The catalog too: without it a new user would be created with no permissions.
+    Promise.all([api.get('/users'), api.get('/users/catalog')])
+      .then(([list, options]) => {
+        setUsers(list.data.items ?? []);
+        setCatalog(options.data);
+      })
+      .catch(setLoadError)
       .finally(() => setLoading(false));
   }, []);
 
   useEffect(() => {
     load();
-    api.get('/users/catalog').then((r) => setCatalog(r.data)).catch(() => setCatalog(null));
   }, [load]);
 
   const modules = catalog ? Array.from(new Set(catalog.permissions.map((p) => p.split('.')[0]))) : [];
@@ -129,6 +134,8 @@ export default function UsersManager() {
   const canSave = form.isNew
     ? form.email?.trim() && form.name?.trim() && form.password?.length >= 8
     : form.name?.trim() && (!form.password || form.password.length >= 8);
+
+  if (loadError) return <LoadError error={loadError} onRetry={load} />;
 
   return (
     <div className="space-y-4">

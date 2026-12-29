@@ -22,12 +22,14 @@ import { Badge } from '../../../components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../../components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table';
+import LoadError from '../../../components/load-error';
 
 export default function PaymentsPage() {
   const t = useTranslations();
   const router = useRouter();
   const searchParams = useSearchParams();
   const [refreshKey, setRefreshKey] = useState(0);
+  const [sideError, setSideError] = useState<unknown>(null);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<any>({});
   const [directionFilter, setDirectionFilter] = useState('');
@@ -43,7 +45,13 @@ export default function PaymentsPage() {
   const orderFilter = salesOrderId ? { salesOrderId } : purchaseOrderId ? { purchaseOrderId } : undefined;
 
   useEffect(() => {
-    api.get('/payments/due-schedules').then((r) => setDueSchedules(r.data)).catch(() => {});
+    setSideError(null);
+    api.get('/payments/due-schedules')
+      .then((r) => setDueSchedules(r.data))
+      .catch((e) => {
+        setDueSchedules([]);
+        setSideError(e);
+      });
   }, [refreshKey]);
 
   const save = async () => {
@@ -76,6 +84,8 @@ export default function PaymentsPage() {
   return (
     <div className="space-y-4">
       <PageHeader icon={PageIcon} title={t('payments.title')} subtitle={t('subtitles.payments')} />
+
+      {!!sideError && <LoadError error={sideError} onRetry={() => setRefreshKey((k) => k + 1)} />}
 
       {dueSchedules.length > 0 && (
         <Card>

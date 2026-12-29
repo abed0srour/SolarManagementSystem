@@ -18,6 +18,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../../../components
 import { Skeleton } from '../../../../components/ui/skeleton';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../../../components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../../components/ui/table';
+import LoadError from '../../../../components/load-error';
 
 export default function InvoiceDetailPage() {
   const t = useTranslations();
@@ -30,10 +31,21 @@ export default function InvoiceDetailPage() {
   const [installments, setInstallments] = useState<{ dueDate: string; amount: number }[]>([]);
   const [cancelOpen, setCancelOpen] = useState(false);
 
+  const [loadError, setLoadError] = useState<unknown>(null);
+
   const load = useCallback(() => {
-    api.get(`/invoices/${params.id}`).then((r) => setInv(r.data)).catch((e) => toast.error(errMsg(e)));
+    setLoadError(null);
+    api
+      .get(`/invoices/${params.id}`)
+      .then((r) => setInv(r.data))
+      .catch((e) => {
+        setLoadError(e);
+        toast.error(errMsg(e));
+      });
   }, [params.id]);
   useEffect(load, [load]);
+
+  if (!inv && loadError) return <LoadError error={loadError} onRetry={load} />;
 
   if (!inv)
     return (

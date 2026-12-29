@@ -6,6 +6,7 @@ import { api } from '../lib/api';
 import { cn } from '../lib/utils';
 import { Input } from './ui/input';
 import { Button } from './ui/button';
+import LoadError from './load-error';
 
 interface Unit {
   id: string;
@@ -43,6 +44,7 @@ export default function SerialSelector({
   const [units, setUnits] = useState<Unit[]>([]);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<unknown>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const load = useCallback(
@@ -52,8 +54,14 @@ export default function SerialSelector({
         .get('/inventory/units', {
           params: { productId, status: 'IN_STOCK', ...params, serial: serial || undefined, pageSize: 100 },
         })
-        .then((r) => setUnits(r.data.items ?? []))
-        .catch(() => setUnits([]))
+        .then((r) => {
+          setUnits(r.data.items ?? []);
+          setLoadError(null);
+        })
+        .catch((e) => {
+          setUnits([]);
+          setLoadError(e);
+        })
         .finally(() => setLoading(false));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -116,6 +124,8 @@ export default function SerialSelector({
       <div className="max-h-64 overflow-y-auto overscroll-contain p-2.5">
         {loading ? (
           <div className="py-6 text-center text-sm text-muted-foreground">{t('common.loading')}</div>
+        ) : loadError ? (
+          <LoadError error={loadError} onRetry={() => load(query)} />
         ) : units.length === 0 ? (
           <div className="py-6 text-center text-sm text-muted-foreground">{t('orders.noSerialsInStock')}</div>
         ) : (

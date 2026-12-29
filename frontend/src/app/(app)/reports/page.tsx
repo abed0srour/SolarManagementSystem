@@ -16,6 +16,7 @@ import { Skeleton } from '../../../components/ui/skeleton';
 import { Card, CardContent } from '../../../components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../components/ui/tabs';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table';
+import LoadError, { StaleNotice } from '../../../components/load-error';
 
 function ExportButtons({ report, range }: { report: string; range?: DateRangeValue }) {
   const t = useTranslations();
@@ -47,8 +48,14 @@ function useReport(path: string, range?: DateRangeValue) {
   // The range is part of the cache key, or switching period would paint the
   // previous period's figures from cache and leave them there.
   const key = `reports:${path}${params && Object.keys(params).length ? `?${new URLSearchParams(params)}` : ''}`;
-  const { data } = useLocalFirstData<any>(key, () => api.get(path, { params }).then((r) => r.data));
-  return data ?? null;
+  const { data, error, savedAt, validating, refresh } = useLocalFirstData<any>(key, () => api.get(path, { params }).then((r) => r.data));
+  return {
+    data: data ?? null,
+    /** What to show while there are no figures: the skeleton, or why there never will be. */
+    pending: error ? <LoadError error={error} onRetry={refresh} /> : <ReportSkeleton />,
+    /** Warns that the figures on screen are old because fresh ones could not be fetched. */
+    notice: data ? <StaleNotice error={error} savedAt={savedAt} onRetry={refresh} busy={validating} /> : null,
+  };
 }
 
 /**
@@ -111,15 +118,16 @@ export default function ReportsPage() {
 function ProfitReport() {
   const t = useTranslations();
   const [range, setRange] = useState<DateRangeValue>(EMPTY_RANGE);
-  const data = useReport('/reports/profit-by-product', range);
+  const { data, pending, notice } = useReport('/reports/profit-by-product', range);
   return (
     <Card>
       <CardContent className="space-y-3 p-4">
+        {notice}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <ReportPeriod range={range} onChange={setRange} />
           <ExportButtons report="profit-by-product" range={range} />
         </div>
-        {!data ? <ReportSkeleton /> : (
+        {!data ? pending : (
         <Table>
           <TableHeader>
             <TableRow>
@@ -154,11 +162,12 @@ function ProfitReport() {
 
 function ValuationReport() {
   const t = useTranslations();
-  const data = useReport('/reports/inventory-valuation');
-  if (!data) return <ReportSkeleton />;
+  const { data, pending, notice } = useReport('/reports/inventory-valuation');
+  if (!data) return pending;
   return (
     <Card>
       <CardContent className="space-y-3 p-4">
+        {notice}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex gap-4 text-sm">
             <span>
@@ -201,11 +210,12 @@ function ValuationReport() {
 
 function ReceivablesReport() {
   const t = useTranslations();
-  const data = useReport('/reports/receivables');
-  if (!data) return <ReportSkeleton />;
+  const { data, pending, notice } = useReport('/reports/receivables');
+  if (!data) return pending;
   return (
     <Card>
       <CardContent className="space-y-3 p-4">
+        {notice}
         <ExportButtons report="receivables" />
         <Table>
           <TableHeader>
@@ -242,11 +252,12 @@ function ReceivablesReport() {
 
 function PayablesReport() {
   const t = useTranslations();
-  const data = useReport('/reports/payables');
-  if (!data) return <ReportSkeleton />;
+  const { data, pending, notice } = useReport('/reports/payables');
+  if (!data) return pending;
   return (
     <Card>
       <CardContent className="space-y-3 p-4">
+        {notice}
         <ExportButtons report="payables" />
         <Table>
           <TableHeader>
@@ -284,15 +295,16 @@ function CashFlowReport() {
   const colors = seriesColors[mode];
   const ink = chartInk[mode];
   const [range, setRange] = useState<DateRangeValue>(EMPTY_RANGE);
-  const data = useReport('/reports/cash-flow', range);
+  const { data, pending, notice } = useReport('/reports/cash-flow', range);
   return (
     <Card>
       <CardContent className="space-y-3 p-4">
+        {notice}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <ReportPeriod range={range} onChange={setRange} />
           <ExportButtons report="cash-flow" range={range} />
         </div>
-        {!data ? <ReportSkeleton /> : (
+        {!data ? pending : (
         <>
         <div className="flex flex-wrap gap-4 text-sm">
           <span>{t('reports.moneyIn')}: <strong className="tabular-nums">{fmtMoney(data.totalIn)}</strong></span>
@@ -321,10 +333,11 @@ function CashFlowReport() {
 
 function WarrantyReport() {
   const t = useTranslations();
-  const data = useReport('/reports/warranty');
-  if (!data) return <ReportSkeleton />;
+  const { data, pending, notice } = useReport('/reports/warranty');
+  if (!data) return pending;
   return (
     <div className="grid gap-4 md:grid-cols-2">
+      {notice && <div className="md:col-span-2">{notice}</div>}
       <Card>
         <CardContent className="p-4">
           <div className="mb-2 font-medium">{t('common.status')}</div>
@@ -361,11 +374,12 @@ function WarrantyReport() {
 
 function ReorderReport() {
   const t = useTranslations();
-  const data = useReport('/reports/reorder');
-  if (!data) return <ReportSkeleton />;
+  const { data, pending, notice } = useReport('/reports/reorder');
+  if (!data) return pending;
   return (
     <Card>
       <CardContent className="space-y-3 p-4">
+        {notice}
         <ExportButtons report="reorder" />
         <Table>
           <TableHeader>

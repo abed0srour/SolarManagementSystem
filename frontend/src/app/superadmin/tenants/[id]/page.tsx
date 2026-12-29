@@ -18,6 +18,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../../../components
 import { Skeleton } from '../../../../components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../../components/ui/table';
 import { STATUS_VARIANT } from '../../tenant-status';
+import LoadError from '../../../../components/load-error';
 
 interface Member {
   id: string;
@@ -53,7 +54,10 @@ export default function TenantDetailPage() {
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [removeMember, setRemoveMember] = useState<Member | null>(null);
 
+  const [loadError, setLoadError] = useState<unknown>(null);
+
   const load = useCallback(() => {
+    setLoadError(null);
     api
       .get(`/superadmin/tenants/${id}/stats`)
       .then((r) => {
@@ -64,7 +68,10 @@ export default function TenantDetailPage() {
           maxClients: r.data.tenant.maxClients?.toString() ?? '',
         });
       })
-      .catch((e) => toast.error(errMsg(e)));
+      .catch((e) => {
+        setLoadError(e);
+        toast.error(errMsg(e));
+      });
   }, [id]);
 
   useEffect(load, [load]);
@@ -81,6 +88,8 @@ export default function TenantDetailPage() {
       setBusy(false);
     }
   };
+
+  if (!data && loadError) return <LoadError error={loadError} onRetry={load} />;
 
   if (!data) {
     return (

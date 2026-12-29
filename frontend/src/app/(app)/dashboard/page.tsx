@@ -23,6 +23,7 @@ import { Button } from '../../../components/ui/button';
 import { Skeleton } from '../../../components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table';
 import StatusChip from '../../../components/status-chip';
+import LoadError, { StaleNotice } from '../../../components/load-error';
 
 /**
  * Period-over-period change indicator.
@@ -744,7 +745,7 @@ export default function DashboardPage() {
     return today >= from && today <= to;
   }, [from, to]);
 
-  const { data, validating, refresh } = useLocalFirstData(
+  const { data, error, savedAt, validating, refresh } = useLocalFirstData(
     `dashboard?from=${from}&to=${to}`,
     () => api.get('/reports/dashboard', { params: { from, to } }).then((r) => r.data),
   );
@@ -846,6 +847,8 @@ export default function DashboardPage() {
     return out;
   }, [data, t]);
 
+  if ((!data || !data.kpis) && error) return <LoadError error={error} onRetry={refresh} />;
+
   if (!data || !data.kpis) {
     return (
       <div className="space-y-6">
@@ -904,6 +907,7 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
+      <StaleNotice error={error} savedAt={savedAt} onRetry={refresh} busy={validating} />
       {/* The one filter row, above everything it scopes: change the period here
        * and every tile, chart and table below re-renders against the same
        * slice. No card carries a filter of its own. */}

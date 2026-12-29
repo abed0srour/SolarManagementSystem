@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { ArrowLeft, FileText, Percent, DollarSign, Calendar, User, ShieldCheck, FileDown, MessageCircle } from 'lucide-react';
-import { api, errMsg, fmtDate, fmtMoney, downloadFile } from '../lib/api';
+import { api, errMsg, isNotFound, fmtDate, fmtMoney, downloadFile } from '../lib/api';
 import { openWhatsApp, waMoney } from '../lib/whatsapp';
 import { invalidateCache } from '../lib/cache';
 import ConfirmDialog from './confirm-dialog';
@@ -27,6 +27,7 @@ import { Card } from './ui/card';
 import { Input } from './ui/input';
 import { Select } from './ui/select';
 import { Skeleton } from './ui/skeleton';
+import LoadError from './load-error';
 
 function Section({ title, icon: Icon, children }: { title: string; icon?: any; children: React.ReactNode }) {
   return (
@@ -79,6 +80,7 @@ export default function QuotationForm({
   const [existing, setExisting] = useState<any>(null);
   const [loading, setLoading] = useState(Boolean(quotationId || lockedClientId));
   const [notFound, setNotFound] = useState(false);
+  const [loadError, setLoadError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [lossConfirmOpen, setLossConfirmOpen] = useState(false);
@@ -102,7 +104,7 @@ export default function QuotationForm({
     api
       .get(`/clients/${lockedClientId}/brief`)
       .then((r) => !cancelled && setForm((f: any) => ({ ...f, client: r.data })))
-      .catch(() => !cancelled && setNotFound(true))
+      .catch((e) => !cancelled && (isNotFound(e) ? setNotFound(true) : setLoadError(e)))
       .finally(() => !cancelled && setLoading(false));
     return () => {
       cancelled = true;
@@ -130,7 +132,7 @@ export default function QuotationForm({
           setLines(linesFromStored(data.items));
         }
       })
-      .catch(() => !cancelled && setNotFound(true))
+      .catch((e) => !cancelled && (isNotFound(e) ? setNotFound(true) : setLoadError(e)))
       .finally(() => !cancelled && setLoading(false));
     return () => {
       cancelled = true;
@@ -219,6 +221,8 @@ export default function QuotationForm({
       </div>
     );
   }
+
+  if (loadError) return <LoadError error={loadError} />;
 
   if (notFound) {
     return (

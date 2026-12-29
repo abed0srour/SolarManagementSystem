@@ -17,6 +17,7 @@ import { Input } from '../../../components/ui/input';
 import { Badge } from '../../../components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../components/ui/tabs';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../../components/ui/dialog';
+import LoadError from '../../../components/load-error';
 
 export default function InventoryPage() {
   const t = useTranslations();
@@ -32,7 +33,11 @@ export default function InventoryPage() {
   const [woSerials, setWoSerials] = useState<string[]>([]);
   const [woReason, setWoReason] = useState('');
 
-  const loadWh = () => api.get('/inventory/warehouses').then((r) => setWarehouses(r.data));
+  const [whError, setWhError] = useState<unknown>(null);
+  const loadWh = () => {
+    setWhError(null);
+    api.get('/inventory/warehouses').then((r) => setWarehouses(r.data)).catch(setWhError);
+  };
   useEffect(() => {
     loadWh();
   }, []);
@@ -92,6 +97,8 @@ export default function InventoryPage() {
   return (
     <div className="space-y-4">
       <PageHeader icon={PageIcon} title={t('inventory.title')} subtitle={t('subtitles.inventory')} />
+
+      {!!whError && <LoadError error={whError} onRetry={loadWh} />}
 
       <Tabs defaultValue="overview">
         <TabsList className="w-full sm:w-auto flex flex-wrap h-auto p-1 gap-1">

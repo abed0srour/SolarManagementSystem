@@ -18,6 +18,7 @@ import { Input } from '../../../components/ui/input';
 import { Select } from '../../../components/ui/select';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../../components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../components/ui/tabs';
+import LoadError from '../../../components/load-error';
 
 const STATUSES = ['IN_STOCK', 'RESERVED', 'SOLD', 'RETURNED', 'DAMAGED', 'RETURNED_TO_SUPPLIER'];
 
@@ -41,7 +42,7 @@ export default function SerialsPage() {
   const tooLong = extractSerial(form.serialNumber ?? '').length > 18;
 
   useEffect(() => {
-    api.get('/inventory/warehouses').then((r) => setWarehouses(r.data)).catch(() => setWarehouses([]));
+    api.get('/inventory/warehouses').then((r) => setWarehouses(r.data)).catch((e) => toast.error(errMsg(e)));
   }, []);
 
   const openEdit = (row: any) => {
@@ -324,16 +325,19 @@ export default function SerialsPage() {
 function SerialDrift({ refreshKey, onPick }: { refreshKey: number; onPick: (row: any) => void }) {
   const t = useTranslations();
   const [rows, setRows] = useState<any[] | null>(null);
+  const [loadError, setLoadError] = useState<unknown>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    setLoadError(null);
     api
       .get('/inventory/serial-drift')
       .then((r) => setRows(r.data.items))
-      .catch((e) => {
-        toast.error(errMsg(e));
-        setRows([]);
-      });
-  }, [refreshKey]);
+      .catch(setLoadError);
+  }, [refreshKey, attempt]);
+
+  // An empty list here would say every count matches when nothing was checked.
+  if (loadError) return <LoadError error={loadError} onRetry={() => setAttempt((n) => n + 1)} />;
 
   if (rows === null) return <div className="p-8 text-center text-sm text-muted-foreground">{t('common.loading')}</div>;
   if (!rows.length)

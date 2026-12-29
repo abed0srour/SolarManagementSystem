@@ -16,6 +16,7 @@ import { Badge } from '../../../components/ui/badge';
 import { Card, CardContent } from '../../../components/ui/card';
 import { Skeleton } from '../../../components/ui/skeleton';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../../components/ui/dialog';
+import LoadError, { StaleNotice } from '../../../components/load-error';
 
 type DialogState =
   | { kind: 'category'; data?: any }
@@ -35,7 +36,7 @@ export default function CategoriesPage() {
   // Cache-first, rendered straight from the cached value so a warm visit paints
   // with no intermediate state. `refresh` re-fetches from the API and rewrites
   // localStorage; every mutation below calls it.
-  const { data: categories, refresh: load } = useLocalFirstData<any[]>('categories', () =>
+  const { data: categories, error, savedAt, refresh: load } = useLocalFirstData<any[]>('categories', () =>
     api.get('/categories').then((r) => r.data),
   );
 
@@ -79,6 +80,8 @@ export default function CategoriesPage() {
     }
   };
 
+  if (!categories && error) return <LoadError error={error} onRetry={load} />;
+
   if (!categories)
     return (
       <div className="space-y-3">
@@ -90,6 +93,7 @@ export default function CategoriesPage() {
 
   return (
     <div className="space-y-4">
+      <StaleNotice error={error} savedAt={savedAt} onRetry={load} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <PageHeader icon={PageIcon} title={t('categories.title')} subtitle={t('subtitles.categories')} />
         <Button onClick={() => openDialog({ kind: 'category' })}>
