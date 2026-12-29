@@ -6,7 +6,7 @@ import { NumberingService } from '../common/numbering.service';
 import { StockService } from '../inventory/stock.service';
 import { SalesOrdersService } from '../sales-orders/sales-orders.service';
 import { round2 } from '../common/calc';
-import { withPieceQuantities } from '../common/composite-items';
+import { bundleLines, bundleParts, withPieceQuantities } from '../common/composite-items';
 
 /** Roles that may say yes or no to a refund, or take one off the books. */
 export const canDecideRefunds = (role: string) => role === 'ADMIN' || role === 'MANAGER';
@@ -29,36 +29,6 @@ const soldOnSale = (
 });
 
 const NOT_SOLD_HERE = 'A serial number on this refund was not sold on this sale';
-
-/** The bundle lines of this name on an invoice. A bundle has a name and no product of its own. */
-const bundleLines = (items: any[], name: string | null | undefined) =>
-  items.filter((i) => i.isComposite && !i.parentItemId && i.description === name);
-
-/**
- * The products inside `quantity` of a bundle, as piece counts. They are taken
- * from the bundle lines in turn, after the `skip` bundles returned before.
- */
-function bundleParts(items: any[], name: string, skip: number, quantity: number) {
-  const parts = new Map<string, { quantity: number; isService: boolean; costPrice: number }>();
-  for (const header of bundleLines(items, name)) {
-    const skipped = Math.min(skip, Number(header.quantity));
-    skip -= skipped;
-    const taken = Math.min(Number(header.quantity) - skipped, quantity);
-    quantity -= taken;
-    if (taken <= 0) continue;
-    for (const part of items) {
-      if (part.parentItemId !== header.id || !part.productId) continue;
-      const row = parts.get(part.productId) ?? {
-        quantity: 0,
-        isService: Boolean(part.product?.isService),
-        costPrice: Number(part.product?.costPrice ?? 0),
-      };
-      row.quantity += Number(part.quantity) * taken;
-      parts.set(part.productId, row);
-    }
-  }
-  return parts;
-}
 
 @Injectable()
 export class RefundsService {
@@ -316,6 +286,16 @@ export class RefundsService {
       // Claim first, so a second request cannot restock or credit again.
       const claimed = await tx.refund.updateMany({ where: { id, status: 'APPROVED' }, data: { status: 'COMPLETED' } });
       if (!claimed.count) throw new BadRequestException('Refund is already completed');
+      // Cancelling an order puts back whatever its refunds have not, so goods
+      // cannot also come back afterwards. Writing to the order waits for a
+      // cancel that is under way, then sees it.
+      if (r.invoice?.salesOrderId) {
+        const open = await tx.salesOrder.updateMany({
+          where: { id: r.invoice.salesOrderId, status: { not: 'CANCELLED' } },
+          data: { total: { increment: 0 } },
+        });
+        if (!open.count) throw new BadRequestException('The order behind this refund is cancelled');
+      }
       const invoiceItems = r.invoice?.items ?? [];
       const bundlesHere = new Map<string, number>();
       for (const item of r.items) {

@@ -9,7 +9,7 @@ import { InvoicesService } from '../invoices/invoices.service';
 import { PaymentsService } from '../payments/payments.service';
 import { calcDocTotals, calcLine, round2 } from '../common/calc';
 import { dateWhere } from '../common/date-range';
-import { buildCompositeItems, withPieceQuantities, writeSubItems } from '../common/composite-items';
+import { buildCompositeItems, withPieceQuantities, writeSubItems, bundleParts } from '../common/composite-items';
 import { calcOrderProfit } from '../common/order-profit';
 import { assertCustomLines, isCustomLine } from './custom-items';
 import { describeSerialMismatches, serialMismatches } from './serial-requirements';
@@ -75,10 +75,12 @@ export class SalesOrdersService {
       invoices?: { status: string; paidAmount: any; deletedAt?: Date | null }[];
     },
     fullyRefunded = false,
+    refundWaiting = false,
   ): { cancellable: boolean; cancelBlockedReason: string | null } {
     const active = (order.invoices ?? []).filter((i) => i.status !== 'CANCELLED' && !i.deletedAt);
     const reason =
       order.status === 'CANCELLED' ? 'ALREADY_CANCELLED'
+      : refundWaiting ? 'REFUND_WAITING'
       : fullyRefunded ? null
       : order.status === 'DELIVERED' ? 'DELIVERED'
       : order.claimedAt ? 'COLLECTED'
@@ -105,31 +107,68 @@ export class SalesOrdersService {
   }
 
   /**
-   * Refunded money per order id, for a page of orders.
+   * Per order id: the money refunds have given back, and the orders with a
+   * refund still waiting for a decision.
    *
-   * One grouped query for the whole page rather than one per row: refunds are
-   * keyed by invoice, so the sums are folded back through each order's own
-   * invoice list. Rejected and deleted refunds are left out — neither moved
-   * goods or money.
+   * One query for a page of orders rather than one per row: refunds are keyed
+   * by invoice, so the sums are folded back through each order's own invoice
+   * list. Only a completed refund has moved goods or money. One that is waiting
+   * may yet be rejected, so it gives nothing back, but it does hold the order.
    */
-  private async refundedByOrder(
+  private async refundsByOrder(
     orders: { id: string; invoices?: { id: string }[] }[],
     db: Prisma.TransactionClient = this.prisma,
   ) {
+    const refunded: Record<string, number> = {};
+    const waiting = new Set<string>();
     const invoiceIds = orders.flatMap((o) => (o.invoices ?? []).map((i) => i.id));
-    if (!invoiceIds.length) return {} as Record<string, number>;
+    if (!invoiceIds.length) return { refunded, waiting };
     const grouped = await db.refund.groupBy({
-      by: ['invoiceId'],
+      by: ['invoiceId', 'status'],
       where: { invoiceId: { in: invoiceIds }, deletedAt: null, status: { not: 'REJECTED' } },
       _sum: { totalAmount: true },
     });
-    const byInvoice = new Map(grouped.map((g) => [g.invoiceId, Number(g._sum.totalAmount ?? 0)]));
-    return Object.fromEntries(
-      orders.map((o) => [
-        o.id,
-        round2((o.invoices ?? []).reduce((sum, i) => sum + (byInvoice.get(i.id) ?? 0), 0)),
-      ]),
-    ) as Record<string, number>;
+    for (const order of orders) {
+      const own = new Set((order.invoices ?? []).map((i) => i.id));
+      for (const g of grouped) {
+        if (!own.has(g.invoiceId)) continue;
+        if (g.status !== 'COMPLETED') waiting.add(order.id);
+        else refunded[order.id] = round2((refunded[order.id] ?? 0) + Number(g._sum.totalAmount ?? 0));
+      }
+    }
+    return { refunded, waiting };
+  }
+
+  /**
+   * Pieces per product that completed refunds have already taken back, whether
+   * they went on the shelf or were written off as damaged. Read from every
+   * completed refund, deleted ones included: their goods did come back.
+   */
+  private async returnedPieces(db: Prisma.TransactionClient, invoiceIds: string[]) {
+    const pieces = new Map<string, number>();
+    const add = (productId: string, quantity: number) => pieces.set(productId, (pieces.get(productId) ?? 0) + quantity);
+    if (!invoiceIds.length) return pieces;
+    const items = await db.returnItem.findMany({
+      where: { refund: { invoiceId: { in: invoiceIds }, status: 'COMPLETED' } },
+      select: { productId: true, description: true, quantity: true, refund: { select: { invoiceId: true } } },
+    });
+    // Lines with no product may be bundles, whose parts are on their invoice.
+    const named = new Map<string, Map<string, number>>();
+    for (const item of items) {
+      if (item.productId) add(item.productId, item.quantity);
+      else if (item.description) {
+        const names = named.get(item.refund.invoiceId) ?? new Map<string, number>();
+        names.set(item.description, (names.get(item.description) ?? 0) + item.quantity);
+        named.set(item.refund.invoiceId, names);
+      }
+    }
+    for (const [invoiceId, names] of named) {
+      const lines = await db.invoiceItem.findMany({ where: { invoiceId } });
+      for (const [name, quantity] of names) {
+        for (const [productId, part] of bundleParts(lines, name, 0, quantity)) add(productId, part.quantity);
+      }
+    }
+    return pieces;
   }
 
   /**
@@ -252,14 +291,14 @@ export class SalesOrdersService {
         take: pageSize,
       })
       .then(async (items) => {
-        const refunded = await this.refundedByOrder(items);
+        const { refunded, waiting } = await this.refundsByOrder(items);
         return {
           items: items.map((o) => {
             const refundState = this.refundInfo(o.total, refunded[o.id] ?? 0);
             return {
               ...o,
               ...this.moneyInfo(o, refundState.refundedTotal),
-              ...this.cancelInfo(o, refundState.fullyRefunded),
+              ...this.cancelInfo(o, refundState.fullyRefunded, waiting.has(o.id)),
               ...this.openInvoiceInfo(o),
               ...refundState,
               // What the tab currently holds, so the list can show a running
@@ -308,8 +347,8 @@ export class SalesOrdersService {
     if (!so) throw new NotFoundException('Sales order not found');
     // Non-rejected refunds against this order's invoices, so the UI can show
     // refunded quantities per item and the order's net-after-refunds total.
-    const refundWhere = { deletedAt: null, status: { not: 'REJECTED' as const }, invoice: { salesOrderId: id } };
-    const [returnedItems, refundsAgg, assignedUnits] = await Promise.all([
+    const refundWhere = { deletedAt: null, status: 'COMPLETED' as const, invoice: { salesOrderId: id } };
+    const [returnedItems, refundsAgg, assignedUnits, waitingRefunds] = await Promise.all([
       this.prisma.returnItem.groupBy({
         by: ['productId', 'description'],
         where: { refund: refundWhere },
@@ -323,6 +362,9 @@ export class SalesOrdersService {
         select: { productId: true, serialNumber: true },
         orderBy: { serialNumber: 'asc' },
       }),
+      this.prisma.refund.count({
+        where: { deletedAt: null, status: { in: ['PENDING', 'APPROVED'] }, invoice: { salesOrderId: id } },
+      }),
     ]);
 
     const serialsByProduct: Record<string, string[]> = {};
@@ -335,7 +377,7 @@ export class SalesOrdersService {
     return {
       ...so,
       ...this.moneyInfo(so, refundState.refundedTotal),
-      ...this.cancelInfo(so, refundState.fullyRefunded),
+      ...this.cancelInfo(so, refundState.fullyRefunded, waitingRefunds > 0),
       ...this.openInvoiceInfo(so),
       refundedByProduct: Object.fromEntries(
         // Custom items have no product id, so they are keyed by name.
@@ -1060,7 +1102,7 @@ export class SalesOrdersService {
 
       // Measured against the refunded total too: a customer who sent half the
       // order back owes the smaller bill, and must not be taken for the original.
-      const refunded = await this.refundedByOrder([so], tx);
+      const { refunded } = await this.refundsByOrder([so], tx);
       const { outstanding } = this.moneyInfo(so, refunded[so.id] ?? 0);
       if (dto.amount > outstanding + 0.01)
         throw new BadRequestException(`Payment exceeds outstanding balance (${outstanding.toFixed(2)})`);
@@ -1152,7 +1194,7 @@ export class SalesOrdersService {
       select: { id: true, status: true, total: true, invoices: { select: { id: true } } },
     });
     if (!so || so.status === 'CANCELLED') return null;
-    const refunded = await this.refundedByOrder([so]);
+    const { refunded } = await this.refundsByOrder([so]);
     if (!this.refundInfo(so.total, refunded[so.id] ?? 0).fullyRefunded) return null;
     return this.cancel(userId, id);
   }
@@ -1165,7 +1207,9 @@ export class SalesOrdersService {
     if (!so) throw new NotFoundException('Sales order not found');
     if (so.status === 'CANCELLED') throw new BadRequestException('Order already cancelled');
     const activeInvoices = so.invoices.filter((inv) => inv.status !== 'CANCELLED' && !inv.deletedAt);
-    const refunded = await this.refundedByOrder([so]);
+    const { refunded, waiting } = await this.refundsByOrder([so]);
+    const refundWaiting = 'This order has a refund waiting — approve or reject it first';
+    if (waiting.has(so.id)) throw new BadRequestException(refundWaiting);
     const { fullyRefunded } = this.refundInfo(so.total, refunded[so.id] ?? 0);
     // A fully refunded order has already been unwound by the refund flow, which
     // is exactly what the three guards below would otherwise send the operator
@@ -1193,22 +1237,30 @@ export class SalesOrdersService {
         data: { status: 'CANCELLED' },
       });
       if (!claimed.count) throw new BadRequestException('Order changed while being cancelled — reload and try again');
+      // Looked at again now the order is ours: a refund may just have been raised.
+      if ((await this.refundsByOrder([so], tx)).waiting.has(so.id)) throw new BadRequestException(refundWaiting);
       // Unpaid invoices are cancelled along with the order
       for (const inv of activeInvoices) {
         await tx.invoice.update({ where: { id: inv.id }, data: { status: 'CANCELLED' } });
         if (fullyRefunded) continue;
         await tx.productUnit.updateMany({
-          where: { invoiceId: inv.id },
+          // A unit a refund wrote off as damaged stays written off.
+          where: { invoiceId: inv.id, status: { not: 'DAMAGED' } },
           data: { invoiceId: null, status: 'IN_STOCK', salesOrderId: null, warrantyStartDate: null, warrantyEndDate: null, performanceWarrantyEndDate: null },
         });
       }
       if (restoreStock) {
         const movements = await tx.stockMovement.findMany({ where: { refType: 'SalesOrder', refId: so.id } });
+        // What a refund already took back is not out there to restore.
+        const returned = await this.returnedPieces(tx, so.invoices.map((i) => i.id));
         for (const out of netStockOut(movements)) {
+          const back = Math.min(out.quantity, returned.get(out.productId) ?? 0);
+          returned.set(out.productId, (returned.get(out.productId) ?? 0) - back);
+          if (out.quantity - back <= 0) continue;
           await this.stock.adjustStock(tx, {
             productId: out.productId,
             warehouseId: out.warehouseId,
-            delta: out.quantity,
+            delta: out.quantity - back,
             type: 'IN',
             userId,
             reason: `Sales order ${so.number} cancelled — stock restored`,

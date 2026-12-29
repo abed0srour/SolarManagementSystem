@@ -17,6 +17,7 @@ function setup({ returnedBefore = 0, units = [] as { productId: string }[] } = {
   const prisma: any = {
     invoice: { findUnique: async () => invoice },
     returnItem: { aggregate: async () => ({ _sum: { quantity: returnedBefore } }) },
+    salesOrder: { updateMany: async () => ({ count: 1 }) },
     productUnit: { findMany: async () => units, updateMany: jest.fn(async () => ({ count: units.length })) },
     refund: {
       create: async ({ data }: any) => (saved = { id: 'r1', ...data }),

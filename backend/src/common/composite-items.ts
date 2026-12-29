@@ -172,3 +172,33 @@ export function withPieceQuantities<T extends { id?: string; parentItemId?: stri
     return { ...i, quantity: Math.round(Number(i.quantity) * times * 1000) / 1000 };
   });
 }
+
+/** The bundle lines of this name on an invoice. A bundle has a name and no product of its own. */
+export const bundleLines = (items: any[], name: string | null | undefined) =>
+  items.filter((i) => i.isComposite && !i.parentItemId && i.description === name);
+
+/**
+ * The products inside `quantity` of a bundle, as piece counts. They are taken
+ * from the bundle lines in turn, after the `skip` bundles returned before.
+ */
+export function bundleParts(items: any[], name: string, skip: number, quantity: number) {
+  const parts = new Map<string, { quantity: number; isService: boolean; costPrice: number }>();
+  for (const header of bundleLines(items, name)) {
+    const skipped = Math.min(skip, Number(header.quantity));
+    skip -= skipped;
+    const taken = Math.min(Number(header.quantity) - skipped, quantity);
+    quantity -= taken;
+    if (taken <= 0) continue;
+    for (const part of items) {
+      if (part.parentItemId !== header.id || !part.productId) continue;
+      const row = parts.get(part.productId) ?? {
+        quantity: 0,
+        isService: Boolean(part.product?.isService),
+        costPrice: Number(part.product?.costPrice ?? 0),
+      };
+      row.quantity += Number(part.quantity) * taken;
+      parts.set(part.productId, row);
+    }
+  }
+  return parts;
+}
