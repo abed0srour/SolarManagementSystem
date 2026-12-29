@@ -21,7 +21,6 @@ import {
   StickyNote,
 } from 'lucide-react';
 import { api, errMsg, fmtMoney, fmtDate, downloadFile, printPdf } from '../../../../lib/api';
-import { payOnce } from '../../../../lib/pay-once';
 import { cn } from '../../../../lib/utils';
 import StatusChip from '../../../../components/status-chip';
 import ConfirmDialog from '../../../../components/confirm-dialog';
@@ -30,17 +29,15 @@ import SerialSelector from '../../../../components/serial-selector';
 import SerialScanBar from '../../../../components/serial-scan-bar';
 import { clearPendingSerials, pendingSerialsFor } from '../../../../lib/scan-handoff';
 import { serialLines } from '../../../../lib/serial-lines';
-import Field from '../../../../components/form-field';
 import { Button } from '../../../../components/ui/button';
 import { Input } from '../../../../components/ui/input';
-import { FormattedNumberInput } from '../../../../components/ui/formatted-number-input';
-import { Select } from '../../../../components/ui/select';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../../components/ui/card';
 import { Skeleton } from '../../../../components/ui/skeleton';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../../../components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../../components/ui/table';
 import LoadError from '../../../../components/load-error';
 import { todayIso } from '../../../../lib/business-day';
+import PayDialog from '../../../../components/pay-dialog';
 
 export default function SalesOrderDetailPage() {
   const t = useTranslations();
@@ -158,25 +155,6 @@ export default function SalesOrderDetailPage() {
       await api.post(`/sales-orders/${so.id}/deliver`, { deliveries });
       toast.success(t('common.saved'));
       setDeliverOpen(false);
-      load();
-    } catch (e) {
-      toast.error(errMsg(e));
-    }
-  };
-
-  const doPay = async () => {
-    try {
-      await payOnce(`order:${so.id}`, (requestId) =>
-        api.post(`/sales-orders/${so.id}/pay`, {
-          requestId,
-          amount: Number(payForm.amount),
-          method: payForm.method,
-          reference: payForm.reference || undefined,
-          paymentDate: payForm.paymentDate || undefined,
-        }),
-      );
-      toast.success(t('common.saved'));
-      setPayOpen(false);
       load();
     } catch (e) {
       toast.error(errMsg(e));
@@ -691,39 +669,17 @@ export default function SalesOrderDetailPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Pay */}
-      <Dialog open={payOpen} onOpenChange={setPayOpen}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>{t('orders.pay')} — {so.number}</DialogTitle></DialogHeader>
-          <div className="space-y-3">
-            <div className="flex justify-between rounded-md bg-muted p-3 text-sm">
-              <span>{t('common.total')}: <b className="tabular-nums">{fmtMoney(so.netTotal ?? so.total)}</b></span>
-              <span>{t('orders.paid')}: <b className="tabular-nums">{fmtMoney(so.paidAmount ?? 0)}</b></span>
-              <span>{t('orders.remaining')}: <b className="tabular-nums">{fmtMoney(so.outstanding ?? 0)}</b></span>
-            </div>
-            <Field label={t('common.amount')}>
-              <FormattedNumberInput placeholder="0.00" value={payForm.amount ?? ''} onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })} />
-            </Field>
-            <Field label={t('common.method')}>
-              <Select value={payForm.method} onChange={(e) => setPayForm({ ...payForm, method: e.target.value })}>
-                {['CASH', 'WHISH', 'OMT'].map((m) => (
-                  <option key={m} value={m}>{t(`payments.${m}`)}</option>
-                ))}
-              </Select>
-            </Field>
-            <Field label={t('payments.paymentDate')}>
-              <Input type="date" value={payForm.paymentDate ?? ''} onChange={(e) => setPayForm({ ...payForm, paymentDate: e.target.value })} />
-            </Field>
-            <Field label={t('common.reference')}>
-              <Input value={payForm.reference ?? ''} onChange={(e) => setPayForm({ ...payForm, reference: e.target.value })} />
-            </Field>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setPayOpen(false)}>{t('common.cancel')}</Button>
-            <Button onClick={doPay} disabled={!Number(payForm.amount)}>{t('orders.pay')}</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <PayDialog
+        open={payOpen}
+        onClose={() => setPayOpen(false)}
+        title={`${t('orders.pay')} — ${so.number}`}
+        target={`order:${so.id}`}
+        clientId={so.clientId}
+        outstanding={Number(so.outstanding ?? 0)}
+        summary={{ total: Number(so.netTotal ?? so.total), paid: Number(so.paidAmount ?? 0) }}
+        send={(values) => api.post(`/sales-orders/${so.id}/pay`, values)}
+        onDone={load}
+      />
 
       <ConfirmDialog
         open={cancelOpen}

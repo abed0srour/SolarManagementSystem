@@ -40,8 +40,14 @@ class RefundFromOrderDto {
   reason?: string;
 
   @IsOptional()
-  @IsIn(['CASH', 'STORE_CREDIT', 'EXCHANGE'])
+  @IsIn(['CASH', 'STORE_CREDIT', 'EXCHANGE', 'SPLIT'])
   method?: string;
+
+  /** With SPLIT: how much of what is handed back should be store credit. */
+  @IsOptional()
+  @IsNumber()
+  @Min(0.01)
+  creditAmount?: number;
 
   @IsOptional()
   @IsString()
@@ -62,8 +68,14 @@ class RefundDto {
   reason?: string;
 
   @IsOptional()
-  @IsIn(['CASH', 'STORE_CREDIT', 'EXCHANGE'])
+  @IsIn(['CASH', 'STORE_CREDIT', 'EXCHANGE', 'SPLIT'])
   method?: string;
+
+  /** With SPLIT: how much of what is handed back should be store credit. */
+  @IsOptional()
+  @IsNumber()
+  @Min(0.01)
+  creditAmount?: number;
 
   @IsOptional()
   @IsString()
@@ -97,6 +109,11 @@ export class RefundsController {
   @Get()
   findAll(@Query() query: any) {
     return this.service.findAll(query);
+  }
+
+  @Get('preview')
+  preview(@Query() query: any) {
+    return this.service.preview(query);
   }
 
   @Get(':id')

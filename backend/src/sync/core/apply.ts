@@ -389,7 +389,12 @@ async function applyChange(client: PoolClient, tenantId: string, change: SyncCha
       if (hist && String(row['newCostPrice']) === hist.localNewCost) {
         row = { ...row, oldCostPrice: String(hist.cloudOldCost), newCostPrice: String(hist.cloudNewCost) };
       }
-      await client.query(`INSERT INTO ${T} SELECT (jsonb_populate_record(null::${T}, pg_temp.sync_decode($1::jsonb, $2))).*`, [JSON.stringify(row), T]);
+      // Only what the desktop sent: a column added since it wrote the row takes its default.
+      const sent = Object.keys(row).filter((c) => cols.has(c)).map((c) => `"${c}"`).join(', ');
+      await client.query(
+        `INSERT INTO ${T} (${sent}) SELECT ${sent} FROM jsonb_populate_record(null::${T}, pg_temp.sync_decode($1::jsonb, $2))`,
+        [JSON.stringify(row), T],
+      );
       return;
     }
 

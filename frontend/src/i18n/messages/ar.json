@@ -451,6 +451,14 @@
     "manageVariants": "إدارة المتغيرات"
   },
   "clients": {
+    "creditHistory": "سجل رصيد العميل",
+    "creditOPENING": "رصيد افتتاحي",
+    "creditDEPOSIT": "إيداع",
+    "creditOVERPAYMENT": "دفعة زائدة",
+    "creditPAYMENT": "استُخدم للدفع",
+    "creditREFUND": "مرتجع",
+    "creditPAYOUT": "أعيد للعميل",
+    "creditREVERSAL": "دفعة محذوفة",
     "title": "العملاء",
     "newClient": "عميل جديد",
     "createOrder": "إنشاء طلب",
@@ -699,6 +707,15 @@
     "waMessage": "مرحبًا، شكرًا لاختياركم! إليك فاتورتك رقم {number}.\nالإجمالي: {total}\nالمبلغ المتبقي: {balance}{paidInFull, select, yes { (مدفوعة بالكامل)} other {}}\nنقدّر تعاملك معنا!"
   },
   "payments": {
+    "addRestAsCredit": "هل تريد إضافة الباقي ({amount}) كرصيد للعميل؟",
+    "yesAddCredit": "نعم، أضفه كرصيد",
+    "noGoBack": "لا، تعديل المبلغ",
+    "overCredit": "لا يمكن أن يتجاوز الرصيد المستخدم رصيد العميل أو المبلغ المستحق.",
+    "walkInNoCredit": "المبلغ أكبر من المستحق. الرصيد يحتاج إلى عميل في عملية البيع، لذا أرجِع الباقي نقدًا.",
+    "nothingOwed": "لا يوجد مبلغ مستحق.",
+    "payBackCredit": "العميل (إعادة رصيده)",
+    "willBeCredit": "بدون فاتورة، يصبح هذا المبلغ رصيدًا للعميل.",
+    "takenFromCredit": "يُخصم هذا المبلغ من رصيد العميل.",
     "title": "المدفوعات",
     "newPayment": "دفعة جديدة",
     "direction": "الاتجاه",
@@ -723,6 +740,11 @@
     "noOrder": "بدون طلب"
   },
   "refunds": {
+    "SPLIT": "مقسّم: نقدًا ورصيدًا",
+    "creditPart": "المبلغ كرصيد",
+    "clearsDebt": "يُخصم من المستحق",
+    "cashBack": "نقدًا للعميل",
+    "toCredit": "يضاف إلى الرصيد",
     "title": "المرتجعات والاسترداد",
     "newRefund": "مرتجع جديد",
     "details": "تفاصيل المرتجع",

@@ -48,6 +48,12 @@ class PaymentDto {
   @Min(0.01)
   amount: number;
 
+  /** The part of `amount` over the balance, confirmed as store credit. */
+  @IsOptional()
+  @IsNumber()
+  @Min(0.01)
+  creditExtra?: number;
+
   @IsOptional()
   @IsString()
   currency?: string;

@@ -5,20 +5,18 @@ import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { Printer, FileDown, MessageCircle, CreditCard, CalendarClock, XCircle, Plus, Trash2 } from 'lucide-react';
 import { api, errMsg, fmtMoney, fmtDate, downloadFile } from '../../../../lib/api';
-import { payOnce } from '../../../../lib/pay-once';
 import { openWhatsApp, waMoney } from '../../../../lib/whatsapp';
 import StatusChip from '../../../../components/status-chip';
 import ConfirmDialog from '../../../../components/confirm-dialog';
-import Field from '../../../../components/form-field';
 import { Button } from '../../../../components/ui/button';
 import { Input } from '../../../../components/ui/input';
 import { FormattedNumberInput } from '../../../../components/ui/formatted-number-input';
-import { Select } from '../../../../components/ui/select';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../../components/ui/card';
 import { Skeleton } from '../../../../components/ui/skeleton';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../../../components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../../components/ui/table';
 import LoadError from '../../../../components/load-error';
+import PayDialog, { invoiceOwed } from '../../../../components/pay-dialog';
 
 export default function InvoiceDetailPage() {
   const t = useTranslations();
@@ -26,7 +24,6 @@ export default function InvoiceDetailPage() {
   const router = useRouter();
   const [inv, setInv] = useState<any>(null);
   const [payOpen, setPayOpen] = useState(false);
-  const [payForm, setPayForm] = useState<any>({});
   const [schedOpen, setSchedOpen] = useState(false);
   const [installments, setInstallments] = useState<{ dueDate: string; amount: number }[]>([]);
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -55,31 +52,10 @@ export default function InvoiceDetailPage() {
       </div>
     );
 
-  const balance = Number(inv.total) - Number(inv.paidAmount);
+  const balance = invoiceOwed(inv);
   // Whoever the invoice is addressed to — the client on a sale, the supplier on
   // a purchase. Both carry a phone, so both can be messaged.
   const party = inv.client ?? inv.supplier;
-
-  const recordPayment = async () => {
-    try {
-      await payOnce(`invoice:${inv.id}`, (requestId) =>
-        api.post('/payments', {
-          requestId,
-          direction: inv.type === 'SALE' ? 'INCOMING' : 'OUTGOING',
-          invoiceId: inv.id,
-          method: payForm.method ?? 'CASH',
-          amount: Number(payForm.amount),
-          paymentDate: payForm.paymentDate || undefined,
-          reference: payForm.reference || undefined,
-        }),
-      );
-      toast.success(t('common.saved'));
-      setPayOpen(false);
-      load();
-    } catch (e) {
-      toast.error(errMsg(e));
-    }
-  };
 
   const saveSchedule = async () => {
     try {
@@ -131,7 +107,7 @@ export default function InvoiceDetailPage() {
         )}
         {inv.status !== 'CANCELLED' && inv.status !== 'PAID' && (
           <>
-            <Button onClick={() => { setPayForm({ method: 'CASH', amount: balance }); setPayOpen(true); }}>
+            <Button onClick={() => setPayOpen(true)}>
               <CreditCard /> {t('invoices.recordPayment')}
             </Button>
             <Button variant="outline" onClick={() => {
@@ -278,33 +254,19 @@ export default function InvoiceDetailPage() {
       )}
 
       {/* Payment dialog */}
-      <Dialog open={payOpen} onOpenChange={setPayOpen}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>{t('invoices.recordPayment')}</DialogTitle></DialogHeader>
-          <div className="space-y-3">
-            <Field label={t('common.amount')}>
-              <FormattedNumberInput placeholder="0.00" value={payForm.amount ?? ''} onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })} />
-            </Field>
-            <Field label={t('common.method')}>
-              <Select value={payForm.method ?? 'CASH'} onChange={(e) => setPayForm({ ...payForm, method: e.target.value })}>
-                {['CASH', 'WHISH', 'OMT', 'STORE_CREDIT'].map((m) => (
-                  <option key={m} value={m}>{t(`payments.${m}`)}</option>
-                ))}
-              </Select>
-            </Field>
-            <Field label={t('payments.paymentDate')}>
-              <Input type="date" value={payForm.paymentDate ?? ''} onChange={(e) => setPayForm({ ...payForm, paymentDate: e.target.value })} />
-            </Field>
-            <Field label={t('common.reference')}>
-              <Input value={payForm.reference ?? ''} onChange={(e) => setPayForm({ ...payForm, reference: e.target.value })} />
-            </Field>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setPayOpen(false)}>{t('common.cancel')}</Button>
-            <Button onClick={recordPayment} disabled={!payForm.amount}>{t('common.save')}</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <PayDialog
+        open={payOpen}
+        onClose={() => setPayOpen(false)}
+        title={t('invoices.recordPayment')}
+        target={`invoice:${inv.id}`}
+        clientId={inv.type === 'SALE' ? inv.clientId : undefined}
+        outstanding={balance}
+        currency={inv.currency}
+        send={(values) =>
+          api.post('/payments', { ...values, direction: inv.type === 'SALE' ? 'INCOMING' : 'OUTGOING', invoiceId: inv.id })
+        }
+        onDone={load}
+      />
 
       {/* Schedule dialog */}
       <Dialog open={schedOpen} onOpenChange={setSchedOpen}>

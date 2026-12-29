@@ -18,6 +18,9 @@ export const livePaymentWhere = {
   OR: [{ invoiceId: null }, { invoice: { is: notCancelled } }],
 };
 
+/** A completed refund: what it took off the bill, and what it gave the client. */
+export type StatementRefund = { number: string; date: Date; returned: number; givenBack: number; invoiceNumber?: string };
+
 export type StatementInvoice = { number: string; issueDate: Date; total: unknown };
 export type StatementPayment = {
   number: string;
@@ -28,7 +31,12 @@ export type StatementPayment = {
 };
 
 /** Invoices first on the same day, so a same-day payment never shows an overpaid account. */
-export function buildStatement(invoices: StatementInvoice[], payments: StatementPayment[], openingBalance = 0) {
+export function buildStatement(
+  invoices: StatementInvoice[],
+  payments: StatementPayment[],
+  openingBalance = 0,
+  refunds: StatementRefund[] = [],
+) {
   const raw: any[] = [
     ...invoices.map((inv) => ({ type: 'INVOICE', ref: inv.number, date: inv.issueDate, debit: Number(inv.total), credit: 0 })),
     ...payments.map((p) => ({
@@ -39,6 +47,12 @@ export function buildStatement(invoices: StatementInvoice[], payments: Statement
       debit: p.direction === 'OUTGOING' ? Number(p.amount) : 0,
       credit: p.direction === 'OUTGOING' ? 0 : Number(p.amount),
     })),
+    ...refunds.flatMap((r) => [
+      { type: 'RETURN', ref: r.number, invoiceNumber: r.invoiceNumber, date: r.date, debit: 0, credit: r.returned },
+      ...(r.givenBack > 0
+        ? [{ type: 'REFUND', ref: r.number, invoiceNumber: r.invoiceNumber, date: r.date, debit: r.givenBack, credit: 0 }]
+        : []),
+    ]),
   ];
   const dayKey = (d: any) => businessDay(d);
   raw.sort(
@@ -52,10 +66,12 @@ export function buildStatement(invoices: StatementInvoice[], payments: Statement
     current = current + r.debit - r.credit;
     return { ...r, runningBalance: current };
   });
+  // Goods returned are not money paid, so they come off what was billed.
+  const returned = refunds.reduce((s, r) => s + r.returned, 0);
   return {
     entries,
-    totalBilled: entries.reduce((s, e) => s + e.debit, 0),
-    totalPaid: entries.reduce((s, e) => s + e.credit, 0),
+    totalBilled: entries.reduce((s, e) => s + e.debit, 0) - returned,
+    totalPaid: entries.reduce((s, e) => s + e.credit, 0) - returned,
     closingBalance: current,
   };
 }

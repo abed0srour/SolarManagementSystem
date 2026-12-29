@@ -158,6 +158,7 @@ export class ClientsService {
       where: { id },
       include: {
         addresses: true,
+        storeCreditEntries: { orderBy: { createdAt: 'desc' }, take: 50 },
         invoices: {
           where: { type: 'SALE', deletedAt: null, ...dateWhere('issueDate', query.from, query.to) },
           orderBy: { issueDate: 'desc' },
@@ -216,7 +217,13 @@ export class ClientsService {
         from: period?.gte?.toISOString() ?? null,
         to: period?.lte?.toISOString() ?? null,
         billed: round2(billable.reduce((s, i) => s + Number(i.total), 0)),
-        collected: round2(client.payments.reduce((s, p) => s + (p.direction === 'INCOMING' ? 1 : -1) * Number(p.amount), 0)),
+        // Money that came in or went back; spending store credit is neither.
+        collected: round2(
+          client.payments.reduce(
+            (s, p) => (p.method === 'STORE_CREDIT' ? s : s + (p.direction === 'INCOMING' ? 1 : -1) * Number(p.amount)),
+            0,
+          ),
+        ),
         orderCount: client.salesOrders.length,
         invoiceCount: billable.length,
       },
@@ -269,7 +276,7 @@ export class ClientsService {
    * See `common/safe-delete.ts`.
    */
   private async clientUsage(id: string) {
-    const [quotations, salesOrders, invoices, payments, refunds, warrantyClaims, serviceJobs, installations] =
+    const [quotations, salesOrders, invoices, payments, refunds, warrantyClaims, serviceJobs, installations, creditMoves] =
       await this.prisma.$transaction([
         this.prisma.quotation.count({ where: { clientId: id } }),
         this.prisma.salesOrder.count({ where: { clientId: id } }),
@@ -279,8 +286,9 @@ export class ClientsService {
         this.prisma.warrantyClaim.count({ where: { clientId: id } }),
         this.prisma.serviceJob.count({ where: { clientId: id } }),
         this.prisma.installation.count({ where: { clientId: id } }),
+        this.prisma.storeCreditEntry.count({ where: { clientId: id } }),
       ]);
-    return { quotations, salesOrders, invoices, payments, refunds, warrantyClaims, serviceJobs, installations };
+    return { quotations, salesOrders, invoices, payments, refunds, warrantyClaims, serviceJobs, installations, creditMoves };
   }
 
   /**
@@ -320,6 +328,7 @@ export class ClientsService {
       if (used.warrantyClaims) parts.push(`${used.warrantyClaims} warranty claim(s)`);
       if (used.serviceJobs) parts.push(`${used.serviceJobs} service job(s)`);
       if (used.refunds) parts.push(`${used.refunds} refund(s)`);
+      if (used.creditMoves) parts.push('store credit history');
       const details = parts.length > 0 ? parts.join(', ') : 'linked records';
       throw new BadRequestException(
         `Cannot delete client "${client.name}" because they have existing relations (${details}).`,

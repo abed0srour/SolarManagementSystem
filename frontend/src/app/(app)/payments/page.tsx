@@ -23,6 +23,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../../components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table';
 import LoadError from '../../../components/load-error';
+import { invoiceOwed } from '../../../components/pay-dialog';
 
 export default function PaymentsPage() {
   const t = useTranslations();
@@ -54,8 +55,17 @@ export default function PaymentsPage() {
       });
   }, [refreshKey]);
 
-  const save = async () => {
+  /** Set while asking whether what is over the invoice's balance becomes store credit. */
+  const [overBy, setOverBy] = useState(0);
+  const onAccount = !form.invoice && !!form.client && !form.supplier && !form.purchaseOrder;
+
+  const save = async (creditExtra?: number) => {
     try {
+      if (!creditExtra && form.direction !== 'OUTGOING' && form.invoice && form.method !== 'STORE_CREDIT') {
+        const { data: inv } = await api.get(`/invoices/${form.invoice.id}`);
+        const over = Math.round((Number(form.amount) - invoiceOwed(inv)) * 100) / 100;
+        if (over > 0.001 && inv.clientId && invoiceOwed(inv) > 0) return setOverBy(over);
+      }
       await payOnce(`new:${form.direction ?? 'INCOMING'}:${form.invoice?.id ?? form.purchaseOrder?.id ?? form.client?.id ?? form.supplier?.id ?? ''}`, (requestId) =>
         api.post('/payments', {
           requestId,
@@ -68,6 +78,7 @@ export default function PaymentsPage() {
           purchaseOrderId: form.purchaseOrder?.id,
           method: form.method ?? 'CASH',
           amount: Number(form.amount),
+          creditExtra,
           paymentDate: form.paymentDate || undefined,
           reference: form.reference || undefined,
           notes: form.notes || undefined,
@@ -75,8 +86,10 @@ export default function PaymentsPage() {
       );
       toast.success(t('common.saved'));
       setOpen(false);
+      setOverBy(0);
       setRefreshKey((k) => k + 1);
     } catch (e) {
+      setOverBy(0);
       toast.error(errMsg(e));
     }
   };
@@ -213,7 +226,7 @@ export default function PaymentsPage() {
         ]}
       />
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={(v) => { setOpen(v); setOverBy(0); }}>
         <DialogContent>
           <DialogHeader><DialogTitle>{t('payments.newPayment')}</DialogTitle></DialogHeader>
           <div className="space-y-3">
@@ -237,6 +250,12 @@ export default function PaymentsPage() {
                 </Field>
               ) : (
                 <>
+                  {/* Unused store credit handed back to a client. */}
+                  {!form.supplier && !form.purchaseOrder && (
+                    <Field label={t('payments.payBackCredit')}>
+                      <ClientPicker value={form.client} onChange={(c) => setForm({ ...form, client: c })} />
+                    </Field>
+                  )}
                   <Field label={t('common.supplier')}>
                     <SupplierPicker
                       value={form.supplier}
@@ -260,13 +279,18 @@ export default function PaymentsPage() {
                   </Field>
                 </>
               ))}
+            {onAccount && (
+              <p className="rounded-md bg-muted p-3 text-sm">
+                {t(form.direction === 'OUTGOING' ? 'payments.takenFromCredit' : 'payments.willBeCredit')}
+              </p>
+            )}
             <div className="grid grid-cols-2 gap-3">
               <Field label={t('common.amount')}>
-                <FormattedNumberInput placeholder="0.00" value={form.amount ?? ''} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
+                <FormattedNumberInput placeholder="0.00" value={form.amount ?? ''} onChange={(e) => { setOverBy(0); setForm({ ...form, amount: e.target.value }); }} />
               </Field>
               <Field label={t('common.method')}>
                 <Select value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value })}>
-                  {['CASH', 'WHISH', 'OMT', 'STORE_CREDIT'].map((m) => (
+                  {['CASH', 'WHISH', 'OMT', ...(form.invoice && form.direction !== 'OUTGOING' ? ['STORE_CREDIT'] : [])].map((m) => (
                     <option key={m} value={m}>{t(`payments.${m}`)}</option>
                   ))}
                 </Select>
@@ -279,9 +303,23 @@ export default function PaymentsPage() {
               </Field>
             </div>
           </div>
+          {overBy > 0 && (
+            <p className="rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-sm font-medium">
+              {t('payments.addRestAsCredit', { amount: fmtMoney(overBy) })}
+            </p>
+          )}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>{t('common.cancel')}</Button>
-            <Button onClick={save} disabled={!form.amount}>{t('common.save')}</Button>
+            {overBy > 0 ? (
+              <>
+                <Button variant="outline" onClick={() => setOverBy(0)}>{t('payments.noGoBack')}</Button>
+                <Button onClick={() => save(overBy)}>{t('payments.yesAddCredit')}</Button>
+              </>
+            ) : (
+              <>
+                <Button variant="outline" onClick={() => setOpen(false)}>{t('common.cancel')}</Button>
+                <Button onClick={() => save()} disabled={!form.amount}>{t('common.save')}</Button>
+              </>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

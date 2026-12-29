@@ -40,6 +40,7 @@ export const PUSHED_TABLES = [
   'Setting',
   'StockLevel',
   'StockMovement',
+  'StoreCreditEntry',
   'SubCategory',
   'Supplier',
   'SupplierProduct',

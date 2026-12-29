@@ -451,6 +451,14 @@
     "manageVariants": "Manage Variants"
   },
   "clients": {
+    "creditHistory": "Store credit history",
+    "creditOPENING": "Opening balance",
+    "creditDEPOSIT": "Deposit",
+    "creditOVERPAYMENT": "Paid over a bill",
+    "creditPAYMENT": "Used to pay",
+    "creditREFUND": "Refund",
+    "creditPAYOUT": "Paid back",
+    "creditREVERSAL": "Deleted payment",
     "title": "Clients",
     "newClient": "New client",
     "createOrder": "Create order",
@@ -699,6 +707,15 @@
     "waMessage": "Hello, thank you for choosing us! Here is your invoice #{number}.\nTotal: {total}\nBalance Due: {balance}{paidInFull, select, yes { (Paid in full)} other {}}\nWe appreciate your business!"
   },
   "payments": {
+    "addRestAsCredit": "Do you want to add the rest ({amount}) as store credit for this customer?",
+    "yesAddCredit": "Yes, add as credit",
+    "noGoBack": "No, change the amount",
+    "overCredit": "Store credit cannot be more than the client has or than is owed.",
+    "walkInNoCredit": "More than is owed. Store credit needs a client on the sale, so hand back the change.",
+    "nothingOwed": "Nothing is owed on this.",
+    "payBackCredit": "Client (pay back store credit)",
+    "willBeCredit": "With no invoice, this money becomes the client's store credit.",
+    "takenFromCredit": "This takes money out of the client's store credit.",
     "title": "Payments",
     "newPayment": "New payment",
     "direction": "Direction",
@@ -723,6 +740,11 @@
     "noOrder": "No order"
   },
   "refunds": {
+    "SPLIT": "Split: cash and credit",
+    "creditPart": "Amount as store credit",
+    "clearsDebt": "Clears what is owed",
+    "cashBack": "Cash to hand back",
+    "toCredit": "Added to store credit",
     "title": "Refunds & Returns",
     "newRefund": "New refund",
     "details": "Refund details",

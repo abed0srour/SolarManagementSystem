@@ -19,12 +19,13 @@ function stub(invoiceStart: Record<string, any> = {}, storeCredit = 0) {
     client: {
       findUnique: async () => ({ ...client }),
       updateMany: async ({ where, data }: any) => {
-        if (client.storeCredit < where.storeCredit.gte) return { count: 0 };
-        client.storeCredit -= data.storeCredit.decrement;
+        if (where.storeCredit && client.storeCredit < where.storeCredit.gte) return { count: 0 };
+        client.storeCredit += data.storeCredit.increment;
         return { count: 1 };
       },
-      update: async ({ data }: any) => (client.storeCredit += data.storeCredit.increment),
     },
+    refund: { findMany: async () => [] },
+    storeCreditEntry: { create: async () => ({}) },
     payment: {
       create: async ({ data }: any) => {
         const p = { id: `p${payments.length + 1}`, exchangeRate: 1, deletedAt: null, ...data };

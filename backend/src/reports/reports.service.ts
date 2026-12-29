@@ -557,11 +557,20 @@ export class ReportsService {
   /** Cash handed back by the period's completed cash refunds. */
   private async cashRefunds(period: { gte: Date; lte: Date }) {
     const completed = { deletedAt: null, status: 'COMPLETED' as const };
-    const raised = await this.prisma.refund.findMany({
-      where: { ...completed, method: 'CASH', createdAt: period },
-      select: { id: true, invoiceId: true, createdAt: true },
-    });
-    if (!raised.length) return [];
+    const [recorded, raised] = await Promise.all([
+      // Refunds say what cash they gave and when.
+      this.prisma.refund.findMany({
+        where: { ...completed, completedAt: period, cashAmount: { gt: 0 } },
+        select: { completedAt: true, cashAmount: true },
+      }),
+      // Older ones do not, so it is worked out from the sale.
+      this.prisma.refund.findMany({
+        where: { ...completed, completedAt: null, method: 'CASH', createdAt: period },
+        select: { id: true, invoiceId: true, createdAt: true },
+      }),
+    ]);
+    const paidOut = recorded.map((r) => ({ at: r.completedAt!, amount: Number(r.cashAmount) }));
+    if (!raised.length) return paidOut;
     // Every refund and payment of those sales: what an earlier one gave back counts.
     const invoices = await this.prisma.invoice.findMany({
       relationLoadStrategy: 'join',
@@ -570,12 +579,16 @@ export class ReportsService {
         id: true,
         total: true,
         exchangeRate: true,
-        refunds: { where: completed, select: { id: true, method: true, totalAmount: true, createdAt: true } },
+        refunds: {
+          where: completed,
+          select: { id: true, method: true, totalAmount: true, createdAt: true, completedAt: true, cashAmount: true, creditAmount: true },
+        },
         payments: { where: { deletedAt: null }, select: { direction: true, amount: true, exchangeRate: true, createdAt: true } },
       },
     });
     const given = new Map(invoices.map((i) => [i.id, refundedMoney(i, i.refunds, i.payments)]));
-    return raised.map((r) => ({ at: r.createdAt, amount: given.get(r.invoiceId)?.get(r.id) ?? 0 })).filter((r) => r.amount > 0);
+    const older = raised.map((r) => ({ at: r.createdAt, amount: given.get(r.invoiceId)?.get(r.id) ?? 0 })).filter((r) => r.amount > 0);
+    return [...paidOut, ...older];
   }
 
   /** Warranty claims summary. */

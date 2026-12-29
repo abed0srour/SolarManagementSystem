@@ -36,6 +36,7 @@ SELECT sync_install_triggers(ARRAY[
   'Setting',
   'StockLevel',
   'StockMovement',
+  'StoreCreditEntry',
   'SubCategory',
   'Supplier',
   'SupplierProduct',

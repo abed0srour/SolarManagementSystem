@@ -158,7 +158,7 @@ export default function ClientDetailPage() {
         </Card>
       )}
 
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid gap-4 md:grid-cols-4">
         <Card><CardContent className="p-4">
           <div className="text-xs text-muted-foreground">{t('clients.lifetimeValue')}</div>
           <div className="text-2xl font-bold tabular-nums">{fmtMoney(client.lifetimeValue ?? 0)}</div>
@@ -173,7 +173,27 @@ export default function ClientDetailPage() {
           <div className="text-xs text-muted-foreground">{t('nav.salesOrders')}</div>
           <div className="text-2xl font-bold tabular-nums">{orders.length}</div>
         </CardContent></Card>
+        <Card><CardContent className="p-4">
+          <div className="text-xs text-muted-foreground">{t('clients.storeCredit')}</div>
+          <div className="text-2xl font-bold tabular-nums">{fmtMoney(client.storeCredit ?? 0)}</div>
+        </CardContent></Card>
       </div>
+
+      {(client.storeCreditEntries?.length ?? 0) > 0 && (
+        <Card>
+          <CardHeader className="pb-2"><CardTitle className="text-base">{t('clients.creditHistory')}</CardTitle></CardHeader>
+          <CardContent className="max-h-60 space-y-1 overflow-y-auto">
+            {client.storeCreditEntries.map((e: any) => (
+              <div key={e.id} className="flex justify-between gap-3 text-sm">
+                <span>{fmtDate(e.createdAt)} · {t(`clients.credit${e.source}`)}</span>
+                <span className={`tabular-nums font-medium ${Number(e.amount) > 0 ? 'text-green-600 dark:text-green-400' : ''}`}>
+                  {Number(e.amount) > 0 ? '+' : ''}{fmtMoney(e.amount)}
+                </span>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card>

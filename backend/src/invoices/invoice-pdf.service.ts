@@ -4,7 +4,9 @@ import { PDFDocument, PDFFont, PDFPage, StandardFonts, degrees, rgb } from 'pdf-
 import { basename } from 'path';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../common/storage';
-import { buildStatement, liveInvoiceWhere, livePaymentWhere } from '../common/statement';
+import { buildStatement, liveInvoiceWhere, livePaymentWhere, StatementRefund } from '../common/statement';
+import { refundedMoney } from '../common/refund-cash';
+import { businessDay, endOfBusinessDay, startOfBusinessDay } from '../common/business-day';
 
 export type HeaderLayout = 'MODERN_SPLIT' | 'CENTERED_BANNER' | 'CLEAN_MINIMAL';
 export type TableStyle = 'STRIPED' | 'BORDERED' | 'MINIMAL_DIVIDERS';
@@ -1068,10 +1070,9 @@ export class InvoicePdfService {
     options: { mode?: 'FULL' | 'PAYMENTS'; startDate?: Date; endDate?: Date } = {},
   ) {
     const { mode = 'FULL', startDate } = options;
-    // A date picked as "till 9 Dec" means the whole of the 9th. A bare date
-    // parses to midnight, which would drop every entry made that day.
-    const endDate = options.endDate ? new Date(options.endDate) : undefined;
-    if (endDate) endDate.setUTCHours(23, 59, 59, 999);
+    // A date picked as "till 9 Dec" means the whole of the 9th, in the
+    // business's own time zone. A bare date parses to midnight UTC.
+    const endDate = options.endDate ? endOfBusinessDay(businessDay(options.endDate)) : undefined;
     /** One filter holding both ends; two spreads on the same key overwrite each other. */
     const within = (from?: Date, to?: Date) => (from || to ? { ...(from && { gte: from }), ...(to && { lte: to }) } : undefined);
     // Same books as the client page: cancelled invoices don't count, and
@@ -1124,23 +1125,28 @@ export class InvoicePdfService {
     // What the client already owed when the period began, so the running
     // balance starts from the truth rather than from zero.
     let openingBalance = 0;
-    if (startDate) {
+    const refunds = await this.statementRefunds(clientId);
+    const from = startDate && startOfBusinessDay(businessDay(startDate));
+    if (from) {
       const [billedBefore, paidBefore, refundedBefore] = await Promise.all([
         this.prisma.invoice.aggregate({
-          where: { clientId, ...liveInvoice, issueDate: { lt: startDate } },
+          where: { clientId, ...liveInvoice, issueDate: { lt: from } },
           _sum: { total: true },
         }),
         this.prisma.payment.aggregate({
-          where: { clientId, direction: 'INCOMING', deletedAt: null, ...livePayment, paymentDate: { lt: startDate } },
+          where: { clientId, direction: 'INCOMING', deletedAt: null, toCredit: false, ...livePayment, paymentDate: { lt: from } },
           _sum: { amount: true },
         }),
         this.prisma.payment.aggregate({
-          where: { clientId, direction: 'OUTGOING', deletedAt: null, ...livePayment, paymentDate: { lt: startDate } },
+          where: { clientId, direction: 'OUTGOING', deletedAt: null, toCredit: false, ...livePayment, paymentDate: { lt: from } },
           _sum: { amount: true },
         }),
       ]);
       openingBalance =
-        Number(billedBefore._sum.total ?? 0) - Number(paidBefore._sum.amount ?? 0) + Number(refundedBefore._sum.amount ?? 0);
+        Number(billedBefore._sum.total ?? 0) -
+        Number(paidBefore._sum.amount ?? 0) +
+        Number(refundedBefore._sum.amount ?? 0) +
+        refunds.filter((r) => r.date < from).reduce((s, r) => s + r.givenBack - r.returned, 0);
     }
 
     const [invoices, payments] = await Promise.all([
@@ -1148,7 +1154,7 @@ export class InvoicePdfService {
         where: {
           clientId,
           ...liveInvoice,
-          ...(within(startDate, endDate) && { issueDate: within(startDate, endDate) }),
+          ...(within(from, endDate) && { issueDate: within(from, endDate) }),
         },
         select: { id: true, number: true, issueDate: true, total: true },
         orderBy: { issueDate: 'asc' },
@@ -1157,16 +1163,22 @@ export class InvoicePdfService {
         where: {
           clientId,
           deletedAt: null,
+          // Credit is the client's own money, not a payment of their debt.
+          toCredit: false,
           ...livePayment,
-          ...(within(startDate, endDate) && { paymentDate: within(startDate, endDate) }),
+          ...(within(from, endDate) && { paymentDate: within(from, endDate) }),
         },
         select: { id: true, number: true, paymentDate: true, amount: true, direction: true, invoice: { select: { number: true } } },
         orderBy: { paymentDate: 'asc' },
       }),
     ]);
 
-    // A refund paid back to the client puts money back on their account.
-    const built = buildStatement(invoices, payments as any, openingBalance);
+    const built = buildStatement(
+      invoices,
+      payments as any,
+      openingBalance,
+      refunds.filter((r) => (!from || r.date >= from) && (!endDate || r.date <= endDate)),
+    );
 
     return {
       client,
@@ -1176,6 +1188,34 @@ export class InvoicePdfService {
       openingBalance,
       ...built,
     };
+  }
+
+  /** The client's completed refunds, on the same books as their invoices. */
+  private async statementRefunds(clientId: string): Promise<StatementRefund[]> {
+    const completed = { deletedAt: null, status: 'COMPLETED' as const };
+    const invoices = await this.prisma.invoice.findMany({
+      where: { clientId, ...liveInvoiceWhere, refunds: { some: completed } },
+      select: {
+        number: true,
+        total: true,
+        exchangeRate: true,
+        refunds: {
+          where: completed,
+          select: { id: true, number: true, method: true, totalAmount: true, createdAt: true, completedAt: true, cashAmount: true, creditAmount: true },
+        },
+        payments: { where: { deletedAt: null }, select: { direction: true, amount: true, exchangeRate: true, createdAt: true } },
+      },
+    });
+    return invoices.flatMap((invoice) => {
+      const given = refundedMoney(invoice, invoice.refunds, invoice.payments);
+      return invoice.refunds.map((r) => ({
+        number: r.number,
+        date: r.completedAt ?? r.createdAt,
+        returned: Number(r.totalAmount),
+        givenBack: given.get(r.id) ?? 0,
+        invoiceNumber: invoice.number,
+      }));
+    });
   }
 
   /** Generates Statement of Account PDF */
@@ -1290,7 +1330,7 @@ export class InvoicePdfService {
         page.drawText(String(e.invoiceNumber ?? '—'), { x: (cols as any).inv, y, size: 9.5, font, color: theme.dark });
         rightAt(money(e.amount), cols.amt, y, 9.5, bold, theme.dark);
       } else {
-        page.drawText(e.type === 'INVOICE' ? 'Invoice' : `${e.type === 'REFUND' ? 'Refund' : 'Payment'}${e.invoiceNumber ? ` (${e.invoiceNumber})` : ''}`, { x: cols.mid, y, size: 9.5, font, color: theme.dark });
+        page.drawText(e.type === 'INVOICE' ? 'Invoice' : `${e.type === 'REFUND' ? 'Refund' : e.type === 'RETURN' ? 'Return' : 'Payment'}${e.invoiceNumber ? ` (${e.invoiceNumber})` : ''}`, { x: cols.mid, y, size: 9.5, font, color: theme.dark });
         if (e.debit) rightAt(money(e.debit), (cols as any).debit, y, 9.5, font, theme.dark);
         if (e.credit) rightAt(money(e.credit), (cols as any).credit, y, 9.5, font, theme.dark);
         rightAt(money(e.runningBalance), (cols as any).bal, y, 9.5, bold, theme.dark);

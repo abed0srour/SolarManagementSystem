@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { createHmac, timingSafeEqual } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -17,6 +17,7 @@ import { describeSerialMismatches, serialMismatches } from './serial-requirement
 import { netStockOut } from './stock-out';
 import { SafeDeleteResult, UsageReport, isUnused, usedBy } from '../common/safe-delete';
 import { paymentPartId, paymentPartIds, assertSameRequest, recordOnce } from '../common/repeat-payment';
+import { completedRefunds } from '../common/refund-cash';
 
 /**
  * Whether an order's active invoices still add up to what the order says.
@@ -1047,7 +1048,7 @@ export class SalesOrdersService {
   async pay(
     userId: string,
     id: string,
-    dto: { amount: number; method: string; reference?: string; notes?: string; paymentDate?: string; requestId?: string },
+    dto: { amount: number; method: string; creditExtra?: number; reference?: string; notes?: string; paymentDate?: string; requestId?: string },
   ) {
     return recordOnce(
       () => this.repeatOfPayment(id, dto),
@@ -1063,7 +1064,8 @@ export class SalesOrdersService {
       include: { invoice: { select: { salesOrderId: true } } },
     });
     if (!recorded.length) return null;
-    const same = recorded.every((p) => p.method === dto.method && p.invoice?.salesOrderId === id);
+    // A part kept as store credit has no invoice of its own.
+    const same = recorded.every((p) => p.method === dto.method && (p.toCredit || p.invoice?.salesOrderId === id));
     assertSameRequest(recorded, dto.amount, same);
     return this.findOne(id);
   }
@@ -1071,7 +1073,7 @@ export class SalesOrdersService {
   private async recordPayment(
     userId: string,
     id: string,
-    dto: { amount: number; method: string; reference?: string; notes?: string; paymentDate?: string; requestId?: string },
+    dto: { amount: number; method: string; creditExtra?: number; reference?: string; notes?: string; paymentDate?: string; requestId?: string },
   ) {
     // One transaction for the whole payment: either all of it is recorded or none.
     const done = await this.prisma.$transaction(async (tx) => {
@@ -1087,8 +1089,18 @@ export class SalesOrdersService {
       // order back owes the smaller bill, and must not be taken for the original.
       const { refunded } = await this.refundsByOrder([so], tx);
       const { outstanding } = this.moneyInfo(so, refunded[so.id] ?? 0);
-      if (dto.amount > outstanding + 0.01)
+      // What the person confirmed should become the client's store credit.
+      const extra = round2(dto.creditExtra ?? 0);
+      const toPay = round2(dto.amount - extra);
+      if (extra) {
+        if (dto.method === 'STORE_CREDIT') throw new BadRequestException('Store credit cannot leave more store credit');
+        if (!so.clientId) throw new BadRequestException('A sale with no client cannot leave store credit');
+        if (toPay <= 0 || Math.abs(toPay - outstanding) > 0.01) {
+          throw new ConflictException(`The balance changed: ${outstanding.toFixed(2)} is owed. Check it, then pay again.`);
+        }
+      } else if (dto.amount > outstanding + 0.01) {
         throw new BadRequestException(`Payment exceeds outstanding balance (${outstanding.toFixed(2)})`);
+      }
 
       let invoices = so.invoices.filter((i) => i.status !== 'CANCELLED');
       let raised = null as null | { id: string; number: string; total: any };
@@ -1108,11 +1120,13 @@ export class SalesOrdersService {
       });
 
       // Apply oldest-first across unpaid invoices
-      let remaining = round2(dto.amount);
+      let remaining = toPay;
+      const credited = await completedRefunds(tx, invoices.map((i) => i.id));
+      const owing = (i: (typeof invoices)[number]) => round2(Number(i.total) - (credited.get(i.id) ?? 0) - Number(i.paidAmount));
       const unpaid = invoices
-        .filter((i) => Number(i.paidAmount) < Number(i.total) - 0.01)
+        .filter((i) => owing(i) > 0.01)
         .sort((a, b) => new Date(a.issueDate).getTime() - new Date(b.issueDate).getTime());
-      const room = round2(unpaid.reduce((sum, i) => sum + Number(i.total) - Number(i.paidAmount), 0));
+      const room = round2(unpaid.reduce((sum, i) => sum + owing(i), 0));
       if (remaining > room + 0.01)
         throw new BadRequestException(
           `Only ${room.toFixed(2)} can be applied — create an invoice for the remaining balance first`,
@@ -1121,7 +1135,7 @@ export class SalesOrdersService {
       const payments = [] as Awaited<ReturnType<PaymentsService['createIn']>>[];
       for (const inv of unpaid) {
         if (remaining <= 0) break;
-        const slice = Math.min(remaining, round2(Number(inv.total) - Number(inv.paidAmount)));
+        const slice = Math.min(remaining, owing(inv));
         payments.push(
           await this.payments.createIn(tx, userId, {
             id: dto.requestId && paymentPartId(dto.requestId, payments.length),
@@ -1136,6 +1150,22 @@ export class SalesOrdersService {
           }),
         );
         remaining = round2(remaining - slice);
+      }
+      if (extra) {
+        payments.push(
+          await this.payments.createIn(tx, userId, {
+            id: dto.requestId && paymentPartId(dto.requestId, payments.length),
+            direction: 'INCOMING',
+            clientId: so.clientId,
+            method: dto.method,
+            amount: extra,
+            paymentDate: dto.paymentDate,
+            reference: dto.reference,
+            notes: `Paid over order ${so.number}, kept as store credit`,
+            creditSource: 'OVERPAYMENT',
+            salesOrderId: id,
+          }),
+        );
       }
       return { number: so.number, raised, payments };
     });

@@ -140,6 +140,12 @@ class PayDto {
   @IsIn(['CASH', 'WHISH', 'OMT', 'STORE_CREDIT'])
   method: string;
 
+  /** The part of `amount` over the balance, confirmed as store credit. */
+  @IsOptional()
+  @IsNumber()
+  @Min(0.01)
+  creditExtra?: number;
+
   @IsOptional()
   @IsString()
   reference?: string;

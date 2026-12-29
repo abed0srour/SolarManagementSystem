@@ -6,6 +6,8 @@ import { NumberingService } from '../common/numbering.service';
 import { StockService } from '../inventory/stock.service';
 import { SalesOrdersService } from '../sales-orders/sales-orders.service';
 import { round2 } from '../common/calc';
+import { refundSplit } from '../common/refund-cash';
+import { moveStoreCredit } from '../common/store-credit';
 import { bundleLines, bundleParts, withPieceQuantities } from '../common/composite-items';
 
 /** Roles that may say yes or no to a refund, or take one off the books. */
@@ -227,6 +229,10 @@ export class RefundsService {
     }
 
     const totalAmount = round2(dto.items.reduce((s: number, i: any) => s + i.quantity * i.unitPrice, 0));
+    const split = dto.method === 'SPLIT' ? round2(dto.creditAmount ?? 0) : 0;
+    if (dto.method === 'SPLIT' && !(split > 0 && split < totalAmount)) {
+      throw new BadRequestException(`Choose how much of the ${totalAmount.toFixed(2)} goes to store credit`);
+    }
     const number = await this.numbering.next('REFUND');
     const refund = await this.prisma.refund.create({
       data: {
@@ -236,6 +242,8 @@ export class RefundsService {
         reason: dto.reason ?? 'OTHER',
         method: dto.method ?? 'CASH',
         totalAmount,
+        // The split asked for; completing replaces it with what was given.
+        creditAmount: split,
         notes: dto.notes,
         createdById: userId,
         items: {
@@ -258,6 +266,67 @@ export class RefundsService {
     });
     await this.audit.log(userId, 'CREATE', 'Refund', refund.id, { number, totalAmount });
     return refund;
+  }
+
+  /** The invoice and what has moved on it, as `refundSplit` wants them. */
+  private sale(db: Prisma.TransactionClient, invoiceId: string, except?: string) {
+    return db.invoice.findUnique({ relationLoadStrategy: 'join',
+      where: { id: invoiceId },
+      select: {
+        total: true,
+        exchangeRate: true,
+        salesOrderId: true,
+        refunds: {
+          where: { deletedAt: null, status: 'COMPLETED', ...(except && { id: { not: except } }) },
+          select: { id: true, method: true, totalAmount: true, createdAt: true, completedAt: true, cashAmount: true, creditAmount: true },
+        },
+        payments: { where: { deletedAt: null }, select: { direction: true, amount: true, exchangeRate: true, createdAt: true } },
+      },
+    });
+  }
+
+  /** Before refunding `amount`: how much clears debt and how much goes back to the client. */
+  async preview(query: { salesOrderId?: string; invoiceId?: string; amount?: number }) {
+    const invoiceId =
+      query.invoiceId ??
+      (
+        await this.prisma.invoice.findFirst({
+          where: { salesOrderId: query.salesOrderId ?? '', deletedAt: null, status: { not: 'CANCELLED' } },
+          select: { id: true },
+        })
+      )?.id;
+    const invoice = invoiceId ? await this.sale(this.prisma, invoiceId) : null;
+    // No invoice yet means nothing was paid.
+    if (!invoice) return { owed: null, handBack: 0 };
+    return refundSplit(invoice, invoice.refunds, invoice.payments, Math.max(0, Number(query.amount) || 0));
+  }
+
+  /**
+   * Record what completing this refund gives back. It first clears what is still
+   * owed on the sale; only the rest goes to the client, as cash, credit or both.
+   */
+  private async giveBack(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    r: { id: string; invoiceId: string; clientId: string; method: string; totalAmount: unknown; creditAmount: unknown },
+  ) {
+    // A payment or another refund on this sale waits until this one is done.
+    await tx.invoice.updateMany({ where: { id: r.invoiceId }, data: { paidAmount: { increment: 0 } } });
+    const invoice = (await this.sale(tx, r.invoiceId, r.id))!;
+    const { handBack } = refundSplit(invoice, invoice.refunds, invoice.payments, Number(r.totalAmount));
+    const credit =
+      r.method === 'STORE_CREDIT' ? handBack : r.method === 'SPLIT' ? Math.min(handBack, Number(r.creditAmount)) : 0;
+    const cash = r.method === 'CASH' || r.method === 'SPLIT' ? round2(handBack - credit) : 0;
+
+    await tx.refund.update({ where: { id: r.id }, data: { completedAt: new Date(), cashAmount: cash, creditAmount: credit } });
+    await moveStoreCredit(tx, {
+      clientId: r.clientId,
+      amount: credit,
+      source: 'REFUND',
+      refundId: r.id,
+      salesOrderId: invoice.salesOrderId,
+      userId,
+    });
   }
 
   /** Approve or reject once: whichever request arrives second is refused. */
@@ -388,12 +457,7 @@ export class RefundsService {
           if (returned.count !== serials.length) throw new BadRequestException(NOT_SOLD_HERE);
         }
       }
-      if (r.method === 'STORE_CREDIT') {
-        await tx.client.update({
-          where: { id: r.clientId },
-          data: { storeCredit: { increment: Number(r.totalAmount) } },
-        });
-      }
+      await this.giveBack(tx, userId, r);
     });
     await this.audit.log(userId, 'COMPLETE', 'Refund', id, { number: r.number, method: r.method });
     await this.closeOutOrder(userId, r.invoiceId, r.number);

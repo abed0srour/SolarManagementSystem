@@ -1,4 +1,4 @@
-﻿import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+﻿import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
@@ -6,7 +6,9 @@ import { NumberingService } from '../common/numbering.service';
 import { InvoicesService } from '../invoices/invoices.service';
 import { dateWhere } from '../common/date-range';
 import { round2 } from '../common/calc';
-import { assertSameRequest, recordOnce } from '../common/repeat-payment';
+import { assertSameRequest, paymentPartId, recordOnce } from '../common/repeat-payment';
+import { completedRefunds } from '../common/refund-cash';
+import { moveStoreCredit } from '../common/store-credit';
 
 @Injectable()
 export class PaymentsService {
@@ -107,10 +109,13 @@ export class PaymentsService {
    * settles a purchase; the other direction gives back, so it is limited to
    * what has been paid.
    */
-  private assertFits(invoice: { type: string; total: any; paidAmount: any; exchangeRate?: any }, dto: any) {
+  private assertFits(invoice: { type: string; total: any; paidAmount: any; exchangeRate?: any }, dto: any, refunded = 0) {
     const value = round2((Number(dto.amount) * Number(dto.exchangeRate ?? 1)) / Number(invoice.exchangeRate || 1));
     const settles = dto.direction === (invoice.type === 'PURCHASE' ? 'OUTGOING' : 'INCOMING');
-    const limit = round2(settles ? Number(invoice.total) - Number(invoice.paidAmount) : Number(invoice.paidAmount));
+    // What a completed refund took back is no longer owed.
+    const limit = round2(
+      settles ? Math.max(0, Number(invoice.total) - refunded - Number(invoice.paidAmount)) : Number(invoice.paidAmount),
+    );
     if (value > limit + 0.01)
       throw new BadRequestException(
         settles
@@ -123,11 +128,47 @@ export class PaymentsService {
     return recordOnce(
       () => this.repeatOf(dto),
       async () => {
-        const payment = await this.prisma.$transaction((tx) => this.createIn(tx, userId, { ...dto, id: dto.requestId }));
-        await this.logCreated(userId, payment);
-        return this.findOne(payment.id);
+        const made = await this.prisma.$transaction((tx) => this.createWithExtra(tx, userId, dto));
+        for (const payment of made) await this.logCreated(userId, payment);
+        return this.findOne(made[0].id);
       },
     );
+  }
+
+  /**
+   * `creditExtra` is the part of the money, beyond what the invoice needs, that
+   * the person confirmed should become the client's store credit. It is recorded
+   * as a payment of its own, so the cash is counted once.
+   */
+  private async createWithExtra(tx: Prisma.TransactionClient, userId: string, dto: any) {
+    const extra = round2(dto.creditExtra ?? 0);
+    if (!extra) return [await this.createIn(tx, userId, { ...dto, id: dto.requestId })];
+    if (!dto.invoiceId || dto.direction !== 'INCOMING' || dto.method === 'STORE_CREDIT') {
+      throw new BadRequestException('Only money received on an invoice can leave store credit');
+    }
+    const main = await this.createIn(tx, userId, { ...dto, id: dto.requestId, amount: round2(dto.amount - extra) });
+    const invoice = (await tx.invoice.findUnique({ where: { id: dto.invoiceId } }))!;
+    const refunded = (await completedRefunds(tx, [invoice.id])).get(invoice.id) ?? 0;
+    const owed = round2(Number(invoice.total) - refunded - Number(invoice.paidAmount));
+    if (owed > 0.01) {
+      throw new ConflictException(`The balance changed: ${owed.toFixed(2)} more is owed. Check it, then pay again.`);
+    }
+    if (!invoice.clientId) throw new BadRequestException('A sale with no client cannot leave store credit');
+    const deposit = await this.createIn(tx, userId, {
+      id: dto.requestId && paymentPartId(dto.requestId, 1),
+      direction: 'INCOMING',
+      clientId: invoice.clientId,
+      method: dto.method,
+      amount: extra,
+      currency: dto.currency,
+      exchangeRate: dto.exchangeRate,
+      paymentDate: dto.paymentDate,
+      reference: dto.reference,
+      notes: `Paid over invoice ${invoice.number}, kept as store credit`,
+      creditSource: 'OVERPAYMENT',
+      salesOrderId: invoice.salesOrderId,
+    });
+    return [main, deposit];
   }
 
   /** The payment this request already made, if it is a retry. */
@@ -140,7 +181,9 @@ export class PaymentsService {
       p.method === dto.method &&
       (p.invoiceId ?? undefined) === (dto.invoiceId || undefined) &&
       (['clientId', 'supplierId', 'purchaseOrderId'] as const).every((k) => !dto[k] || p[k] === dto[k]);
-    assertSameRequest([p], dto.amount, same);
+    // Money kept as credit on the same request is part of what was asked for.
+    const extra = await this.prisma.payment.findUnique({ where: { id: paymentPartId(dto.requestId, 1) } });
+    assertSameRequest(extra ? [p, extra] : [p], dto.amount, same);
     return this.findOne(p.id);
   }
 
@@ -186,14 +229,18 @@ export class PaymentsService {
         throw new BadRequestException('This invoice belongs to a different client');
       if (dto.supplierId && invoice.supplierId && dto.supplierId !== invoice.supplierId)
         throw new BadRequestException('This invoice belongs to a different supplier');
-      this.assertFits(invoice, dto);
+      this.assertFits(invoice, dto, (await completedRefunds(tx, [invoice.id])).get(invoice.id));
     }
+
+    // Money from or to a client against no bill is their store credit.
+    const toCredit = !!dto.clientId && !dto.invoiceId && !dto.purchaseOrderId && !dto.supplierId;
 
     // Paying with store credit reduces the client's credit balance
     if (dto.method === 'STORE_CREDIT') {
       if (dto.direction !== 'INCOMING') throw new BadRequestException('Store credit can only be used to receive a payment');
-      // With an invoice, only its own client's credit will do.
-      const clientId = invoice ? invoice.clientId : dto.clientId;
+      if (!invoice) throw new BadRequestException('Store credit can only pay an invoice');
+      // Only the invoice's own client's credit will do.
+      const clientId = invoice.clientId;
       if (!clientId) throw new BadRequestException('Store credit payments need a client');
       const client = await tx.client.findUnique({ where: { id: clientId } });
       if (!client || Number(client.storeCredit) < dto.amount)
@@ -211,7 +258,11 @@ export class PaymentsService {
         data: { paidAmount: { increment: 0 } },
       });
       if (!locked.count) throw new BadRequestException('Invoice is cancelled or deleted');
-      this.assertFits((await tx.invoice.findUnique({ where: { id: invoice.id } }))!, dto);
+      this.assertFits(
+        (await tx.invoice.findUnique({ where: { id: invoice.id } }))!,
+        dto,
+        (await completedRefunds(tx, [invoice.id])).get(invoice.id),
+      );
     }
     if (purchaseOrder && dto.direction === 'OUTGOING') {
       const locked = await tx.purchaseOrder.updateMany({
@@ -247,16 +298,29 @@ export class PaymentsService {
         reference: dto.reference,
         notes: dto.notes,
         createdById: userId,
+        toCredit,
       },
     });
 
     if (dto.method === 'STORE_CREDIT') {
-      // Taken only if it is still there, so the balance cannot go below zero.
-      const taken = await tx.client.updateMany({
-        where: { id: p.clientId!, storeCredit: { gte: dto.amount } },
-        data: { storeCredit: { decrement: dto.amount } },
+      await moveStoreCredit(tx, {
+        clientId: p.clientId!,
+        amount: -dto.amount,
+        source: 'PAYMENT',
+        paymentId: p.id,
+        salesOrderId: invoice.salesOrderId,
+        userId,
       });
-      if (!taken.count) throw new BadRequestException('Insufficient store credit');
+    } else if (toCredit) {
+      const deposit = p.direction === 'INCOMING';
+      await moveStoreCredit(tx, {
+        clientId: p.clientId!,
+        amount: ((deposit ? 1 : -1) * Number(dto.amount)) * Number(dto.exchangeRate ?? 1),
+        source: dto.creditSource ?? (deposit ? 'DEPOSIT' : 'PAYOUT'),
+        paymentId: p.id,
+        salesOrderId: dto.salesOrderId,
+        userId,
+      });
     }
 
     /*
@@ -307,8 +371,17 @@ export class PaymentsService {
       // Only a live payment can be deleted, or its effects would be reversed twice.
       const removed = await tx.payment.updateMany({ where: { id, deletedAt: null }, data: { deletedAt: new Date() } });
       if (!removed.count) throw new BadRequestException('Payment is already deleted');
-      if (p.method === 'STORE_CREDIT' && p.clientId) {
-        await tx.client.update({ where: { id: p.clientId }, data: { storeCredit: { increment: Number(p.amount) } } });
+      if (p.clientId && (p.method === 'STORE_CREDIT' || p.toCredit)) {
+        const value = Number(p.amount) * (p.method === 'STORE_CREDIT' ? 1 : Number(p.exchangeRate));
+        // Using credit is undone by giving it back; a deposit by taking it away again.
+        const amount = p.method === 'STORE_CREDIT' || p.direction === 'OUTGOING' ? value : -value;
+        if (amount < 0) {
+          const client = await tx.client.findUnique({ where: { id: p.clientId } });
+          if (Number(client?.storeCredit ?? 0) < -amount - 0.001) {
+            throw new BadRequestException('This credit has already been used, so the deposit cannot be deleted');
+          }
+        }
+        await moveStoreCredit(tx, { clientId: p.clientId, amount, source: 'REVERSAL', paymentId: p.id, userId });
       }
       // Undo what `create` did to the order, or deleting a payment would leave
       // the order reading as paid for money that is no longer recorded.

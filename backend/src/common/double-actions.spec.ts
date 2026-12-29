@@ -66,13 +66,18 @@ describe('an action sent twice runs once', () => {
 
   it('completing a refund gives the store credit once', async () => {
     const refund = row({ id: 'r1', number: 'R-1', deletedAt: null, status: 'APPROVED', method: 'STORE_CREDIT', totalAmount: 40, clientId: 'c1', items: [] });
-    const client = { update: jest.fn() };
-    const svc = new RefundsService(withTransaction({ refund: refund.delegate, client }) as any, audit, {} as any, {} as any, {} as any);
+    const client = { updateMany: jest.fn().mockResolvedValue({ count: 1 }) };
+    // The sale behind it was paid in full, so the whole refund goes to credit.
+    const sale = { total: 40, refunds: [], payments: [{ direction: 'INCOMING', amount: 40, createdAt: new Date() }] };
+    const invoice = { updateMany: async () => ({ count: 1 }), findUnique: async () => sale };
+    const storeCreditEntry = { create: jest.fn() };
+    const prisma = withTransaction({ refund: { ...refund.delegate, update: async () => ({}) }, client, invoice, storeCreditEntry });
+    const svc = new RefundsService(prisma as any, audit, {} as any, {} as any, {} as any);
     jest.spyOn(svc as any, 'closeOutOrder').mockResolvedValue(undefined);
     jest.spyOn(svc, 'findOne').mockResolvedValue({} as any);
 
     expect(await twice(() => svc.complete('u1', 'r1', 'w1'))).toBe(1);
-    expect(client.update).toHaveBeenCalledTimes(1);
+    expect(client.updateMany).toHaveBeenCalledTimes(1);
   });
 
   it('a refund cannot be both approved and rejected', async () => {

@@ -7,6 +7,9 @@ function setup({ returnedBefore = 0, units = [] as { productId: string }[] } = {
     type: 'SALE',
     clientId: 'c1',
     salesOrderId: 'so1',
+    total: 1000,
+    refunds: [],
+    payments: [],
     items: [
       { id: 'b', productId: null, description: 'Solar kit', quantity: 2, unitPrice: 500, isComposite: true, parentItemId: null },
       { id: 'b1', productId: 'inverter', description: 'Inverter', quantity: 1, unitPrice: 300, parentItemId: 'b', product: { costPrice: 200 } },
@@ -15,7 +18,7 @@ function setup({ returnedBefore = 0, units = [] as { productId: string }[] } = {
   };
   let saved: any;
   const prisma: any = {
-    invoice: { findUnique: async () => invoice },
+    invoice: { findUnique: async () => invoice, updateMany: async () => ({ count: 1 }) },
     returnItem: { aggregate: async () => ({ _sum: { quantity: returnedBefore } }) },
     salesOrder: { updateMany: async () => ({ count: 1 }) },
     productUnit: { findMany: async () => units, updateMany: jest.fn(async () => ({ count: units.length })) },
@@ -31,6 +34,7 @@ function setup({ returnedBefore = 0, units = [] as { productId: string }[] } = {
         items: saved.items.create,
       }),
       updateMany: async () => ({ count: 1 }),
+      update: async () => ({}),
     },
     $transaction: async (fn: any) => fn(prisma),
   };

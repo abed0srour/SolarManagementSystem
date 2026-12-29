@@ -10,6 +10,7 @@ import SerialPicker from '../../../../../components/serial-picker';
 import Field from '../../../../../components/form-field';
 import { Button } from '../../../../../components/ui/button';
 import { Input } from '../../../../../components/ui/input';
+import { FormattedNumberInput } from '../../../../../components/ui/formatted-number-input';
 import { Select } from '../../../../../components/ui/select';
 import { Textarea } from '../../../../../components/ui/textarea';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../../../components/ui/card';
@@ -71,6 +72,23 @@ export default function OrderRefundPage() {
     })().catch(setLoadError);
   }, [params.id]);
   useEffect(load, [load]);
+
+  // How much of the refund clears debt and how much goes back to the client.
+  const [money, setMoney] = useState<{ handBack: number } | null>(null);
+  const [previewTotal, setPreviewTotal] = useState(0);
+  const orderId = so?.id;
+  useEffect(() => {
+    setMoney(null);
+    if (!orderId || previewTotal <= 0) return;
+    let stale = false;
+    api
+      .get('/refunds/preview', { params: { salesOrderId: orderId, amount: previewTotal } })
+      .then((r) => !stale && setMoney(r.data))
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  }, [orderId, previewTotal]);
 
   if (!so && loadError) return <LoadError error={loadError} onRetry={load} />;
 
@@ -173,6 +191,11 @@ export default function OrderRefundPage() {
 
   const refundTotal = buildItems().reduce((s: number, i: any) => s + i.quantity * i.unitPrice, 0);
 
+  // The effect above runs before the lines are worked out, so it is told the total here.
+  if (previewTotal !== refundTotal) setPreviewTotal(refundTotal);
+  const creditBack = money ? Math.min(money.handBack, Number(form.creditAmount) || 0) : 0;
+  const splitInvalid = form.method === 'SPLIT' && !(Number(form.creditAmount) > 0 && Number(form.creditAmount) < refundTotal);
+
   const submit = async () => {
     setBusy(true);
     try {
@@ -180,6 +203,7 @@ export default function OrderRefundPage() {
         salesOrderId: so.id,
         reason: form.reason,
         method: form.method,
+        creditAmount: form.method === 'SPLIT' ? Number(form.creditAmount) || 0 : undefined,
         notes: form.notes || undefined,
         items: buildItems(),
       });
@@ -419,11 +443,31 @@ export default function OrderRefundPage() {
             </Field>
             <Field label={t('common.method')}>
               <Select value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value })}>
-                {['CASH', 'STORE_CREDIT', 'EXCHANGE'].map((x) => (
+                {['CASH', 'STORE_CREDIT', 'SPLIT', 'EXCHANGE'].map((x) => (
                   <option key={x} value={x}>{t(`refunds.${x}`)}</option>
                 ))}
               </Select>
             </Field>
+            {form.method === 'SPLIT' && (
+              <Field label={t('refunds.creditPart')}>
+                <FormattedNumberInput placeholder="0.00" value={form.creditAmount ?? ''} onChange={(e) => setForm({ ...form, creditAmount: e.target.value })} />
+              </Field>
+            )}
+            {money && form.method !== 'EXCHANGE' && (
+              <div className="rounded-md bg-muted p-3 text-sm sm:col-span-2">
+                <div className="flex flex-wrap gap-x-6 gap-y-1">
+                  <span>{t('refunds.clearsDebt')}: <b className="tabular-nums">{fmtMoney(refundTotal - money.handBack)}</b></span>
+                  {form.method === 'STORE_CREDIT' ? (
+                    <span>{t('refunds.toCredit')}: <b className="tabular-nums">{fmtMoney(money.handBack)}</b></span>
+                  ) : (
+                    <>
+                      <span>{t('refunds.cashBack')}: <b className="tabular-nums">{fmtMoney(money.handBack - creditBack)}</b></span>
+                      {form.method === 'SPLIT' && <span>{t('refunds.toCredit')}: <b className="tabular-nums">{fmtMoney(creditBack)}</b></span>}
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
             <Field label={t('common.notes')} className="sm:col-span-2">
               <Textarea rows={3} value={form.notes ?? ''} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder={t('refunds.notesPlaceholder')} />
             </Field>
@@ -435,7 +479,7 @@ export default function OrderRefundPage() {
             </div>
             <div className="flex flex-wrap gap-2 w-full sm:w-auto justify-end">
               <Button variant="outline" onClick={() => router.back()}>{t('common.cancel')}</Button>
-              <Button disabled={busy || refundTotal <= 0} onClick={submit}>
+              <Button disabled={busy || refundTotal <= 0 || splitInvalid} onClick={submit}>
                 <Undo2 /> {t('refunds.newRefund')}
               </Button>
             </div>

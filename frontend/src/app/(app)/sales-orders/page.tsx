@@ -7,14 +7,12 @@ import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { Plus, CheckCircle2, Truck, XCircle, Undo2, Pencil, FileDown, MessageCircle, Banknote, CreditCard, Archive, RotateCcw, ScanLine, AlertTriangle, Receipt, Lock } from 'lucide-react';
 import { api, errMsg, fmtMoney, fmtDate, downloadFile } from '../../../lib/api';
-import { payOnce } from '../../../lib/pay-once';
 import { cn } from '../../../lib/utils';
 import { openWhatsApp, waMoney } from '../../../lib/whatsapp';
 import DataTable from '../../../components/data-table';
 import DateRangeFilter, { EMPTY_RANGE, DateRangeValue, rangeParams } from '../../../components/date-range-filter';
 import ConfirmDialog from '../../../components/confirm-dialog';
 import StatusChip from '../../../components/status-chip';
-import Field from '../../../components/form-field';
 import EntityLink, { linkTo } from '../../../components/entity-link';
 import SerialSelector from '../../../components/serial-selector';
 import SerialScanBar from '../../../components/serial-scan-bar';
@@ -22,12 +20,11 @@ import { clearPendingSerials, pendingSerialsFor } from '../../../lib/scan-handof
 import { serialLines } from '../../../lib/serial-lines';
 import { Button } from '../../../components/ui/button';
 import { Input } from '../../../components/ui/input';
-import { FormattedNumberInput } from '../../../components/ui/formatted-number-input';
 import { Select } from '../../../components/ui/select';
 import { Textarea } from '../../../components/ui/textarea';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../../components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table';
-import { todayIso } from '../../../lib/business-day';
+import PayDialog from '../../../components/pay-dialog';
 
 export default function SalesOrdersPage() {
   const t = useTranslations();
@@ -46,7 +43,6 @@ export default function SalesOrdersPage() {
   const [deleteTarget, setDeleteTarget] = useState<any>(null);
   const [archived, setArchived] = useState(false);
   const [payFor, setPayFor] = useState<any>(null);
-  const [payForm, setPayForm] = useState<any>({});
 
   const restore = async (row: any) => {
     try {
@@ -60,26 +56,6 @@ export default function SalesOrdersPage() {
 
   const openPay = (row: any) => {
     setPayFor(row);
-    setPayForm({ amount: row.outstanding, method: 'CASH', reference: '', paymentDate: todayIso() });
-  };
-
-  const doPay = async () => {
-    try {
-      await payOnce(`order:${payFor.id}`, (requestId) =>
-        api.post(`/sales-orders/${payFor.id}/pay`, {
-          requestId,
-          amount: Number(payForm.amount),
-          method: payForm.method,
-          reference: payForm.reference || undefined,
-          paymentDate: payForm.paymentDate || undefined,
-        }),
-      );
-      toast.success(t('common.saved'));
-      setPayFor(null);
-      setRefreshKey((k) => k + 1);
-    } catch (e) {
-      toast.error(errMsg(e));
-    }
   };
 
   /**
@@ -561,38 +537,17 @@ export default function SalesOrdersPage() {
       </Dialog>
 
       {/* Pay */}
-      <Dialog open={!!payFor} onOpenChange={(v) => !v && setPayFor(null)}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>{t('orders.pay')} — {payFor?.number}</DialogTitle></DialogHeader>
-          <div className="space-y-3">
-            <div className="flex justify-between rounded-md bg-muted p-3 text-sm">
-              <span>{t('common.total')}: <b className="tabular-nums">{fmtMoney(payFor?.netTotal ?? payFor?.total ?? 0)}</b></span>
-              <span>{t('orders.paid')}: <b className="tabular-nums">{fmtMoney(payFor?.paidAmount ?? 0)}</b></span>
-              <span>{t('orders.remaining')}: <b className="tabular-nums">{fmtMoney(payFor?.outstanding ?? 0)}</b></span>
-            </div>
-            <Field label={t('common.amount')}>
-              <FormattedNumberInput placeholder="0.00" value={payForm.amount ?? ''} onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })} />
-            </Field>
-            <Field label={t('common.method')}>
-              <Select value={payForm.method} onChange={(e) => setPayForm({ ...payForm, method: e.target.value })}>
-                {['CASH', 'WHISH', 'OMT'].map((m) => (
-                  <option key={m} value={m}>{t(`payments.${m}`)}</option>
-                ))}
-              </Select>
-            </Field>
-            <Field label={t('payments.paymentDate')}>
-              <Input type="date" value={payForm.paymentDate ?? ''} onChange={(e) => setPayForm({ ...payForm, paymentDate: e.target.value })} />
-            </Field>
-            <Field label={t('common.reference')}>
-              <Input value={payForm.reference ?? ''} onChange={(e) => setPayForm({ ...payForm, reference: e.target.value })} />
-            </Field>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setPayFor(null)}>{t('common.cancel')}</Button>
-            <Button onClick={doPay} disabled={!Number(payForm.amount)}>{t('orders.pay')}</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <PayDialog
+        open={!!payFor}
+        onClose={() => setPayFor(null)}
+        title={`${t('orders.pay')} — ${payFor?.number}`}
+        target={`order:${payFor?.id}`}
+        clientId={payFor?.clientId}
+        outstanding={Number(payFor?.outstanding ?? 0)}
+        summary={{ total: Number(payFor?.netTotal ?? payFor?.total ?? 0), paid: Number(payFor?.paidAmount ?? 0) }}
+        send={(values) => api.post(`/sales-orders/${payFor.id}/pay`, values)}
+        onDone={() => setRefreshKey((k) => k + 1)}
+      />
 
       <ConfirmDialog
         open={!!cancelTarget}
