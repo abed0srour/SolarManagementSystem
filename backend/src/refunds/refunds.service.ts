@@ -19,7 +19,7 @@ export const canDecideRefunds = (role: string) => role === 'ADMIN' || role === '
 const soldOnSale = (
   invoiceId: string,
   salesOrderId: string | null | undefined,
-  productId: string,
+  productId: string | Prisma.StringFilter<'ProductUnit'>,
   serials: string[],
 ): Prisma.ProductUnitWhereInput => ({
   serialNumber: { in: serials },
@@ -29,6 +29,36 @@ const soldOnSale = (
 });
 
 const NOT_SOLD_HERE = 'A serial number on this refund was not sold on this sale';
+
+/** The bundle lines of this name on an invoice. A bundle has a name and no product of its own. */
+const bundleLines = (items: any[], name: string | null | undefined) =>
+  items.filter((i) => i.isComposite && !i.parentItemId && i.description === name);
+
+/**
+ * The products inside `quantity` of a bundle, as piece counts. They are taken
+ * from the bundle lines in turn, after the `skip` bundles returned before.
+ */
+function bundleParts(items: any[], name: string, skip: number, quantity: number) {
+  const parts = new Map<string, { quantity: number; isService: boolean; costPrice: number }>();
+  for (const header of bundleLines(items, name)) {
+    const skipped = Math.min(skip, Number(header.quantity));
+    skip -= skipped;
+    const taken = Math.min(Number(header.quantity) - skipped, quantity);
+    quantity -= taken;
+    if (taken <= 0) continue;
+    for (const part of items) {
+      if (part.parentItemId !== header.id || !part.productId) continue;
+      const row = parts.get(part.productId) ?? {
+        quantity: 0,
+        isService: Boolean(part.product?.isService),
+        costPrice: Number(part.product?.costPrice ?? 0),
+      };
+      row.quantity += Number(part.quantity) * taken;
+      parts.set(part.productId, row);
+    }
+  }
+  return parts;
+}
 
 @Injectable()
 export class RefundsService {
@@ -116,7 +146,7 @@ export class RefundsService {
     const invoice = await this.prisma.invoice.findUnique({ relationLoadStrategy: 'join',
       where: { id: dto.invoiceId },
       include: {
-        items: true,
+        items: { include: { product: { select: { isService: true, costPrice: true } } } },
         salesOrder: { select: { items: { where: { productId: null, isComposite: false, parentItemId: null } } } },
       },
     });
@@ -127,17 +157,20 @@ export class RefundsService {
     // Validate quantities against what was invoiced (minus already returned)
     const inThisRefund = new Map<string, number>();
     const namedSerials = new Set<string>();
+    // What one bundle on each bundle line of this refund costs.
+    const bundleCosts = new Map<any, number>();
     for (const item of dto.items) {
       if (!item.productId && !item.description) throw new BadRequestException('Each refund line needs a product or a name');
       const match = item.productId
         ? { productId: item.productId }
         : { productId: null, description: item.description };
       const label = item.productId ? `product #${item.productId}` : `"${item.description}"`;
+      // Parts of a bundle come back only with their bundle, which is what was charged for.
       const lines = withPieceQuantities(invoice.items).filter((i) =>
-        item.productId
-          ? i.productId === item.productId
-          : !i.productId && !i.isComposite && !i.parentItemId && i.description === item.description,
+        !i.parentItemId &&
+        (item.productId ? i.productId === item.productId : !i.productId && i.description === item.description),
       );
+      const isBundle = !item.productId && lines.some((i) => i.isComposite);
       const invoicedQty = lines.reduce((s, i) => s + i.quantity, 0);
       const previouslyReturned = await this.prisma.returnItem.aggregate({
         where: {
@@ -161,14 +194,35 @@ export class RefundsService {
         throw new BadRequestException(`Refund price for ${label} exceeds the invoiced price (${invoicedPrice})`);
       }
 
+      const parts = isBundle
+        ? bundleParts(invoice.items, item.description, requested - item.quantity + alreadyReturned, item.quantity)
+        : null;
+      if (parts) {
+        const cost = [...parts.values()].reduce((s, p) => s + p.costPrice * p.quantity, 0);
+        bundleCosts.set(item, round2(cost / item.quantity));
+      }
+
       const serials: string[] = item.serialNumbers ?? [];
       if (serials.length) {
-        if (serials.length > item.quantity) {
+        if (!parts && serials.length > item.quantity) {
           throw new BadRequestException(`More serial numbers than the quantity returned for ${label}`);
         }
         for (const serial of serials) {
           if (namedSerials.has(serial)) throw new BadRequestException(`Serial number ${serial} is listed twice`);
           namedSerials.add(serial);
+        }
+        if (parts) {
+          const units = await this.prisma.productUnit.findMany({
+            where: soldOnSale(invoice.id, invoice.salesOrderId, { in: [...parts.keys()] }, serials),
+            select: { productId: true },
+          });
+          if (units.length !== serials.length) throw new BadRequestException(NOT_SOLD_HERE);
+          for (const [productId, part] of parts) {
+            if (units.filter((u) => u.productId === productId).length > part.quantity) {
+              throw new BadRequestException(`More serial numbers than the quantity returned for ${label}`);
+            }
+          }
+          continue;
         }
         if (!item.productId) throw new BadRequestException(NOT_SOLD_HERE);
         const sold = await this.prisma.productUnit.count({
@@ -196,7 +250,9 @@ export class RefundsService {
             description: i.productId ? null : i.description,
             costPrice: i.productId
               ? null
-              : (invoice.salesOrder?.items.find((l) => l.description === i.description)?.costPrice ?? null),
+              : (bundleCosts.get(i) ??
+                invoice.salesOrder?.items.find((l) => l.description === i.description)?.costPrice ??
+                null),
             quantity: i.quantity,
             unitPrice: i.unitPrice,
             condition: i.condition ?? 'RESELLABLE',
@@ -247,7 +303,9 @@ export class RefundsService {
     const r = await this.prisma.refund.findUnique({ relationLoadStrategy: 'join',
       where: { id },
       include: {
-        invoice: { select: { salesOrderId: true } },
+        invoice: {
+          select: { salesOrderId: true, items: { include: { product: { select: { isService: true } } } } },
+        },
         items: { include: { product: { select: { isService: true } } } },
       },
     });
@@ -258,29 +316,52 @@ export class RefundsService {
       // Claim first, so a second request cannot restock or credit again.
       const claimed = await tx.refund.updateMany({ where: { id, status: 'APPROVED' }, data: { status: 'COMPLETED' } });
       if (!claimed.count) throw new BadRequestException('Refund is already completed');
+      const invoiceItems = r.invoice?.items ?? [];
+      const bundlesHere = new Map<string, number>();
       for (const item of r.items) {
         if (item.product?.isService) continue; // services are never restocked
-        // A custom item has no product, so there is no stock to put it back into.
-        if (item.productId && item.condition === 'RESELLABLE') {
-          await this.stock.adjustStock(tx, {
-            productId: item.productId,
-            warehouseId,
-            delta: item.quantity,
-            type: 'RETURN_IN',
-            userId,
-            reason: `Refund ${r.number} — restocked`,
-            refType: 'Refund',
-            refId: r.id,
+        // What goes back: the product itself, or the products inside a bundle.
+        // A custom item has neither, so there is no stock to put it back into.
+        let returning: [string, number][] = item.productId ? [[item.productId, item.quantity]] : [];
+        if (!item.productId && item.description && bundleLines(invoiceItems, item.description).length) {
+          const earlier = await tx.returnItem.aggregate({
+            where: {
+              productId: null,
+              description: item.description,
+              refund: { invoiceId: r.invoiceId, status: 'COMPLETED', id: { not: r.id } },
+            },
+            _sum: { quantity: true },
           });
+          const before = bundlesHere.get(item.description) ?? 0;
+          bundlesHere.set(item.description, before + item.quantity);
+          const skip = (earlier._sum.quantity ?? 0) + before;
+          returning = [...bundleParts(invoiceItems, item.description, skip, item.quantity)]
+            .filter(([, part]) => !part.isService)
+            .map(([productId, part]): [string, number] => [productId, part.quantity]);
+        }
+        if (item.condition === 'RESELLABLE') {
+          for (const [productId, quantity] of returning) {
+            await this.stock.adjustStock(tx, {
+              productId,
+              warehouseId,
+              delta: quantity,
+              type: 'RETURN_IN',
+              userId,
+              reason: `Refund ${r.number} — restocked`,
+              refType: 'Refund',
+              refId: r.id,
+            });
+          }
         }
         const serials = (item.serialNumbers as string[] | null) ?? [];
         if (serials.length) {
-          if (!item.productId) throw new BadRequestException(NOT_SOLD_HERE);
+          if (!returning.length) throw new BadRequestException(NOT_SOLD_HERE);
           // Resellable units go straight back into stock, fully detached from
           // the old sale, so their serial numbers are sellable again.
           // Checked again here: the unit may have moved since the refund was raised.
+          const productIds = { in: returning.map(([productId]) => productId) };
           const returned = await tx.productUnit.updateMany({
-            where: soldOnSale(r.invoiceId, r.invoice?.salesOrderId, item.productId, serials),
+            where: soldOnSale(r.invoiceId, r.invoice?.salesOrderId, productIds, serials),
             data:
               item.condition === 'RESELLABLE'
                 ? {

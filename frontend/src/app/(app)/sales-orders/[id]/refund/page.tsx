@@ -92,23 +92,40 @@ export default function OrderRefundPage() {
   const refundableQty = (productId: string) =>
     orderLines.filter((i) => lineKey(i) === productId).reduce((s, i) => s + i.left, 0);
 
+  /** The serialised products inside a bundle line, with how many of each one bundle holds. */
+  const serialParts = (i: any): any[] =>
+    i.isComposite ? (i.subItems ?? []).filter((s: any) => s.productId && s.product?.trackSerials) : [];
+
   /** Spread a returned quantity over the order lines holding it, each at its own price. */
   const allocate = (productId: string, qty: number, condition: string, serials: string[]) => {
     let wanted = qty;
     let taken = 0;
+    const used = new Set<string>();
     return orderLines
       .filter((i) => lineKey(i) === productId && i.left > 0)
       .flatMap((i) => {
         const quantity = Math.min(i.left, wanted);
         if (quantity <= 0) return [];
         wanted -= quantity;
-        const picked = serials.slice(taken, taken + quantity);
-        taken += quantity;
+        let picked: string[];
+        if (i.isComposite) {
+          picked = serialParts(i).flatMap((part) => {
+            const found = serials
+              .filter((s) => !used.has(s) && soldSerials[part.productId]?.includes(s))
+              .slice(0, Number(part.quantity) * quantity);
+            found.forEach((s) => used.add(s));
+            return found;
+          });
+        } else {
+          picked = serials.slice(taken, taken + quantity);
+          taken += quantity;
+          picked.forEach((s) => used.add(s));
+        }
         return [{
           lineId: i.id as string,
           // `productId` holds the line's key, which for a custom item is not an id.
           productId: (i.productId ?? undefined) as string | undefined,
-          description: (i.productId || i.isComposite ? undefined : i.description) as string | undefined,
+          description: (i.productId ? undefined : i.description) as string | undefined,
           quantity,
           unitPrice: Number(i.unitPrice),
           condition,
@@ -129,16 +146,23 @@ export default function OrderRefundPage() {
     setLines((prev) => [...prev, { productId: lineKey(first), qty: first.product?.trackSerials ? 0 : 1, condition: 'RESELLABLE', serials: [] }]);
   };
 
+  // A product can be on its own line and inside a bundle, so each serial is handed out once.
+  const wholeOrder = () => {
+    const given = new Set<string>();
+    return products.flatMap((i: any) => {
+      const ids: string[] = i.isComposite
+        ? serialParts(i).map((s) => s.productId)
+        : i.product?.trackSerials ? [i.productId] : [];
+      const serials = [...new Set(ids)].flatMap((id) => soldSerials[id] ?? []).filter((s) => !given.has(s));
+      const allocated = allocate(lineKey(i), refundableQty(lineKey(i)), wholeCond[lineKey(i)] ?? 'RESELLABLE', serials);
+      allocated.forEach((a) => a.serialNumbers?.forEach((s) => given.add(s)));
+      return allocated;
+    });
+  };
+
   const picked =
     mode === 'WHOLE'
-      ? products.flatMap((i: any) =>
-          allocate(
-            lineKey(i),
-            refundableQty(lineKey(i)),
-            wholeCond[lineKey(i)] ?? 'RESELLABLE',
-            i.product?.trackSerials ? (soldSerials[i.productId] ?? []) : [],
-          ),
-        )
+      ? wholeOrder()
       : lines.flatMap((l) => allocate(l.productId, Number(l.qty) || 0, l.condition, l.serials));
   const buildItems = () => picked.map(({ lineId, ...item }) => item);
 
@@ -314,7 +338,11 @@ export default function OrderRefundPage() {
                             className="tabular-nums"
                             placeholder="1"
                             value={l.qty}
-                            onChange={(e) => setLine(idx, { qty: e.target.value === '' ? '' : Math.min(maxQty, Math.max(0, Number(e.target.value))) })}
+                            onChange={(e) => setLine(idx, {
+                              qty: e.target.value === '' ? '' : Math.min(maxQty, Math.max(0, Number(e.target.value))),
+                              // A bundle's serials were picked for the old quantity.
+                              ...(item?.isComposite ? { serials: [] } : {}),
+                            })}
                           />
                         </TableCell>
                         <TableCell>
@@ -334,6 +362,25 @@ export default function OrderRefundPage() {
                               onChange={(serials) => setLine(idx, { serials, qty: serials.length })}
                               placeholder={t('refunds.pickSoldSerials')}
                             />
+                          ) : serialParts(item ?? {}).length ? (
+                            <div className="space-y-2">
+                              {serialParts(item).map((part) => {
+                                const sold = soldSerials[part.productId] ?? [];
+                                return (
+                                  <div key={part.id}>
+                                    <div className="text-xs text-muted-foreground">{part.product.name}</div>
+                                    <SerialPicker
+                                      productId={part.productId}
+                                      max={Number(part.quantity) * (Number(l.qty) || 0)}
+                                      params={{ status: 'SOLD', salesOrderId: so.id }}
+                                      value={l.serials.filter((s) => sold.includes(s))}
+                                      onChange={(serials) => setLine(idx, { serials: [...l.serials.filter((s) => !sold.includes(s)), ...serials] })}
+                                      placeholder={t('refunds.pickSoldSerials')}
+                                    />
+                                  </div>
+                                );
+                              })}
+                            </div>
                           ) : (
                             <span className="text-muted-foreground">—</span>
                           )}
