@@ -2,7 +2,7 @@
 import type { Response } from 'express';
 import { InvoicePdfService } from '../invoices/invoice-pdf.service';
 import { Type } from 'class-transformer';
-import { IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Min, MinLength, ValidateNested } from 'class-validator';
+import { ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Min, MinLength, ValidateNested } from 'class-validator';
 import { SalesOrdersService } from './sales-orders.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
 import { LineItemDto } from '../common/line-item.dto';
@@ -34,10 +34,6 @@ class SalesOrderItemDto extends LineItemDto {
 class SalesOrderDto {
   @IsString()
   clientId: string;
-
-  @IsOptional()
-  @IsString()
-  quotationId?: string;
 
   @IsString()
   warehouseId: string;
@@ -119,11 +115,13 @@ class DeliveryLineDto {
   itemId: string;
 
   @IsInt()
+  @Min(1)
   quantity: number;
 }
 
 class DeliverDto {
   @IsArray()
+  @ArrayNotEmpty()
   @ValidateNested({ each: true })
   @Type(() => DeliveryLineDto)
   deliveries: DeliveryLineDto[];

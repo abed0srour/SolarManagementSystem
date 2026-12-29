@@ -88,7 +88,7 @@ describe('an action sent twice runs once', () => {
   it('converting a quotation makes one order', async () => {
     const orders: any[] = [];
     const prisma: any = {
-      quotation: row({ id: 'q1', status: 'SENT', items: [] }).delegate,
+      quotation: row({ id: 'q1', status: 'SENT', deletedAt: null, items: [] }).delegate,
       salesOrder: {
         findFirst: async () => orders[0] ?? null,
         create: async () => {

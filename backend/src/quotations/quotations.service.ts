@@ -5,6 +5,7 @@ import { AuditService } from '../common/audit.service';
 import { NumberingService } from '../common/numbering.service';
 import { calcDocTotals, calcLine } from '../common/calc';
 import { BuiltLine, buildCompositeItems, writeSubItems } from '../common/composite-items';
+import { generatePickupCode } from '../common/pickup-code';
 import { SafeDeleteResult, UsageReport, isUnused, usedBy } from '../common/safe-delete';
 
 @Injectable()
@@ -33,7 +34,15 @@ export class QuotationsService {
     return this.prisma.quotation
       .findMany({ relationLoadStrategy: 'join',
         where,
-        include: { client: { select: { id: true, name: true, phone: true } }, items: { where: { parentItemId: null } } },
+        include: {
+          client: { select: { id: true, name: true, phone: true } },
+          items: { where: { parentItemId: null } },
+          // The orders still standing: the list offers conversion only when there are none.
+          salesOrders: {
+            where: { deletedAt: null, status: { not: 'CANCELLED' } },
+            select: { id: true, number: true, status: true },
+          },
+        },
         orderBy: { createdAt: 'desc' },
         skip: (page - 1) * pageSize,
         take: pageSize,
@@ -147,8 +156,13 @@ export class QuotationsService {
     const number = await this.numbering.next('SALES_ORDER');
     const order = await this.prisma.$transaction(async (tx) => {
       // Marking the quotation takes its row lock, so a second conversion waits
-      // here and then sees the order the first one made.
-      await tx.quotation.updateMany({ where: { id }, data: { status: 'ACCEPTED' } });
+      // here and then sees the order the first one made. It also matches nothing
+      // if the quotation was cancelled or archived since it was read.
+      const marked = await tx.quotation.updateMany({
+        where: { id, deletedAt: null, status: { notIn: ['CANCELLED', 'EXPIRED'] } },
+        data: { status: 'ACCEPTED' },
+      });
+      if (!marked.count) throw new BadRequestException('This quotation can no longer be converted');
       const open = await tx.salesOrder.findFirst({
         where: { quotationId: id, deletedAt: null, status: { not: 'CANCELLED' } },
         select: { number: true },
@@ -159,6 +173,7 @@ export class QuotationsService {
           number,
           clientId: q.clientId,
           quotationId: q.id,
+          pickupCode: await generatePickupCode(tx),
           warehouseId,
           status: 'PENDING',
           discountType: q.discountType,

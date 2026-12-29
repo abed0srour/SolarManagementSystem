@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { createHmac, randomInt, timingSafeEqual } from 'crypto';
+import { createHmac, timingSafeEqual } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { NumberingService } from '../common/numbering.service';
@@ -10,6 +10,7 @@ import { PaymentsService } from '../payments/payments.service';
 import { calcDocTotals, calcLine, round2 } from '../common/calc';
 import { dateWhere } from '../common/date-range';
 import { buildCompositeItems, withPieceQuantities, writeSubItems, bundleParts } from '../common/composite-items';
+import { generatePickupCode } from '../common/pickup-code';
 import { calcOrderProfit } from '../common/order-profit';
 import { assertCustomLines, isCustomLine } from './custom-items';
 import { describeSerialMismatches, serialMismatches } from './serial-requirements';
@@ -491,30 +492,8 @@ export class SalesOrdersService {
     }));
   }
 
-  /**
-   * Alphabet for pickup codes: digits and capitals minus the pairs that get
-   * misread off a printed receipt — 0/O and 1/I/L. The customer reads this
-   * aloud or the warehouse types it, so ambiguity is the enemy.
-   */
-  private static readonly CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
-
   /** QR codes are valid for a day; reprinting the receipt mints a fresh one. */
   private static readonly PICKUP_TOKEN_HOURS = 24;
-
-  /**
-   * Short, unique code printed on the receipt as the scanner-free fallback.
-   * Checked against the unique index, so a customer can never arrive with a
-   * code that resolves to someone else's order.
-   */
-  private async generatePickupCode(tx: Prisma.TransactionClient, length = 8): Promise<string> {
-    const alphabet = SalesOrdersService.CODE_ALPHABET;
-    for (let attempt = 0; attempt < 10; attempt++) {
-      const code = Array.from({ length }, () => alphabet[randomInt(alphabet.length)]).join('');
-      const taken = await tx.salesOrder.findFirst({ where: { pickupCode: code }, select: { id: true } });
-      if (!taken) return code;
-    }
-    throw new BadRequestException('Could not generate a pickup code, please try again');
-  }
 
   /**
    * A UUID is 16 bytes; its canonical text form wastes 14 characters on dashes
@@ -693,13 +672,12 @@ export class SalesOrdersService {
     );
     const number = await this.numbering.next('SALES_ORDER');
     const so = await this.prisma.$transaction(async (tx) => {
-      const pickupCode = await this.generatePickupCode(tx);
+      const pickupCode = await generatePickupCode(tx);
       const created = await tx.salesOrder.create({
         data: {
           number,
           pickupCode,
           clientId: dto.clientId,
-          quotationId: dto.quotationId,
           warehouseId,
           status: 'PENDING',
           discountType: dto.discountType ?? null,
@@ -1021,6 +999,11 @@ export class SalesOrdersService {
     if (!so) throw new NotFoundException('Sales order not found');
     if (so.status !== 'CONFIRMED' && so.status !== 'PARTIALLY_DELIVERED')
       throw new BadRequestException('Order must be confirmed before delivery');
+    if (!deliveries.length || deliveries.some((d) => !Number.isInteger(d.quantity) || d.quantity < 1))
+      throw new BadRequestException('Enter a whole quantity of 1 or more to deliver');
+    // An item listed twice is one delivery of the sum, checked against what was ordered.
+    const sending = new Map<string, number>();
+    for (const d of deliveries) sending.set(d.itemId, (sending.get(d.itemId) ?? 0) + d.quantity);
 
     await this.prisma.$transaction(async (tx) => {
       // Updating the order row takes its lock, so a second delivery waits here
@@ -1031,14 +1014,14 @@ export class SalesOrdersService {
       });
       if (!locked.count) throw new BadRequestException('Order must be confirmed before delivery');
       const items = await tx.salesOrderItem.findMany({ where: { salesOrderId: id } });
-      for (const d of deliveries) {
-        const item = items.find((i) => i.id === d.itemId);
-        if (!item) throw new BadRequestException(`Item ${d.itemId} not on this order`);
-        if (item.deliveredQty + d.quantity > Number(item.quantity))
-          throw new BadRequestException(`Delivery exceeds ordered quantity for item ${d.itemId}`);
+      for (const [itemId, quantity] of sending) {
+        const item = items.find((i) => i.id === itemId);
+        if (!item) throw new BadRequestException(`Item ${itemId} not on this order`);
+        if (item.deliveredQty + quantity > Number(item.quantity))
+          throw new BadRequestException(`Delivery exceeds ordered quantity for item ${itemId}`);
         await tx.salesOrderItem.update({
-          where: { id: d.itemId },
-          data: { deliveredQty: { increment: d.quantity } },
+          where: { id: itemId },
+          data: { deliveredQty: { increment: quantity } },
         });
       }
       const updated = await tx.salesOrderItem.findMany({ where: { salesOrderId: id } });
