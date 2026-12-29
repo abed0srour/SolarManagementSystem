@@ -15,6 +15,7 @@ import { Textarea } from '../../../../../components/ui/textarea';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../../../components/ui/card';
 import { Skeleton } from '../../../../../components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../../../components/ui/table';
+import LoadError from '../../../../../components/load-error';
 
 interface RefundLine {
   productId: string;
@@ -40,34 +41,38 @@ export default function OrderRefundPage() {
   const [form, setForm] = useState<any>({ reason: 'OTHER', method: 'CASH', notes: '' });
   const [busy, setBusy] = useState(false);
 
+  const [loadError, setLoadError] = useState<unknown>(null);
+
+  /*
+   * All or nothing. Without the sold serial numbers a refund would restock the
+   * goods and leave the serials marked sold, so the page waits for everything.
+   */
   const load = useCallback(() => {
-    api.get(`/sales-orders/${params.id}`).then(async (r) => {
-      setSo(r.data);
-      setWholeCond(Object.fromEntries(r.data.items.map((i: any) => [lineKey(i), 'RESELLABLE'])));
+    setLoadError(null);
+    (async () => {
+      const { data: order } = await api.get(`/sales-orders/${params.id}`);
+      const [units, rf] = await Promise.all([
+        api.get('/inventory/units', { params: { salesOrderId: order.id, status: 'SOLD', pageSize: 200 } }),
+        api.get('/refunds', { params: { salesOrderId: order.id, pageSize: 200 } }),
+      ]);
       // Sold serial units of this order, grouped by product (used for whole-order refunds)
-      try {
-        const units = await api.get('/inventory/units', { params: { salesOrderId: r.data.id, status: 'SOLD', pageSize: 200 } });
-        const grouped: Record<string, string[]> = {};
-        for (const u of units.data.items ?? []) (grouped[u.productId] ??= []).push(u.serialNumber);
-        setSoldSerials(grouped);
-      } catch {
-        setSoldSerials({});
-      }
+      const grouped: Record<string, string[]> = {};
+      for (const u of units.data.items ?? []) (grouped[u.productId] ??= []).push(u.serialNumber);
       // Quantities already refunded on this order (any non-rejected refund)
-      try {
-        const rf = await api.get('/refunds', { params: { salesOrderId: r.data.id, pageSize: 200 } });
-        const m: Record<string, number> = {};
-        for (const ref of rf.data.items ?? []) {
-          if (ref.status === 'REJECTED') continue;
-          for (const it of ref.items ?? []) m[lineKey(it)] = (m[lineKey(it)] ?? 0) + it.quantity;
-        }
-        setRefunded(m);
-      } catch {
-        setRefunded({});
+      const done: Record<string, number> = {};
+      for (const ref of rf.data.items ?? []) {
+        if (ref.status === 'REJECTED') continue;
+        for (const it of ref.items ?? []) done[lineKey(it)] = (done[lineKey(it)] ?? 0) + it.quantity;
       }
-    }).catch((e) => toast.error(errMsg(e)));
+      setSoldSerials(grouped);
+      setRefunded(done);
+      setWholeCond(Object.fromEntries(order.items.map((i: any) => [lineKey(i), 'RESELLABLE'])));
+      setSo(order);
+    })().catch(setLoadError);
   }, [params.id]);
   useEffect(load, [load]);
+
+  if (!so && loadError) return <LoadError error={loadError} onRetry={load} />;
 
   if (!so)
     return (

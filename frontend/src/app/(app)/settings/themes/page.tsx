@@ -25,6 +25,7 @@ import { useAccent } from '../../../../components/accent-provider';
 import { cn } from '../../../../lib/utils';
 import { api, errMsg } from '../../../../lib/api';
 import { toast } from 'sonner';
+import LoadError from '../../../../components/load-error';
 
 /** The tick badge on a selected card. */
 function SelectedBadge() {
@@ -362,9 +363,12 @@ export default function ThemesPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
 
-  useEffect(() => {
-    setMounted(true);
-    // Fetch tenant's saved PDF theme and company branding
+  // Saving before the stored theme has arrived would replace it with the default.
+  const [themeReady, setThemeReady] = useState(false);
+  const [themeError, setThemeError] = useState<unknown>(null);
+
+  const loadTheme = () => {
+    setThemeError(null);
     api
       .get('/settings')
       .then((res) => {
@@ -380,8 +384,15 @@ export default function ThemesPage() {
         if (settings.company) {
           setCompany((prev) => ({ ...prev, ...settings.company }));
         }
+        setThemeReady(true);
       })
-      .catch(() => {});
+      .catch(setThemeError);
+  };
+
+  useEffect(() => {
+    setMounted(true);
+    // Fetch tenant's saved PDF theme and company branding
+    loadTheme();
   }, []);
 
   const selectPreset = (key: string) => {
@@ -533,6 +544,7 @@ export default function ThemesPage() {
 
       {/* SECTION 2: UNIVERSAL DOCUMENT & PDF THEME STUDIO */}
       <section className="space-y-6 sm:space-y-8">
+        {!!themeError && <LoadError error={themeError} onRetry={loadTheme} />}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b pb-4">
           <div>
             <div className="flex items-center gap-2">
@@ -573,7 +585,7 @@ export default function ThemesPage() {
             <button
               type="button"
               onClick={handleSavePdfTheme}
-              disabled={isSaving}
+              disabled={isSaving || !themeReady}
               className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 sm:px-5 py-2 text-xs sm:text-sm font-medium text-primary-foreground shadow-sm transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               <Save className="h-3.5 w-3.5" />

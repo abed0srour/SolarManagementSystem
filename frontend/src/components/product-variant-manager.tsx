@@ -15,6 +15,7 @@ import { Select } from './ui/select';
 import { Badge } from './ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table';
+import LoadError from './load-error';
 
 export type DynamicType = 'STRING' | 'INTEGER' | 'DECIMAL' | 'FLOAT' | 'BOOLEAN';
 
@@ -101,11 +102,14 @@ export default function ProductVariantManager({
 
   const [saving, setSaving] = useState(false);
   const [loadingExisting, setLoadingExisting] = useState(false);
+  const [loadError, setLoadError] = useState<unknown>(null);
+  const [attempt, setAttempt] = useState(0);
 
   // Load existing variants if productId is provided
   useEffect(() => {
     if (!productId) return;
     setLoadingExisting(true);
+    setLoadError(null);
     api
       .get(`/products/${productId}/variants`)
       .then((res) => {
@@ -141,9 +145,9 @@ export default function ProductVariantManager({
           }
         }
       })
-      .catch(() => {})
+      .catch(setLoadError)
       .finally(() => setLoadingExisting(false));
-  }, [productId]);
+  }, [productId, attempt]);
 
   // Attribute Handlers
   const addAttribute = () => {
@@ -363,6 +367,9 @@ export default function ProductVariantManager({
       setSaving(false);
     }
   };
+
+  // Saving over options that never loaded would replace them.
+  if (productId && loadError) return <LoadError error={loadError} onRetry={() => setAttempt((n) => n + 1)} />;
 
   return (
     <div className="space-y-6">
@@ -597,7 +604,7 @@ export default function ProductVariantManager({
               <Button
                 size="sm"
                 onClick={saveVariantsToServer}
-                disabled={saving}
+                disabled={saving || loadingExisting}
                 className="text-xs gap-1.5 font-semibold shadow-xs"
               >
                 {saving ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
@@ -737,7 +744,7 @@ export default function ProductVariantManager({
                 <Button
                   size="sm"
                   onClick={saveVariantsToServer}
-                  disabled={saving}
+                  disabled={saving || loadingExisting}
                   className="text-xs gap-1.5 font-semibold shadow-xs"
                 >
                   {saving ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}

@@ -29,6 +29,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../..
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../../components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../components/ui/tabs';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table';
+import LoadError from '../../../components/load-error';
+import { Skeleton } from '../../../components/ui/skeleton';
 
 /** Mirrors the backend's `applySerialFormat` so the admin sees the effect live. */
 function previewSerialFormat(raw: string, rule: any): string {
@@ -78,21 +80,47 @@ export default function SettingsPage() {
     getClaims().then((claims) => setCanManageUsers(claims?.role === 'tenant_admin'));
   }, []);
 
+  /*
+   * The forms stay hidden until the saved values have arrived. Shown blank
+   * after a failed load, one press of Save would replace the real settings.
+   */
+  const [settingsReady, setSettingsReady] = useState(false);
+  const [settingsError, setSettingsError] = useState<unknown>(null);
+  const [sequencesReady, setSequencesReady] = useState(false);
+  const [sequencesError, setSequencesError] = useState<unknown>(null);
+  const [backupError, setBackupError] = useState<unknown>(null);
+
   const load = () => {
-    api.get('/settings').then((r) => {
-      setCompany(r.data.company ?? {});
-      setFinance(r.data.finance ?? {});
-      setSerialFormat(r.data.serialFormat ?? {});
-    });
-    api.get('/settings/sequences').then((r) => setSequences(r.data));
+    setSettingsError(null);
+    setSequencesError(null);
+    api
+      .get('/settings')
+      .then((r) => {
+        setCompany(r.data.company ?? {});
+        setFinance(r.data.finance ?? {});
+        setSerialFormat(r.data.serialFormat ?? {});
+        setSettingsReady(true);
+      })
+      .catch(setSettingsError);
+    api
+      .get('/settings/sequences')
+      .then((r) => {
+        setSequences(r.data);
+        setSequencesReady(true);
+      })
+      .catch(setSequencesError);
   };
   useEffect(load, []);
 
   const loadBackup = () => {
-    api.get('/backup/status').then((r) => {
-      setBackup(r.data);
-      setSchedule(r.data.schedule);
-    });
+    setBackupError(null);
+    api
+      .get('/backup/status')
+      .then((r) => {
+        setBackup(r.data);
+        setSchedule(r.data.schedule);
+      })
+      .catch(setBackupError);
   };
   useEffect(loadBackup, []);
 
@@ -226,6 +254,10 @@ export default function SettingsPage() {
     </div>
   );
 
+  const settingsPending = settingsError ? <LoadError error={settingsError} onRetry={load} /> : <Skeleton className="h-64" />;
+  const sequencesPending = sequencesError ? <LoadError error={sequencesError} onRetry={load} /> : <Skeleton className="h-64" />;
+  const backupReady = backup !== null && !backupError;
+
   return (
     <div className="space-y-6">
       <PageHeader icon={SettingsIcon} title={t('settings.title')} subtitle={t('settings.subtitle')} />
@@ -245,6 +277,8 @@ export default function SettingsPage() {
 
         {/* ---- Company ---- */}
         <TabsContent value="company">
+          {!settingsReady ? settingsPending : (
+          <>
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2"><Building2 className="h-4 w-4 text-primary" />{t('settings.company')}</CardTitle>
@@ -389,10 +423,14 @@ export default function SettingsPage() {
               </div>
             </CardContent>
           </Card>
+          </>
+          )}
         </TabsContent>
 
         {/* ---- Finance ---- */}
         <TabsContent value="finance">
+          {!settingsReady ? settingsPending : (
+          <>
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2"><Coins className="h-4 w-4 text-primary" />{t('settings.finance')}</CardTitle>
@@ -418,10 +456,14 @@ export default function SettingsPage() {
               </div>
             </CardContent>
           </Card>
+          </>
+          )}
         </TabsContent>
 
         {/* ---- Numbering sequences ---- */}
         <TabsContent value="sequences">
+          {!sequencesReady ? sequencesPending : (
+          <>
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2"><Hash className="h-4 w-4 text-primary" />{t('settings.sequences')}</CardTitle>
@@ -460,10 +502,14 @@ export default function SettingsPage() {
               </Table>
             </CardContent>
           </Card>
+          </>
+          )}
         </TabsContent>
 
         {/* ---- Serial number format ---- */}
         <TabsContent value="serialFormat">
+          {!settingsReady ? settingsPending : (
+          <>
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2"><ScanBarcode className="h-4 w-4 text-primary" />{t('settings.serialFormat')}</CardTitle>
@@ -554,6 +600,8 @@ export default function SettingsPage() {
               </DialogFooter>
             </DialogContent>
           </Dialog>
+          </>
+          )}
         </TabsContent>
 
         {/* ---- Security ---- */}
@@ -594,6 +642,7 @@ export default function SettingsPage() {
 
         <TabsContent value="backup">
           <div className="space-y-4">
+            {backupReady ? (
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2"><HardDrive className="h-4 w-4 text-primary" />{t('settings.backupStatus')}</CardTitle>
@@ -639,6 +688,11 @@ export default function SettingsPage() {
                 </div>
               </CardContent>
             </Card>
+            ) : backupError ? (
+              <LoadError error={backupError} onRetry={loadBackup} />
+            ) : (
+              <Skeleton className="h-40" />
+            )}
 
             {/* CSV copy on this PC — separate from the restorable snapshot above. */}
             <Card>
@@ -665,6 +719,7 @@ export default function SettingsPage() {
               </CardContent>
             </Card>
 
+            {backupReady && (
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2"><DatabaseBackup className="h-4 w-4 text-primary" />{t('settings.backupSchedule')}</CardTitle>
@@ -709,6 +764,7 @@ export default function SettingsPage() {
                 </div>
               </CardContent>
             </Card>
+            )}
 
             <Card className="border-destructive/30 shadow-xs">
               <CardHeader>
@@ -840,6 +896,7 @@ export default function SettingsPage() {
               </CardContent>
             </Card>
 
+            {backupReady && (
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2"><History className="h-4 w-4 text-primary" />{t('settings.backupHistory')}</CardTitle>
@@ -880,6 +937,7 @@ export default function SettingsPage() {
                 </Table>
               </CardContent>
             </Card>
+            )}
           </div>
 
           <ConfirmDialog

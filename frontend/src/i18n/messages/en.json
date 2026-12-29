@@ -1098,6 +1098,8 @@
     "notFoundDesc": "The page you are looking for does not exist.",
     "serverError": "Something went wrong",
     "serverErrorDesc": "An unexpected error occurred. Please try again.",
+    "loadFailed": "Couldn't load this.",
+    "staleData": "Couldn't refresh. Showing figures saved at {time}.",
     "retry": "Try again",
     "goHome": "Go to dashboard"
   },
