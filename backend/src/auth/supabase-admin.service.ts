@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, InternalServerErrorException, Logger }
 import { createClient, SupabaseClient, User } from '@supabase/supabase-js';
 import { PrismaService } from '../prisma/prisma.service';
 import { runUnscoped } from '../common/tenant-context';
+import { AccountStatusService } from './account-status.service';
 
 export interface ProvisionUserInput {
   email: string;
@@ -35,7 +36,10 @@ export class SupabaseAdminService {
   private readonly logger = new Logger(SupabaseAdminService.name);
   private client?: SupabaseClient;
 
-  constructor(private prisma: PrismaService) {
+  constructor(
+    private prisma: PrismaService,
+    private accounts: AccountStatusService,
+  ) {
     const url = process.env.SUPABASE_URL;
     const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
     if (!url || !key) {
@@ -187,27 +191,34 @@ export class SupabaseAdminService {
       // a suspended store immediately rather than when their token expires.
       ban_duration: banned ? '876000h' : 'none',
     });
-    if (error) throw new BadRequestException(this.readable(error.message));
+    if (error) {
+      // Callers carry on without the ban, so it has to show up somewhere.
+      this.logger.warn(`Could not ${banned ? 'ban' : 'unban'} ${userId}: ${error.message}`);
+      throw new BadRequestException(this.readable(error.message));
+    }
   }
 
   /**
-   * End every session for an account.
+   * End every session for an account, so it cannot renew its token and has to
+   * sign in again. The token it already holds is checked against the database
+   * on each request (`AccountStatusService`).
    *
-   * Claims are signed into the token, so a demotion or a suspension does not
-   * take effect until the token is reissued. Anything that changes what an
-   * account may do must call this, or the change is advisory for up to an hour.
+   * The admin API can only sign out someone whose token it is given, so the
+   * sessions are removed directly; their refresh tokens go with them.
    */
   async signOutEverywhere(userId: string): Promise<void> {
-    const { error } = await this.admin().auth.admin.signOut(userId, 'global');
-    // A user with no active session is not a failure worth surfacing.
-    if (error && !/not found|session/i.test(error.message)) {
-      this.logger.warn(`Could not revoke sessions for ${userId}: ${error.message}`);
+    this.accounts.forget(userId);
+    try {
+      await this.prisma.$executeRaw`DELETE FROM auth.sessions WHERE user_id = ${userId}::uuid`;
+    } catch (err) {
+      this.logger.warn(`Could not revoke sessions for ${userId}: ${err instanceof Error ? err.message : err}`);
     }
   }
 
   async deleteUser(userId: string): Promise<void> {
     const { error } = await this.admin().auth.admin.deleteUser(userId);
     if (error) throw new BadRequestException(this.readable(error.message));
+    this.accounts.forget(userId);
   }
 
   async findByEmail(email: string): Promise<User | null> {

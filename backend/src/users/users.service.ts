@@ -167,6 +167,11 @@ export class UsersService {
       throw new BadRequestException('Password must be at least 8 characters');
     }
 
+    // The edit form sends the role back even when it was not touched.
+    const roleChanged = dto.role !== undefined && dto.role !== target.appRole;
+    const permissionsChanged =
+      dto.permissions !== undefined && [...dto.permissions].sort().join() !== [...target.permissions].sort().join();
+
     const profile = await this.prisma.profile.update({
       where: { id },
       data: {
@@ -182,12 +187,11 @@ export class UsersService {
     if (dto.isActive !== undefined) await this.supabase.setBanned(id, !dto.isActive).catch(() => undefined);
 
     /*
-     * Role and permissions are signed into the access token, so a demotion is
-     * advisory until the token is reissued. Ending the sessions makes it
-     * immediate — the same reason the platform does this when it suspends a
-     * store.
+     * Ending the sessions makes the account sign in again, so the app shows it
+     * what it may do now — the same reason the platform does this when it
+     * suspends a store.
      */
-    if (dto.role || dto.permissions || dto.isActive === false || dto.password) {
+    if (roleChanged || permissionsChanged || dto.isActive === false || dto.password) {
       await this.supabase.signOutEverywhere(id);
     }
 

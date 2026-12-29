@@ -6,6 +6,7 @@ import { JwtAuthGuard } from '../../auth/jwt.guard';
 import { PermissionsGuard } from '../../auth/permissions.guard';
 import { Public } from '../../auth/public.decorator';
 import { SupabaseTokenService } from '../../auth/supabase-token.service';
+import { AccountStatusService } from '../../auth/account-status.service';
 import { tenantContextMiddleware } from '../../common/tenant-context.middleware';
 import { ResponseInterceptor } from '../../common/response.interceptor';
 import { useSyncBodyLimit } from '../sync-body-limit';
@@ -55,6 +56,7 @@ class EchoController {
   providers: [
     SyncService,
     { provide: SupabaseTokenService, useValue: fakeTokens },
+    { provide: AccountStatusService, useValue: { refresh: async (c: unknown) => c } },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },
   ],

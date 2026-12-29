@@ -30,6 +30,27 @@ const loadJose = (): Promise<Jose> =>
   (cached ??= importModule(pathToFileURL(require.resolve('jose')).href));
 
 /**
+ * Refuses a deactivated account, or one whose store is not running. Applied to
+ * the token, and again to the account as the database has it now.
+ */
+export function assertAccountUsable(claims: SupabaseClaims): void {
+  if (claims.is_active === false) throw new UnauthorizedException('This account has been deactivated');
+
+  // A suspended store must stop working the moment it is suspended, not
+  // whenever the token happens to expire.
+  if (claims.role !== 'super_admin') {
+    if (!claims.tenant_id) throw new UnauthorizedException('This account is not attached to a store');
+    if (claims.tenant_status && !['ACTIVE', 'UNKNOWN'].includes(claims.tenant_status)) {
+      throw new UnauthorizedException(
+        claims.tenant_status === 'SUSPENDED'
+          ? 'This store has been suspended. Contact the platform administrator.'
+          : 'This store is no longer active.',
+      );
+    }
+  }
+}
+
+/**
  * Verifies Supabase access tokens.
  *
  * Supabase signs with one of two schemes depending on the project's age and
@@ -69,21 +90,7 @@ export class SupabaseTokenService {
     const claims = normaliseClaims(payload as Record<string, any>);
 
     if (!claims.sub) throw new UnauthorizedException('Token carries no subject');
-    if (claims.is_active === false) throw new UnauthorizedException('This account has been deactivated');
-
-    // A suspended store must stop working the moment it is suspended, not
-    // whenever the token happens to expire. The super admin endpoints also
-    // revoke sessions on suspend; this is the belt to that pair of braces.
-    if (claims.role !== 'super_admin') {
-      if (!claims.tenant_id) throw new UnauthorizedException('This account is not attached to a store');
-      if (claims.tenant_status && !['ACTIVE', 'UNKNOWN'].includes(claims.tenant_status)) {
-        throw new UnauthorizedException(
-          claims.tenant_status === 'SUSPENDED'
-            ? 'This store has been suspended. Contact the platform administrator.'
-            : 'This store is no longer active.',
-        );
-      }
-    }
+    assertAccountUsable(claims);
 
     return claims;
   }

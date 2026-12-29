@@ -9,7 +9,7 @@ describe('SupabaseAdminService.inviteUser', () => {
       deleteUser: jest.fn().mockResolvedValue({ error: null }),
     };
     const prisma = { profile: { findUnique: jest.fn().mockResolvedValue(existingProfile) } };
-    const service = new SupabaseAdminService(prisma as any);
+    const service = new SupabaseAdminService(prisma as any, { forget: jest.fn() } as any);
     (service as any).client = { auth: { admin: api } };
     return { service, api };
   };

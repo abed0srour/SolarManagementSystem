@@ -333,7 +333,7 @@ d('offline sign-in', () => {
     };
     let svc: OfflineAuthService;
     const website = { verify: jest.fn(async () => claimsFor({ sub: 'web-user' })) };
-    const guard = () => new JwtAuthGuard(website as never, new Reflector(), svc);
+    const guard = () => new JwtAuthGuard(website as never, new Reflector(), { refresh: async (c: unknown) => c } as never, svc);
     const saved = { ...process.env };
 
     beforeEach(async () => {

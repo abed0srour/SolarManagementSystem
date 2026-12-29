@@ -5,6 +5,7 @@ import { AuthService } from './auth.service';
 import { JwtAuthGuard } from './jwt.guard';
 import { PermissionsGuard } from './permissions.guard';
 import { SupabaseTokenService } from './supabase-token.service';
+import { AccountStatusService } from './account-status.service';
 import { SupabaseAdminService } from './supabase-admin.service';
 import { OfflineAuthController } from './offline/offline-auth.controller';
 import { OfflineAuthService } from './offline/offline-auth.service';
@@ -15,6 +16,7 @@ import { OfflineAuthService } from './offline/offline-auth.service';
   providers: [
     AuthService,
     SupabaseTokenService,
+    AccountStatusService,
     SupabaseAdminService,
     OfflineAuthService,
     { provide: APP_GUARD, useClass: JwtAuthGuard },
