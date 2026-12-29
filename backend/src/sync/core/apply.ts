@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from 'pg';
 import { weightedAverageCost } from '../../common/costing';
+import { columnsMarkedByCloud, isOnlyAutoMark } from './auto-marks';
 import { COUNTER_COLUMNS, installNorm } from './normalize';
 import { schemaFingerprint } from './schema-fingerprint';
 import { DEVICE_LOCAL_SETTING_KEY } from './sync-tables';
@@ -95,6 +96,7 @@ async function loadForeignKeys(client: PoolClient): Promise<Ctx['fks']> {
  *    difference the desktop made, so cloud-side activity in between is kept;
  *  - a product's weighted-average cost is recomputed from the cloud's own stock,
  *    never copied from the desktop.
+ * Marks that scheduled jobs make from a date alone are forgiven too (auto-marks.ts).
  */
 export async function applyBatch(
   pool: Pool,
@@ -394,13 +396,20 @@ async function applyChange(client: PoolClient, tenantId: string, change: SyncCha
     if (!cloud) {
       throw new Refusal(change, 'ROW_MISSING', `${change.table}#${change.rowId} no longer exists in the cloud`);
     }
+    let keep: string[] = [];
     if (!cloud.same_as_old) {
-      throw new Refusal(
-        change,
-        'CLOUD_CHANGED',
-        `${change.table}#${change.rowId} was changed in the cloud since it was copied`,
-        cloud.row,
-      );
+      // A job's mark against a row someone has since worked on: the cloud's row is the better one.
+      if (await isOnlyAutoMark(client, change)) return;
+      const marked = await columnsMarkedByCloud(client, change, skip);
+      if (!marked) {
+        throw new Refusal(
+          change,
+          'CLOUD_CHANGED',
+          `${change.table}#${change.rowId} was changed in the cloud since it was copied`,
+          cloud.row,
+        );
+      }
+      keep = marked;
     }
 
     if (change.op === 'DELETE') {
@@ -408,7 +417,7 @@ async function applyChange(client: PoolClient, tenantId: string, change: SyncCha
       return;
     }
 
-    const plain = Object.keys(change.newRow ?? {}).filter((c) => cols.has(c) && !skip.includes(c));
+    const plain = Object.keys(change.newRow ?? {}).filter((c) => cols.has(c) && !skip.includes(c) && !keep.includes(c));
     const sets = [
       ...plain.map((c) => `${q(c)} = r.${q(c)}`),
       ...counters.map((c) => `${q(c)} = t.${q(c)} + (r.${q(c)} - o.${q(c)})`),

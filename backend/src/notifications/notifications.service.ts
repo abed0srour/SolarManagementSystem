@@ -3,6 +3,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { NotificationType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { TenantSweepService } from '../common/tenant-sweep.service';
+import { isDesktop } from '../common/runtime';
 
 @Injectable()
 export class NotificationsService {
@@ -120,12 +121,16 @@ export class NotificationsService {
 
   async checkOverduePayments() {
     const now = new Date();
-    // Overdue invoices
+    // The desktop only raises the alerts. Marking statuses is left to the cloud, so a copy that has
+    // been offline does not write over what happened there.
+    const mark = !isDesktop();
+    // Overdue invoices, including those already marked: their alert stays until they are settled.
     const overdue = await this.prisma.invoice.findMany({ relationLoadStrategy: 'join',
-      where: { deletedAt: null, status: { in: ['UNPAID', 'PARTIALLY_PAID'] }, dueDate: { lt: now } },
+      where: { deletedAt: null, status: { in: ['UNPAID', 'PARTIALLY_PAID', 'OVERDUE'] }, dueDate: { lt: now } },
       include: { client: { select: { name: true } }, supplier: { select: { name: true } } },
     });
     for (const inv of overdue) {
+      if (!mark || inv.status === 'OVERDUE') continue;
       await this.prisma.invoice.update({ where: { id: inv.id }, data: { status: 'OVERDUE' } });
     }
     await this.syncNotifications(
@@ -138,10 +143,11 @@ export class NotificationsService {
     );
     // Overdue installments
     const schedules = await this.prisma.paymentSchedule.findMany({ relationLoadStrategy: 'join',
-      where: { status: 'PENDING', dueDate: { lt: now }, invoice: { deletedAt: null } },
+      where: { status: { in: ['PENDING', 'OVERDUE'] }, dueDate: { lt: now }, invoice: { deletedAt: null, status: { not: 'CANCELLED' } } },
       include: { invoice: { include: { client: { select: { name: true } } } } },
     });
     for (const sched of schedules) {
+      if (!mark || sched.status === 'OVERDUE') continue;
       await this.prisma.paymentSchedule.update({ where: { id: sched.id }, data: { status: 'OVERDUE' } });
     }
     await this.syncNotifications(
@@ -184,6 +190,7 @@ export class NotificationsService {
       })),
     );
     // Auto-expire past quotations
+    if (isDesktop()) return;
     await this.prisma.quotation.updateMany({
       where: { status: { in: ['DRAFT', 'SENT'] }, validUntil: { lt: now } },
       data: { status: 'EXPIRED' },

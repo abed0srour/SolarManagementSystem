@@ -5,6 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { NumberingService } from '../common/numbering.service';
 import { TenantSweepService } from '../common/tenant-sweep.service';
+import { isDesktop } from '../common/runtime';
 
 @Injectable()
 export class MaintenanceService {
@@ -137,14 +138,17 @@ export class MaintenanceService {
   /** The same housekeeping for exactly one store — the unit the sweep repeats. */
   private async dailyChecksForTenant() {
     const now = new Date();
-    await this.prisma.maintenanceContract.updateMany({
-      where: { status: 'ACTIVE', endDate: { lt: now }, deletedAt: null },
-      data: { status: 'EXPIRED' },
-    });
+    // Left to the cloud on the desktop (see NotificationsService.checkOverduePayments).
+    if (!isDesktop()) {
+      await this.prisma.maintenanceContract.updateMany({
+        where: { status: 'ACTIVE', endDate: { lt: now }, deletedAt: null },
+        data: { status: 'EXPIRED' },
+      });
+    }
 
     const soon = new Date(now.getTime() + 7 * 86400000);
     const dueVisits = await this.prisma.maintenanceContract.findMany({ relationLoadStrategy: 'join',
-      where: { status: 'ACTIVE', deletedAt: null, nextVisitDate: { lte: soon } },
+      where: { status: 'ACTIVE', deletedAt: null, endDate: { gte: now }, nextVisitDate: { lte: soon } },
       include: { installation: { select: { number: true, client: { select: { name: true } } } } },
     });
     for (const c of dueVisits) {
@@ -158,7 +162,7 @@ export class MaintenanceService {
 
     const expiring = new Date(now.getTime() + 30 * 86400000);
     const expiringContracts = await this.prisma.maintenanceContract.findMany({ relationLoadStrategy: 'join',
-      where: { status: 'ACTIVE', deletedAt: null, endDate: { lte: expiring } },
+      where: { status: 'ACTIVE', deletedAt: null, endDate: { gte: now, lte: expiring } },
       include: { installation: { select: { number: true, client: { select: { name: true } } } } },
     });
     for (const c of expiringContracts) {

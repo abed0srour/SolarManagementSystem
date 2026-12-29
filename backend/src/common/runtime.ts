@@ -11,3 +11,6 @@
  * Vercel sets `VERCEL=1` in every runtime environment.
  */
 export const isServerless = (): boolean => process.env.VERCEL === '1' || !!process.env.VERCEL_ENV;
+
+/** True inside the desktop app, whose backend works on a copy of the store that syncs to the cloud. */
+export const isDesktop = (): boolean => process.env.DESKTOP_MODE === '1';
