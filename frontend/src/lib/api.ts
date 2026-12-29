@@ -8,6 +8,7 @@ import {
   isSessionStartValid,
   readSessionStart,
 } from './session';
+import { forgetUserData } from './cache';
 import { DESKTOP, clearOfflineSession, isOfflineToken, readOfflineToken, renewOfflineIfNeeded } from './offline-session';
 
 export const api = axios.create({ baseURL: '/api' });
@@ -55,6 +56,7 @@ async function sessionCapReached(): Promise<boolean> {
 
 /** Sign out and send the browser to the login page, saying why. */
 async function endSession(reason?: string) {
+  forgetUserData();
   clearSessionStart();
   clearOfflineSession();
   await supabaseBrowser().auth.signOut().catch(() => {});
@@ -76,6 +78,7 @@ api.interceptors.response.use(
       // An offline session that the local backend no longer accepts (expired, account turned off, store changed)
       // cannot be refreshed: sign in again.
       if (DESKTOP && isOfflineToken(String(original.headers?.Authorization ?? '').slice(7))) {
+        forgetUserData();
         clearOfflineSession();
         window.location.href = `/login?reason=${SESSION_EXPIRED_REASON}`;
         return Promise.reject(err);

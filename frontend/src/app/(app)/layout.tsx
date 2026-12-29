@@ -14,7 +14,7 @@ import {
 import { toast } from 'sonner';
 import { api } from '../../lib/api';
 import { getClaims, signOut } from '../../lib/auth';
-import { clearCache, readCache, refreshAllCaches, writeCache } from '../../lib/cache';
+import { claimUserData, readCache, refreshAllCaches, writeCache } from '../../lib/cache';
 import { cn } from '../../lib/utils';
 import { Button } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
@@ -136,6 +136,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         router.replace('/superadmin/dashboard');
         return;
       }
+      // Before anything below reads or renders cached data.
+      claimUserData(claims);
+      loadBranding();
       setUserName(claims.fullName || claims.email || '');
       setReady(true);
       // Fetch full profile to display Full Name in top navbar
@@ -155,18 +158,17 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     // Overwriting the tab left every window claiming to be whichever store was
     // signed in, with that store's logo standing in for the product's own, so
     // the tab said nothing about which application it was.
-    const applyBranding = (c: any) => {
-      setCompany(c);
-    };
-    const cachedSettings = readCache<any>('settings');
-    if (cachedSettings) applyBranding(cachedSettings.data?.company ?? {});
-    api
-      .get('/settings')
-      .then((r) => {
-        writeCache('settings', r.data);
-        applyBranding(r.data.company ?? {});
-      })
-      .catch(() => {});
+    function loadBranding() {
+      const cachedSettings = readCache<any>('settings');
+      if (cachedSettings) setCompany(cachedSettings.data?.company ?? {});
+      api
+        .get('/settings')
+        .then((r) => {
+          writeCache('settings', r.data);
+          setCompany(r.data.company ?? {});
+        })
+        .catch(() => {});
+    }
     const load = () =>
       api
         .get('/notifications', { params: { unreadOnly: 'true', pageSize: 12 } })
@@ -230,13 +232,6 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   const logout = async () => {
     await signOut();
-    /*
-     * Cached business data outlives the session otherwise — and under
-     * multi-tenancy that is no longer merely stale. On a shared machine the
-     * next person to sign in would briefly see the previous store's numbers
-     * painted from cache before the first fetch returned.
-     */
-    clearCache();
     router.replace('/login');
   };
 

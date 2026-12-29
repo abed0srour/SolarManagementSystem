@@ -17,6 +17,7 @@
 import { supabaseBrowser } from './supabase/client';
 import { claimsFromToken, homeRouteFor, SessionClaims } from './claims';
 import { clearSessionStart } from './session';
+import { forgetUserData } from './cache';
 import { DESKTOP, clearOfflineSession, readOfflineToken } from './offline-session';
 
 const REMEMBER_EMAIL_KEY = 'rememberedEmail';
@@ -43,6 +44,7 @@ export async function getClaims(): Promise<SessionClaims | null> {
 }
 
 export async function signOut(): Promise<void> {
+  forgetUserData();
   await supabaseBrowser().auth.signOut();
   clearOfflineSession();
   // Leaving the start behind would have the next sign-in inherit this

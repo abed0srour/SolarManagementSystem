@@ -9,6 +9,7 @@ import { toast } from 'sonner';
 import { api } from '../../lib/api';
 import { supabaseBrowser } from '../../lib/supabase/client';
 import { claimsFromToken, homeRouteFor, isSuperAdmin } from '../../lib/claims';
+import { forgetUserData } from '../../lib/cache';
 import { getRememberedEmail, purgeLegacySession, setRememberedEmail } from '../../lib/auth';
 import { SESSION_EXPIRED_REASON, startSessionClock } from '../../lib/session';
 import {
@@ -40,6 +41,9 @@ export default function LoginPage() {
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
+    // Nobody is signed in here. This also covers a session ended by the
+    // middleware, where no code in the page got the chance to clear up.
+    forgetUserData();
     // Clears anything the pre-Supabase session left in Web Storage, and
     // recovers the email from the old remembered-login blob on the way past.
     const migrated = purgeLegacySession();

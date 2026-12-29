@@ -8,11 +8,19 @@
  * session keys that live alongside them.
  *
  * Cached payloads are business data (products, clients, invoices…), which is
- * exactly the data the session already exposes — but it outlives logout unless
- * cleared, so `clearCache()` is called on sign-out.
+ * exactly the data the session already exposes — but it outlives the session
+ * unless cleared. Two things guard it: `forgetUserData()` wipes it on every way
+ * out, and `claimUserData()` tags it with the signed-in user, so nobody else is
+ * ever shown it and nothing is saved after that user has gone.
  */
 
+import { SCAN_HANDOFF_KEY } from './scan-handoff';
+
 const PREFIX = 'sms:cache:v1:';
+/** Whose data the cache holds. */
+const OWNER_KEY = 'sms:cache-owner';
+/** Who this tab is signed in as; nothing is written while it differs from the stored owner. */
+let tabOwner: string | null = null;
 const SCHEMA = 1;
 
 /** Default lifetime before an entry is considered stale. */
@@ -57,7 +65,7 @@ export function readCache<T>(key: string, ttl = DEFAULT_TTL): CacheHit<T> | null
 
 /** Write an entry, stamping it with the current time. */
 export function writeCache<T>(key: string, data: T): void {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined' || !isOwner()) return;
   const env: Envelope<T> = { v: SCHEMA, t: Date.now(), d: data };
   try {
     window.localStorage.setItem(storageKey(key), JSON.stringify(env));
@@ -110,9 +118,61 @@ function evictOldest(): void {
   }
 }
 
-/** Wipe every cached entry. Called on sign-out. */
+/** Wipe every cached entry. */
 export function clearCache(): void {
   for (const k of cacheKeys()) removeCache(k);
+}
+
+/* A reply that arrives after sign-out, or after someone else signed in from another tab, must not be saved. */
+function isOwner(): boolean {
+  try {
+    return tabOwner !== null && window.localStorage.getItem(OWNER_KEY) === tabOwner;
+  } catch {
+    return false;
+  }
+}
+
+/** Table searches can hold a client's name, and scanned units belong to the person who scanned them. */
+function clearWorkInProgress(): void {
+  try {
+    for (const k of Object.keys(window.sessionStorage)) {
+      if (k.startsWith('dataTable:') || k === SCAN_HANDOFF_KEY) window.sessionStorage.removeItem(k);
+    }
+  } catch {
+    /* storage blocked: there is nothing saved to clear */
+  }
+}
+
+/** Call once the signed-in user is known and before any cached data is read. */
+export function claimUserData(who: { sub: string; tenantId: string | null; role: string; appRole: string }): void {
+  if (typeof window === 'undefined') return;
+  tabOwner = [who.tenantId, who.sub, who.role, who.appRole].join(':');
+  try {
+    if (window.localStorage.getItem(OWNER_KEY) === tabOwner) return;
+    clearCache();
+    clearWorkInProgress();
+    window.localStorage.setItem(OWNER_KEY, tabOwner);
+  } catch {
+    /* storage blocked: nothing is cached */
+  }
+}
+
+/**
+ * Call on every way out of a session.
+ *
+ * Deliberately left in place: `sms:pay:*`, which stops a repeated payment from
+ * being recorded twice, and the serial numbers waiting on a draft order.
+ */
+export function forgetUserData(): void {
+  if (typeof window === 'undefined') return;
+  tabOwner = null;
+  try {
+    window.localStorage.removeItem(OWNER_KEY);
+  } catch {
+    /* ignore */
+  }
+  clearCache();
+  clearWorkInProgress();
 }
 
 /* ------------------------------------------------------------------ *

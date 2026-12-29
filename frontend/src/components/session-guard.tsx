@@ -15,6 +15,7 @@ import {
   startSessionClock,
   clearSessionStart,
 } from '../lib/session';
+import { forgetUserData } from '../lib/cache';
 
 /**
  * Ends the session the moment its two hours are up.
@@ -45,6 +46,7 @@ export default function SessionGuard() {
     const end = async () => {
       if (ended) return;
       ended = true;
+      forgetUserData();
       clearSessionStart();
       try {
         await supabaseBrowser().auth.signOut();
@@ -74,6 +76,7 @@ export default function SessionGuard() {
         const left = exp - Date.now();
         if (left <= 0) {
           ended = true;
+          forgetUserData();
           clearOfflineSession();
           router.replace(`/login?reason=${SESSION_EXPIRED_REASON}`);
           router.refresh();

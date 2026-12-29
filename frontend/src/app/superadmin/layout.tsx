@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { useTheme } from 'next-themes';
 import { Building2, LayoutDashboard, LogOut, Moon, Sun, Languages, ShieldCheck, User } from 'lucide-react';
 import { getClaims, signOut } from '../../lib/auth';
+import { claimUserData } from '../../lib/cache';
 import { SessionClaims } from '../../lib/claims';
 import { cn } from '../../lib/utils';
 import { Button } from '../../components/ui/button';
@@ -60,6 +61,7 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
         router.replace('/dashboard');
         return;
       }
+      claimUserData(c);
       setClaims(c);
       setReady(true);
     });
