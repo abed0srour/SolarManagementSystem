@@ -40,6 +40,7 @@ import { Skeleton } from '../../../../components/ui/skeleton';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../../../components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../../components/ui/table';
 import LoadError from '../../../../components/load-error';
+import { todayIso } from '../../../../lib/business-day';
 
 export default function SalesOrderDetailPage() {
   const t = useTranslations();
@@ -218,7 +219,7 @@ export default function SalesOrderDetailPage() {
             </Button>
           )}
           {so.status !== 'CANCELLED' && Number(so.outstanding) > 0 && (
-            <Button size="sm" variant="outline" className="text-green-600" onClick={() => { setPayForm({ amount: so.outstanding, method: 'CASH', reference: '', paymentDate: new Date().toISOString().slice(0, 10) }); setPayOpen(true); }}>
+            <Button size="sm" variant="outline" className="text-green-600" onClick={() => { setPayForm({ amount: so.outstanding, method: 'CASH', reference: '', paymentDate: todayIso() }); setPayOpen(true); }}>
               <Banknote /> {t('orders.pay')}
             </Button>
           )}

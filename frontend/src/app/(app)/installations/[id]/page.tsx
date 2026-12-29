@@ -21,6 +21,7 @@ import { Textarea } from '../../../../components/ui/textarea';
 import { Skeleton } from '../../../../components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../../components/ui/table';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../../../components/ui/dialog';
+import { todayIso } from '../../../../lib/business-day';
 
 const STATUSES = ['SURVEY', 'DESIGN', 'APPROVED', 'INSTALLING', 'COMMISSIONED', 'ACTIVE', 'ON_HOLD', 'CANCELLED'];
 
@@ -262,7 +263,7 @@ export default function InstallationDetailPage() {
         <Card>
           <CardHeader className="flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-base">{t('installations.readings')}</CardTitle>
-            <Button size="sm" onClick={() => { setReadingForm({ readingDate: new Date().toISOString().slice(0, 10), energyKwh: '', peakPowerKw: '', sunHours: '', note: '' }); setReadingOpen(true); }}>
+            <Button size="sm" onClick={() => { setReadingForm({ readingDate: todayIso(), energyKwh: '', peakPowerKw: '', sunHours: '', note: '' }); setReadingOpen(true); }}>
               <Plus /> {t('installations.addReading')}
             </Button>
           </CardHeader>
@@ -303,7 +304,7 @@ export default function InstallationDetailPage() {
         <Card>
           <CardHeader className="flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-base">{t('maintenance.contracts')}</CardTitle>
-            <Button size="sm" variant="outline" onClick={() => { setContractForm({ startDate: new Date().toISOString().slice(0, 10), endDate: '', visitsPerYear: '2', pricePerYear: '', notes: '' }); setContractOpen(true); }}>
+            <Button size="sm" variant="outline" onClick={() => { setContractForm({ startDate: todayIso(), endDate: '', visitsPerYear: '2', pricePerYear: '', notes: '' }); setContractOpen(true); }}>
               <Plus /> {t('maintenance.newContract')}
             </Button>
           </CardHeader>
@@ -330,7 +331,7 @@ export default function InstallationDetailPage() {
                     <TableCell>{fmtDate(c.endDate)}</TableCell>
                     <TableCell className="text-end">
                       {c.status === 'ACTIVE' && (
-                        <Button variant="outline" size="sm" onClick={() => { setVisitContract(c); setVisitForm({ visitDate: new Date().toISOString().slice(0, 10), technicianName: '', createServiceJob: true }); }}>
+                        <Button variant="outline" size="sm" onClick={() => { setVisitContract(c); setVisitForm({ visitDate: todayIso(), technicianName: '', createServiceJob: true }); }}>
                           <Wrench /> {t('maintenance.recordVisit')}
                         </Button>
                       )}

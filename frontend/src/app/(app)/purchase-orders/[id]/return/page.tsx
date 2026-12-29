@@ -17,6 +17,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../../../../compone
 import { Skeleton } from '../../../../../components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../../../components/ui/table';
 import LoadError from '../../../../../components/load-error';
+import { todayIso } from '../../../../../lib/business-day';
 
 interface ReturnLine {
   productId: string;
@@ -36,7 +37,7 @@ export default function PurchaseOrderReturnPage() {
     refundMethod: 'CASH',
     creditNoteRef: '',
     notes: '',
-    refundDate: new Date().toISOString().slice(0, 10),
+    refundDate: todayIso(),
   });
   const [busy, setBusy] = useState(false);
 

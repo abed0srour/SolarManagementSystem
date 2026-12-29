@@ -24,6 +24,7 @@ import { Skeleton } from '../../../components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table';
 import StatusChip from '../../../components/status-chip';
 import LoadError, { StaleNotice } from '../../../components/load-error';
+import { todayIso } from '../../../lib/business-day';
 
 /**
  * Period-over-period change indicator.
@@ -464,10 +465,6 @@ type Granularity = 'day' | 'month' | 'year' | 'custom';
 
 function iso(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-function todayIso(): string {
-  return iso(new Date());
 }
 
 function periodRange(gran: Granularity, anchor: string, custom?: DateRangeValue): { from: string; to: string; label: string } {

@@ -264,7 +264,7 @@ function PayablesReport() {
             <TableRow>
               <TableHead>{t('invoices.number')}</TableHead>
               <TableHead>{t('common.supplier')}</TableHead>
-              <TableHead>{t('common.dueDate')}</TableHead>
+              <TableHead>{t('common.date')}</TableHead>
               <TableHead className="text-end">{t('common.total')}</TableHead>
               <TableHead className="text-end">{t('invoices.paid')}</TableHead>
               <TableHead className="text-end">{t('invoices.balance')}</TableHead>
@@ -275,7 +275,7 @@ function PayablesReport() {
               <TableRow key={r.id}>
                 <TableCell className="font-mono text-xs">{r.number}</TableCell>
                 <TableCell>{r.supplier}</TableCell>
-                <TableCell>{fmtDate(r.dueDate)}</TableCell>
+                <TableCell>{fmtDate(r.date)}</TableCell>
                 <TableCell className="text-end tabular-nums">{fmtMoney(r.total)}</TableCell>
                 <TableCell className="text-end tabular-nums">{fmtMoney(r.paidAmount)}</TableCell>
                 <TableCell className="text-end tabular-nums font-medium">{fmtMoney(r.balance)}</TableCell>
@@ -311,6 +311,14 @@ function CashFlowReport() {
           <span>{t('reports.moneyOut')}: <strong className="tabular-nums">{fmtMoney(data.totalOut)}</strong></span>
           <span>{t('reports.net')}: <strong className="tabular-nums">{fmtMoney(data.net)}</strong></span>
         </div>
+        <p className="text-xs text-muted-foreground">{t('reports.cashOnly')}</p>
+        {data.other?.map((m: any) => (
+          <div key={m.method} className="flex flex-wrap gap-4 text-sm text-muted-foreground">
+            <span className="font-medium">{m.method}</span>
+            <span>{t('reports.moneyIn')}: <span className="tabular-nums">{fmtMoney(m.in)}</span></span>
+            <span>{t('reports.moneyOut')}: <span className="tabular-nums">{fmtMoney(m.out)}</span></span>
+          </div>
+        ))}
         <div dir="ltr">
           <ResponsiveContainer width="100%" height={280}>
             <BarChart data={data.days} margin={{ top: 6, right: 12, bottom: 0, left: 0 }}>

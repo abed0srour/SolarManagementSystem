@@ -117,6 +117,89 @@ const EMPTY_ACCOUNT: SupplierAccount = {
   settled: true,
 };
 
+/**
+ * What a supplier account is made of: the live orders, and the money and returns
+ * recorded against no order. For every supplier unless some are named.
+ */
+export async function supplierLedger(prisma: PrismaService, ids?: string[]) {
+  const only = ids ? { supplierId: { in: ids } } : {};
+    const [orders, loosePayments, standaloneReturns] = await Promise.all([
+      // Per order, not summed in SQL: what is owed is clamped order by order
+      // (see settleSupplierAccount), and no aggregate can express that.
+      prisma.purchaseOrder.findMany({
+        where: { ...only, status: { not: 'CANCELLED' }, deletedAt: null },
+        select: { id: true, number: true, createdAt: true, supplierId: true, total: true, returnedAmount: true, paidAmount: true },
+      }),
+      /*
+       * Payments with no order behind them.
+       *
+       * This is the half the old figure could not see. A deposit, or one
+       * transfer settling three orders at once, is recorded against the
+       * supplier alone — it moves no order's `paidAmount`, so anything
+       * derived from those columns counts it as never having happened, and
+       * the supplier keeps showing a balance that was paid weeks ago.
+       *
+       * Payments that *are* attached to an order are deliberately not summed
+       * here: that order's `paidAmount` already holds them (both the order's
+       * own pay flow and `PaymentsService` keep the two in step), and adding
+       * them again would halve every supplier's balance.
+       */
+      prisma.payment.groupBy({
+        by: ['supplierId', 'direction'],
+        where: { ...only, purchaseOrderId: null, deletedAt: null },
+        _sum: { amount: true },
+      }),
+      // Returns recorded straight against a supplier rather than an order.
+      // An order-linked return is already in that order's `returnedAmount`;
+      // counting it here too would take the goods off the bill twice.
+      prisma.supplierReturn.groupBy({
+        by: ['supplierId'],
+        where: { ...only, purchaseOrderId: null, deletedAt: null },
+        _sum: { totalAmount: true },
+      }),
+    ]);
+
+    const ordersBySupplier = new Map<string, typeof orders>();
+    for (const po of orders) {
+      const list = ordersBySupplier.get(po.supplierId) ?? [];
+      list.push(po);
+      ordersBySupplier.set(po.supplierId, list);
+    }
+
+    const onAccount = new Map<string, number>();
+    for (const row of loosePayments) {
+      if (!row.supplierId) continue;
+      // OUTGOING is money to the supplier; INCOMING from one is a refund
+      // coming back, which reduces what we have paid them.
+      const signed = (row.direction === 'OUTGOING' ? 1 : -1) * Number(row._sum.amount ?? 0);
+      onAccount.set(row.supplierId, (onAccount.get(row.supplierId) ?? 0) + signed);
+    }
+
+    const standalone = new Map(standaloneReturns.map((r) => [r.supplierId, Number(r._sum.totalAmount ?? 0)]));
+
+  return { ordersBySupplier, onAccount, standalone };
+}
+
+/**
+ * The orders still to be paid. Their balances add up to what the supplier page
+ * shows as owed: money with no order behind it comes off the oldest first.
+ */
+export function openOrderBalances<T extends { total: any; returnedAmount?: any; paidAmount: any; createdAt: Date }>(
+  orders: T[],
+  unapplied: number,
+): { order: T; balance: number }[] {
+  let left = unapplied;
+  const open: { order: T; balance: number }[] = [];
+  for (const order of [...orders].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) {
+    const due = Math.max(0, Number(order.total) - Number(order.returnedAmount ?? 0) - Number(order.paidAmount));
+    const offset = Math.min(due, Math.max(0, left));
+    left -= offset;
+    const balance = round2(due - offset);
+    if (balance >= 0.01) open.push({ order, balance });
+  }
+  return open;
+}
+
 @Injectable()
 export class SuppliersService {
   constructor(
@@ -184,59 +267,7 @@ export class SuppliersService {
   private async accountsFor(ids: string[]): Promise<Map<string, SupplierAccount>> {
     if (!ids.length) return new Map();
 
-    const [orders, loosePayments, standaloneReturns] = await Promise.all([
-      // Per order, not summed in SQL: what is owed is clamped order by order
-      // (see settleSupplierAccount), and no aggregate can express that.
-      this.prisma.purchaseOrder.findMany({
-        where: { supplierId: { in: ids }, status: { not: 'CANCELLED' }, deletedAt: null },
-        select: { supplierId: true, total: true, returnedAmount: true, paidAmount: true },
-      }),
-      /*
-       * Payments with no order behind them.
-       *
-       * This is the half the old figure could not see. A deposit, or one
-       * transfer settling three orders at once, is recorded against the
-       * supplier alone — it moves no order's `paidAmount`, so anything
-       * derived from those columns counts it as never having happened, and
-       * the supplier keeps showing a balance that was paid weeks ago.
-       *
-       * Payments that *are* attached to an order are deliberately not summed
-       * here: that order's `paidAmount` already holds them (both the order's
-       * own pay flow and `PaymentsService` keep the two in step), and adding
-       * them again would halve every supplier's balance.
-       */
-      this.prisma.payment.groupBy({
-        by: ['supplierId', 'direction'],
-        where: { supplierId: { in: ids }, purchaseOrderId: null, deletedAt: null },
-        _sum: { amount: true },
-      }),
-      // Returns recorded straight against a supplier rather than an order.
-      // An order-linked return is already in that order's `returnedAmount`;
-      // counting it here too would take the goods off the bill twice.
-      this.prisma.supplierReturn.groupBy({
-        by: ['supplierId'],
-        where: { supplierId: { in: ids }, purchaseOrderId: null, deletedAt: null },
-        _sum: { totalAmount: true },
-      }),
-    ]);
-
-    const ordersBySupplier = new Map<string, { total: any; returnedAmount: any; paidAmount: any }[]>();
-    for (const po of orders) {
-      const list = ordersBySupplier.get(po.supplierId) ?? [];
-      list.push(po);
-      ordersBySupplier.set(po.supplierId, list);
-    }
-
-    const onAccount = new Map<string, number>();
-    for (const row of loosePayments) {
-      if (!row.supplierId) continue;
-      // OUTGOING is money to the supplier; INCOMING from one is a refund
-      // coming back, which reduces what we have paid them.
-      const signed = (row.direction === 'OUTGOING' ? 1 : -1) * Number(row._sum.amount ?? 0);
-      onAccount.set(row.supplierId, (onAccount.get(row.supplierId) ?? 0) + signed);
-    }
-
-    const standalone = new Map(standaloneReturns.map((r) => [r.supplierId, Number(r._sum.totalAmount ?? 0)]));
+    const { ordersBySupplier, onAccount, standalone } = await supplierLedger(this.prisma, ids);
 
     const map = new Map<string, SupplierAccount>();
     for (const id of ids) {

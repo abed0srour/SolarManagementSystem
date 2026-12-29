@@ -1,3 +1,5 @@
+import { dateRange } from '../common/date-range';
+import { businessDay } from '../common/business-day';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -47,15 +49,16 @@ export class ExpensesService {
   }
 
   async summary(from?: string, to?: string) {
-    const gte = from ? new Date(from) : new Date(Date.now() - 365 * 24 * 3600 * 1000);
-    const lte = to ? new Date(new Date(to).setHours(23, 59, 59, 999)) : new Date();
+    const range = dateRange(from, to);
+    const gte = range?.gte ?? new Date(Date.now() - 365 * 24 * 3600 * 1000);
+    const lte = range?.lte ?? new Date();
     const where: Prisma.ExpenseWhereInput = { deletedAt: null, expenseDate: { gte, lte } };
 
     const byCategory = await this.prisma.expense.groupBy({ by: ['category'], where, _sum: { amount: true }, _count: true });
     const rows = await this.prisma.expense.findMany({ where, select: { expenseDate: true, amount: true } });
     const byMonth = new Map<string, number>();
     for (const r of rows) {
-      const key = r.expenseDate.toISOString().slice(0, 7);
+      const key = businessDay(r.expenseDate).slice(0, 7);
       byMonth.set(key, round2((byMonth.get(key) ?? 0) + Number(r.amount)));
     }
     const total = round2(rows.reduce((s, r) => s + Number(r.amount), 0));

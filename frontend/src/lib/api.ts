@@ -10,6 +10,7 @@ import {
 } from './session';
 import { forgetUserData } from './cache';
 import { DESKTOP, clearOfflineSession, isOfflineToken, readOfflineToken, renewOfflineIfNeeded } from './offline-session';
+import { businessDay, businessTime } from './business-day';
 
 export const api = axios.create({ baseURL: '/api' });
 
@@ -130,13 +131,12 @@ export function fmtMoney(n: unknown, currency = 'USD'): string {
 
 export function fmtDate(d?: string | Date | null): string {
   if (!d) return '—';
-  return new Date(d).toISOString().slice(0, 10);
+  return businessDay(d);
 }
 
 export function fmtDateTime(d?: string | Date | null): string {
   if (!d) return '—';
-  const date = new Date(d);
-  return `${date.toISOString().slice(0, 10)} ${date.toTimeString().slice(0, 5)}`;
+  return `${businessDay(d)} ${businessTime(d)}`;
 }
 
 /** Download a file from an authenticated endpoint. */

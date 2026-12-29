@@ -19,6 +19,7 @@ import { Input } from '../../../components/ui/input';
 import { FormattedNumberInput } from '../../../components/ui/formatted-number-input';
 import { Select } from '../../../components/ui/select';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../../components/ui/dialog';
+import { todayIso } from '../../../lib/business-day';
 
 export default function PurchaseOrdersPage() {
   const t = useTranslations();
@@ -48,7 +49,7 @@ export default function PurchaseOrdersPage() {
     Number(row.remainingAmount ?? Math.max(0, Number(row.total) - Number(row.paidAmount ?? 0)));
 
   const openPay = (row: any) => {
-    setPayForm({ amount: remainingOf(row), method: 'CASH', reference: '', notes: '', paymentDate: new Date().toISOString().slice(0, 10) });
+    setPayForm({ amount: remainingOf(row), method: 'CASH', reference: '', notes: '', paymentDate: todayIso() });
     setPayFor(row);
   };
 

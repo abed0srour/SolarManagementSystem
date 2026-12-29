@@ -1,3 +1,5 @@
+import { businessDay } from './business-day';
+
 /**
  * Which invoices and payments count on a client's books. Cancelled invoices,
  * invoices whose sales order was cancelled, and payments taken against either,
@@ -38,7 +40,7 @@ export function buildStatement(invoices: StatementInvoice[], payments: Statement
       credit: p.direction === 'OUTGOING' ? 0 : Number(p.amount),
     })),
   ];
-  const dayKey = (d: any) => new Date(d).toISOString().slice(0, 10);
+  const dayKey = (d: any) => businessDay(d);
   raw.sort(
     (a, b) =>
       dayKey(a.date).localeCompare(dayKey(b.date)) ||

@@ -21,6 +21,7 @@ import { Select } from '../../../components/ui/select';
 import { Textarea } from '../../../components/ui/textarea';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../../components/ui/dialog';
 import LoadError from '../../../components/load-error';
+import { todayIso } from '../../../lib/business-day';
 
 const CATEGORIES = ['RENT', 'SALARIES', 'UTILITIES', 'TRANSPORT', 'MARKETING', 'EQUIPMENT', 'MAINTENANCE', 'OTHER'];
 const METHODS = ['CASH', 'WHISH', 'OMT'];
@@ -54,7 +55,7 @@ export default function ExpensesPage() {
 
   const openCreate = () => {
     setEditing(null);
-    setForm({ category: 'OTHER', description: '', amount: '', expenseDate: new Date().toISOString().slice(0, 10), vendor: '', paymentMethod: 'CASH', reference: '', notes: '' });
+    setForm({ category: 'OTHER', description: '', amount: '', expenseDate: todayIso(), vendor: '', paymentMethod: 'CASH', reference: '', notes: '' });
     setOpen(true);
   };
 

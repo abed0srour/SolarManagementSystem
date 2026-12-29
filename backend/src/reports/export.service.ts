@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import * as ExcelJS from 'exceljs';
 import { ReportsService } from './reports.service';
+import { businessDay } from '../common/business-day';
 
 type Row = Record<string, unknown>;
 
@@ -33,7 +34,7 @@ export class ExportService {
   private flatten(rows: Row[]): { headers: string[]; data: unknown[][] } {
     if (!rows.length) return { headers: [], data: [] };
     const headers = Object.keys(rows[0]).filter((k) => typeof rows[0][k] !== 'object' || rows[0][k] === null || rows[0][k] instanceof Date);
-    const data = rows.map((r) => headers.map((h) => (r[h] instanceof Date ? (r[h] as Date).toISOString().slice(0, 10) : (r[h] ?? ''))));
+    const data = rows.map((r) => headers.map((h) => (r[h] instanceof Date ? businessDay(r[h] as Date) : (r[h] ?? ''))));
     return { headers, data };
   }
 

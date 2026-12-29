@@ -16,6 +16,7 @@ import { Skeleton } from '../../../../../components/ui/skeleton';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../../../../components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../../../components/ui/table';
 import LoadError from '../../../../../components/load-error';
+import { todayIso } from '../../../../../lib/business-day';
 
 export default function ClientOrdersPage() {
   const t = useTranslations();
@@ -38,7 +39,7 @@ export default function ClientOrdersPage() {
   useEffect(load, [load]);
 
   const openPay = (order: any) => {
-    setPayForm({ amount: order.outstanding, method: 'CASH', reference: '', paymentDate: new Date().toISOString().slice(0, 10) });
+    setPayForm({ amount: order.outstanding, method: 'CASH', reference: '', paymentDate: todayIso() });
     setPayFor(order);
   };
 

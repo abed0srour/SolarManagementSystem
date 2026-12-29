@@ -2,6 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { round2 } from '../common/calc';
 import { dateRange } from '../common/date-range';
+import { businessDay } from '../common/business-day';
+import { refundedMoney } from '../common/refund-cash';
+import { openOrderBalances, supplierLedger } from '../suppliers/suppliers.service';
 import { expandRevenueLines } from '../common/revenue';
 import { calcOrderProfit } from '../common/order-profit';
 
@@ -66,14 +69,8 @@ export class ReportsService {
       profitOrders,
     ] = await Promise.all([
       this.prisma.invoice.aggregate({ where: saleWhere, _sum: { total: true, paidAmount: true } }),
-      this.prisma.invoice.aggregate({
-        where: { type: 'SALE', deletedAt: null, status: { notIn: ['CANCELLED', 'PAID'] } },
-        _sum: { total: true, paidAmount: true },
-      }),
-      this.prisma.invoice.aggregate({
-        where: { type: 'PURCHASE', deletedAt: null, status: { notIn: ['CANCELLED', 'PAID'] } },
-        _sum: { total: true, paidAmount: true },
-      }),
+      this.receivables(),
+      this.payables(),
       this.prisma.invoice.count({ where: saleWhere }),
       this.prisma.warrantyClaim.count({ where: { status: { in: ['OPEN', 'SENT_TO_SUPPLIER'] } } }),
       this.prisma.salesOrder.count({ where: { status: 'PENDING' } }),
@@ -157,7 +154,7 @@ export class ReportsService {
     // Sales by day (for chart)
     const byDay = new Map<string, { total: number; collected: number; count: number }>();
     for (const inv of invoices) {
-      const day = inv.issueDate.toISOString().slice(0, 10);
+      const day = businessDay(inv.issueDate);
       const cur = byDay.get(day) ?? { total: 0, collected: 0, count: 0 };
       cur.total = round2(cur.total + Number(inv.total));
       cur.collected = round2(cur.collected + Number(inv.paidAmount ?? 0));
@@ -343,8 +340,8 @@ export class ReportsService {
         collected: Number(salesAgg._sum.paidAmount ?? 0),
         grossProfit,
         invoiceCount,
-        accountsReceivable: round2(Number(receivables._sum.total ?? 0) - Number(receivables._sum.paidAmount ?? 0)),
-        accountsPayable: round2(Number(payables._sum.total ?? 0) - Number(payables._sum.paidAmount ?? 0)),
+        accountsReceivable: round2(receivables.reduce((s, r) => s + r.balance, 0)),
+        accountsPayable: round2(payables.reduce((s, r) => s + r.balance, 0)),
         openClaims,
         pendingOrders,
         lowStockCount,
@@ -459,77 +456,126 @@ export class ReportsService {
       orderBy: { dueDate: 'asc' },
     });
     const now = Date.now();
-    return invoices.map((inv) => {
-      const balance = round2(Number(inv.total) - Number(inv.paidAmount));
+    // A refund comes off the bill, as it does on the client's own page.
+    const refunds = invoices.length
+      ? await this.prisma.refund.groupBy({
+          by: ['invoiceId'],
+          where: { invoiceId: { in: invoices.map((i) => i.id) }, deletedAt: null, status: { not: 'REJECTED' } },
+          _sum: { totalAmount: true },
+        })
+      : [];
+    const refunded = new Map(refunds.map((r) => [r.invoiceId, Number(r._sum.totalAmount ?? 0)]));
+    const open = invoices.map((inv) => {
+      const balance = round2(Math.max(0, Number(inv.total) - (refunded.get(inv.id) ?? 0) - Number(inv.paidAmount)));
       const daysOverdue = inv.dueDate ? Math.max(0, Math.floor((now - inv.dueDate.getTime()) / 86400000)) : 0;
       const bucket = daysOverdue === 0 ? 'current' : daysOverdue <= 30 ? '1-30' : daysOverdue <= 60 ? '31-60' : daysOverdue <= 90 ? '61-90' : '90+';
       return { id: inv.id, number: inv.number, client: inv.client?.name, dueDate: inv.dueDate, total: inv.total, paidAmount: inv.paidAmount, balance, daysOverdue, bucket };
     });
+    return open.filter((r) => r.balance >= 0.01);
   }
 
-  /** Accounts payable: open purchase invoices. */
+  /**
+   * Accounts payable: purchase orders still to be paid. Worked out as the
+   * supplier page does it, since buying raises no purchase invoice.
+   */
   async payables() {
-    const invoices = await this.prisma.invoice.findMany({ relationLoadStrategy: 'join',
-      where: { type: 'PURCHASE', deletedAt: null, status: { notIn: ['CANCELLED', 'PAID'] } },
-      include: { supplier: { select: { id: true, name: true } } },
-      orderBy: { dueDate: 'asc' },
+    const { ordersBySupplier, onAccount, standalone } = await supplierLedger(this.prisma);
+    const suppliers = await this.prisma.supplier.findMany({
+      where: { id: { in: [...ordersBySupplier.keys()] } },
+      select: { id: true, name: true },
     });
-    return invoices.map((inv) => ({
-      id: inv.id,
-      number: inv.number,
-      supplier: inv.supplier?.name,
-      dueDate: inv.dueDate,
-      total: inv.total,
-      paidAmount: inv.paidAmount,
-      balance: round2(Number(inv.total) - Number(inv.paidAmount)),
-    }));
+    const names = new Map(suppliers.map((s) => [s.id, s.name]));
+    return [...ordersBySupplier.entries()]
+      .flatMap(([supplierId, orders]) =>
+        openOrderBalances(orders, (onAccount.get(supplierId) ?? 0) + (standalone.get(supplierId) ?? 0)).map(
+          ({ order, balance }) => {
+            const total = round2(Number(order.total) - Number(order.returnedAmount ?? 0));
+            return {
+              id: order.id,
+              number: order.number,
+              supplier: names.get(supplierId),
+              date: order.createdAt,
+              total,
+              paidAmount: round2(total - balance),
+              balance,
+            };
+          },
+        ),
+      )
+      .sort((a, b) => a.date.getTime() - b.date.getTime());
   }
 
-  /** Cash flow: payments in/out per day over a period. */
+  /**
+   * Cash flow per day. The days and totals are the cash drawer alone; other ways
+   * of paying are totalled beside it, and store credit is no money at all.
+   */
   async cashFlow(from?: string, to?: string) {
     const period = this.range(from, to);
-    const [payments, cashRefunds] = await Promise.all([
+    const [payments, expenses, refunds] = await Promise.all([
       this.prisma.payment.findMany({
-        where: { deletedAt: null, paymentDate: period },
+        where: { deletedAt: null, paymentDate: period, method: { not: 'STORE_CREDIT' } },
         select: { direction: true, amount: true, paymentDate: true, method: true },
-        orderBy: { paymentDate: 'asc' },
       }),
-      // Completed cash refunds are money physically leaving the till
-      this.prisma.refund.findMany({
-        where: { deletedAt: null, status: 'COMPLETED', method: 'CASH', createdAt: period },
-        select: { totalAmount: true, createdAt: true },
+      this.prisma.expense.findMany({
+        where: { deletedAt: null, expenseDate: period, paymentMethod: { not: 'STORE_CREDIT' } },
+        select: { amount: true, expenseDate: true, paymentMethod: true },
       }),
+      this.cashRefunds(period),
     ]);
+
+    const moves = [
+      ...payments.map((p) => ({ method: p.method, at: p.paymentDate, in: p.direction === 'INCOMING', amount: Number(p.amount) })),
+      ...expenses.map((e) => ({ method: e.paymentMethod, at: e.expenseDate, in: false, amount: Number(e.amount) })),
+      ...refunds.map((r) => ({ method: 'CASH', at: r.at, in: false, amount: r.amount })),
+    ];
     const byDay = new Map<string, { in: number; out: number }>();
-    let totalIn = 0;
-    let totalOut = 0;
-    for (const p of payments) {
-      const day = p.paymentDate.toISOString().slice(0, 10);
-      const cur = byDay.get(day) ?? { in: 0, out: 0 };
-      if (p.direction === 'INCOMING') {
-        cur.in = round2(cur.in + Number(p.amount));
-        totalIn = round2(totalIn + Number(p.amount));
-      } else {
-        cur.out = round2(cur.out + Number(p.amount));
-        totalOut = round2(totalOut + Number(p.amount));
-      }
-      byDay.set(day, cur);
+    const byMethod = new Map<string, { in: number; out: number }>();
+    const add = (map: Map<string, { in: number; out: number }>, key: string, move: { in: boolean; amount: number }) => {
+      const cur = map.get(key) ?? { in: 0, out: 0 };
+      if (move.in) cur.in = round2(cur.in + move.amount);
+      else cur.out = round2(cur.out + move.amount);
+      map.set(key, cur);
+    };
+    for (const move of moves) {
+      add(byMethod, move.method, move);
+      if (move.method === 'CASH') add(byDay, businessDay(move.at), move);
     }
-    for (const r of cashRefunds) {
-      const day = r.createdAt.toISOString().slice(0, 10);
-      const cur = byDay.get(day) ?? { in: 0, out: 0 };
-      cur.out = round2(cur.out + Number(r.totalAmount));
-      totalOut = round2(totalOut + Number(r.totalAmount));
-      byDay.set(day, cur);
-    }
+    const cash = byMethod.get('CASH') ?? { in: 0, out: 0 };
     return {
       days: [...byDay.entries()]
         .map(([date, v]) => ({ date, ...v, net: round2(v.in - v.out) }))
         .sort((a, b) => a.date.localeCompare(b.date)),
-      totalIn,
-      totalOut,
-      net: round2(totalIn - totalOut),
+      totalIn: cash.in,
+      totalOut: cash.out,
+      net: round2(cash.in - cash.out),
+      other: [...byMethod.entries()]
+        .filter(([method]) => method !== 'CASH')
+        .map(([method, v]) => ({ method, ...v, net: round2(v.in - v.out) })),
     };
+  }
+
+  /** Cash handed back by the period's completed cash refunds. */
+  private async cashRefunds(period: { gte: Date; lte: Date }) {
+    const completed = { deletedAt: null, status: 'COMPLETED' as const };
+    const raised = await this.prisma.refund.findMany({
+      where: { ...completed, method: 'CASH', createdAt: period },
+      select: { id: true, invoiceId: true, createdAt: true },
+    });
+    if (!raised.length) return [];
+    // Every refund and payment of those sales: what an earlier one gave back counts.
+    const invoices = await this.prisma.invoice.findMany({
+      relationLoadStrategy: 'join',
+      where: { id: { in: raised.map((r) => r.invoiceId) } },
+      select: {
+        id: true,
+        total: true,
+        exchangeRate: true,
+        refunds: { where: completed, select: { id: true, method: true, totalAmount: true, createdAt: true } },
+        payments: { where: { deletedAt: null }, select: { direction: true, amount: true, exchangeRate: true, createdAt: true } },
+      },
+    });
+    const given = new Map(invoices.map((i) => [i.id, refundedMoney(i, i.refunds, i.payments)]));
+    return raised.map((r) => ({ at: r.createdAt, amount: given.get(r.invoiceId)?.get(r.id) ?? 0 })).filter((r) => r.amount > 0);
   }
 
   /** Warranty claims summary. */

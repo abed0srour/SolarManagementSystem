@@ -801,6 +801,7 @@
     "saleValue": "Value at sale price",
     "moneyIn": "Money in",
     "moneyOut": "Money out",
+    "cashOnly": "Cash drawer only: cash payments, cash expenses and cash handed back. Other methods are listed separately.",
     "net": "Net",
     "aging": "Aging",
     "daysOverdue": "Days overdue",

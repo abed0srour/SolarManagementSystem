@@ -27,6 +27,7 @@ import { Select } from '../../../components/ui/select';
 import { Textarea } from '../../../components/ui/textarea';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../../components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table';
+import { todayIso } from '../../../lib/business-day';
 
 export default function SalesOrdersPage() {
   const t = useTranslations();
@@ -59,7 +60,7 @@ export default function SalesOrdersPage() {
 
   const openPay = (row: any) => {
     setPayFor(row);
-    setPayForm({ amount: row.outstanding, method: 'CASH', reference: '', paymentDate: new Date().toISOString().slice(0, 10) });
+    setPayForm({ amount: row.outstanding, method: 'CASH', reference: '', paymentDate: todayIso() });
   };
 
   const doPay = async () => {

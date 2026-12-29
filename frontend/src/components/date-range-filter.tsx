@@ -8,6 +8,7 @@ import AnchoredPanel from './ui/anchored-panel';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
+import { todayIso } from '../lib/business-day';
 
 /**
  * The date filter every history screen shares.
@@ -48,17 +49,13 @@ function iso(d: Date): string {
 
 type PresetKey = 'today' | 'last7' | 'last30' | 'thisMonth' | 'lastMonth' | 'thisYear';
 
-/**
- * Computed against the browser's clock rather than the server's. The
- * difference only shows for a user in a different timezone from the database,
- * and there "today" meaning the operator's today is the right answer — they
- * are looking for the sales they just rang up.
- */
+/** Counted from the store's today, which is the day the server will filter by. */
 function presetRange(key: PresetKey): DateRangeValue {
-  const now = new Date();
+  const today = todayIso();
+  // The store's today, as plain calendar numbers to count back from.
+  const now = new Date(`${today}T00:00:00`);
   const y = now.getFullYear();
   const m = now.getMonth();
-  const today = iso(now);
 
   switch (key) {
     case 'today':

@@ -15,6 +15,8 @@
  * history the moment this was wired in.
  */
 
+import { endOfBusinessDay, startOfBusinessDay } from './business-day';
+
 export interface DateRange {
   gte?: Date;
   lte?: Date;
@@ -25,9 +27,9 @@ function startOfDay(value?: string): Date | undefined {
   if (!value) return undefined;
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return undefined;
-  // A bare `YYYY-MM-DD` already parses to midnight UTC; a full timestamp is
-  // taken as given, so "from 14:00" means from 14:00.
-  return /^\d{4}-\d{2}-\d{2}$/.test(value.trim()) ? new Date(`${value.trim()}T00:00:00.000Z`) : d;
+  // A bare `YYYY-MM-DD` is the store's day; a full timestamp is taken as
+  // given, so "from 14:00" means from 14:00.
+  return /^\d{4}-\d{2}-\d{2}$/.test(value.trim()) ? startOfBusinessDay(value.trim()) : d;
 }
 
 /** End of the given day, inclusive. */
@@ -35,7 +37,7 @@ function endOfDay(value?: string): Date | undefined {
   if (!value) return undefined;
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return undefined;
-  return /^\d{4}-\d{2}-\d{2}$/.test(value.trim()) ? new Date(`${value.trim()}T23:59:59.999Z`) : d;
+  return /^\d{4}-\d{2}-\d{2}$/.test(value.trim()) ? endOfBusinessDay(value.trim()) : d;
 }
 
 /**

@@ -1,3 +1,4 @@
+import { BUSINESS_TIME_ZONE } from '../common/business-day';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PDFDocument, PDFFont, PDFPage, StandardFonts, degrees, rgb } from 'pdf-lib';
 import { basename } from 'path';
@@ -346,7 +347,7 @@ export class InvoicePdfService {
 
   private fmtDate(d: Date | string) {
     const dateObj = typeof d === 'string' ? new Date(d) : d;
-    return dateObj.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+    return dateObj.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: BUSINESS_TIME_ZONE });
   }
 
   /** Draws background watermark if configured */
@@ -1196,7 +1197,7 @@ export class InvoicePdfService {
       const v = Number(n || 0);
       return `${v < 0 ? '-' : ''}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     };
-    const shortDate = (d: any) => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+    const shortDate = (d: any) => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: BUSINESS_TIME_ZONE });
     const rightAt = (str: string, x: number, y: number, size: number, f: PDFFont, color = theme.dark) =>
       page.drawText(str, { x: x - f.widthOfTextAtSize(str, size), y, size, font: f, color });
 
