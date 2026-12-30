@@ -7,6 +7,7 @@ import { calcDocTotals, calcLine } from '../common/calc';
 import { BuiltLine, buildCompositeItems, writeSubItems } from '../common/composite-items';
 import { generatePickupCode } from '../common/pickup-code';
 import { SafeDeleteResult, UsageReport, isUnused, usedBy } from '../common/safe-delete';
+import type { QuotationDto, UpdateQuotationDto } from './quotations.controller';
 
 @Injectable()
 export class QuotationsService {
@@ -76,7 +77,7 @@ export class QuotationsService {
     return buildCompositeItems(this.prisma, items);
   }
 
-  async create(userId: string, dto: any) {
+  async create(userId: string, dto: QuotationDto) {
     const built = await this.buildItems(dto.items);
     const totals = calcDocTotals(
       built.map((b) => b._totals),
@@ -104,7 +105,7 @@ export class QuotationsService {
     return q;
   }
 
-  async update(userId: string, id: string, dto: any) {
+  async update(userId: string, id: string, dto: UpdateQuotationDto) {
     const existing = await this.prisma.quotation.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Quotation not found');
     if (existing.status === 'ACCEPTED') throw new BadRequestException('Accepted quotations cannot be edited');

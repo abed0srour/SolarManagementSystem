@@ -6,6 +6,7 @@ import { InvoicesService } from './invoices.service';
 import { InvoicePdfService } from './invoice-pdf.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
 import { LineItemDto } from '../common/line-item.dto';
+import { DiscountType, InvoiceType } from '@prisma/client';
 
 /**
  * Invoice lines are ordinary document lines — bundles, metered quantities and
@@ -19,10 +20,10 @@ class InvoiceItemDto extends LineItemDto {
   serialNumbers?: string[];
 }
 
-class InvoiceDto {
+export class InvoiceDto {
   @IsOptional()
   @IsIn(['SALE', 'PURCHASE'])
-  type?: string;
+  type?: InvoiceType;
 
   @IsOptional()
   @IsString()
@@ -58,7 +59,7 @@ class InvoiceDto {
 
   @IsOptional()
   @IsIn(['PERCENT', 'FIXED'])
-  discountType?: string;
+  discountType?: DiscountType;
 
   @IsOptional()
   @IsNumber()

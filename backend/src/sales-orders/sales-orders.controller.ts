@@ -6,6 +6,7 @@ import { ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, I
 import { SalesOrdersService } from './sales-orders.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
 import { LineItemDto } from '../common/line-item.dto';
+import { DiscountType, PaymentMethod } from '@prisma/client';
 
 class VerifyTokenDto {
   @IsString()
@@ -31,7 +32,7 @@ class SalesOrderItemDto extends LineItemDto {
   costPrice?: number;
 }
 
-class SalesOrderDto {
+export class SalesOrderDto {
   @IsString()
   clientId: string;
 
@@ -40,7 +41,7 @@ class SalesOrderDto {
 
   @IsOptional()
   @IsIn(['PERCENT', 'FIXED'])
-  discountType?: string;
+  discountType?: DiscountType;
 
   @IsOptional()
   @IsNumber()
@@ -73,7 +74,7 @@ class SalesOrderDto {
   items: SalesOrderItemDto[];
 }
 
-class UpdateSalesOrderDto extends SalesOrderDto {
+export class UpdateSalesOrderDto extends SalesOrderDto {
   @IsOptional()
   @IsString()
   declare clientId: string;
@@ -138,7 +139,7 @@ class PayDto {
   amount: number;
 
   @IsIn(['CASH', 'WHISH', 'OMT', 'STORE_CREDIT'])
-  method: string;
+  method: PaymentMethod;
 
   /** The part of `amount` over the balance, confirmed as store credit. */
   @IsOptional()

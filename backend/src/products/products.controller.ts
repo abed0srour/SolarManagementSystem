@@ -19,7 +19,7 @@ import { Type } from 'class-transformer';
 import { ProductsService } from './products.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
 
-class CreateProductDto {
+export class CreateProductDto {
   @IsString()
   @MinLength(1)
   sku: string;
@@ -102,7 +102,7 @@ class CreateProductDto {
   notes?: string;
 }
 
-class UpdateProductDto extends CreateProductDto {
+export class UpdateProductDto extends CreateProductDto {
   @IsOptional()
   @IsString()
   declare sku: string;

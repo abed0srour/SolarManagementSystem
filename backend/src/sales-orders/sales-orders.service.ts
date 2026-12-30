@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, PaymentMethod } from '@prisma/client';
 import { createHmac, timingSafeEqual } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
@@ -18,6 +18,7 @@ import { netStockOut } from './stock-out';
 import { SafeDeleteResult, UsageReport, isUnused, usedBy } from '../common/safe-delete';
 import { paymentPartId, paymentPartIds, assertSameRequest, recordOnce } from '../common/repeat-payment';
 import { completedRefunds } from '../common/refund-cash';
+import type { SalesOrderDto, UpdateSalesOrderDto } from './sales-orders.controller';
 
 /**
  * Whether an order's active invoices still add up to what the order says.
@@ -659,7 +660,7 @@ export class SalesOrdersService {
   }
 
 
-  async create(userId: string, dto: any, role: string) {
+  async create(userId: string, dto: SalesOrderDto, role: string) {
     assertCustomLines(dto.items, role);
     // Credit limit warning check
     const client = await this.prisma.client.findUnique({ where: { id: dto.clientId } });
@@ -713,7 +714,7 @@ export class SalesOrdersService {
     return so;
   }
 
-  async update(userId: string, id: string, dto: any, role: string) {
+  async update(userId: string, id: string, dto: UpdateSalesOrderDto, role: string) {
     const existing = await this.prisma.salesOrder.findFirst({ where: { id } });
     if (!existing) throw new NotFoundException('Sales order not found');
     if (existing.status !== 'PENDING')
@@ -1059,7 +1060,7 @@ export class SalesOrdersService {
   async pay(
     userId: string,
     id: string,
-    dto: { amount: number; method: string; creditExtra?: number; reference?: string; notes?: string; paymentDate?: string; requestId?: string },
+    dto: { amount: number; method: PaymentMethod; creditExtra?: number; reference?: string; notes?: string; paymentDate?: string; requestId?: string },
   ) {
     return recordOnce(
       () => this.repeatOfPayment(id, dto),
@@ -1084,7 +1085,7 @@ export class SalesOrdersService {
   private async recordPayment(
     userId: string,
     id: string,
-    dto: { amount: number; method: string; creditExtra?: number; reference?: string; notes?: string; paymentDate?: string; requestId?: string },
+    dto: { amount: number; method: PaymentMethod; creditExtra?: number; reference?: string; notes?: string; paymentDate?: string; requestId?: string },
   ) {
     // One transaction for the whole payment: either all of it is recorded or none.
     const done = await this.prisma.$transaction(async (tx) => {

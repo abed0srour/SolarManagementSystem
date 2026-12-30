@@ -16,6 +16,7 @@ import { PaymentsService } from '../payments/payments.service';
 import { RefundsService } from '../refunds/refunds.service';
 import { ReportsService } from '../reports/reports.service';
 import { SalesOrdersService } from '../sales-orders/sales-orders.service';
+import { RefundMethod } from '@prisma/client';
 
 const run = pgAvailable ? describe : describe.skip;
 
@@ -91,7 +92,7 @@ run('store credit', () => {
     return { in: flow.totalIn, out: flow.totalOut };
   };
   /** Refund `tenths` tenths of a sale, then approve and complete it. */
-  const refund = async (id: string, total: number, tenths: number, method: string, creditAmount?: number) => {
+  const refund = async (id: string, total: number, tenths: number, method: RefundMethod, creditAmount?: number) => {
     const made = await refunds.create('u1', {
       invoiceId: `inv-${id}`, method, creditAmount,
       items: [{ description: 'Work', quantity: tenths, unitPrice: total / 10 }],
@@ -134,7 +135,7 @@ run('store credit', () => {
       await client('over');
       await sale('over-so', 'over', 100);
       const before = await cashToday();
-      const dto = { requestId: randomUUID(), method: 'CASH', amount: 130 };
+      const dto = { requestId: randomUUID(), method: 'CASH' as const, amount: 130 };
       await expect(salesOrders.pay('u1', 'over-so', dto)).rejects.toThrow('exceeds');
       await expect(salesOrders.pay('u1', 'over-so', { ...dto, creditExtra: 10 })).rejects.toThrow('balance changed');
       await salesOrders.pay('u1', 'over-so', { ...dto, creditExtra: 30 });
@@ -143,7 +144,7 @@ run('store credit', () => {
       expect((await cashToday()).in - before.in).toBe(130);
 
       await sale('over-so2', 'over', 50);
-      const inv = { requestId: randomUUID(), direction: 'INCOMING', invoiceId: 'inv-over-so2', method: 'CASH', amount: 70, creditExtra: 20 };
+      const inv = { requestId: randomUUID(), direction: 'INCOMING' as const, invoiceId: 'inv-over-so2', method: 'CASH' as const, amount: 70, creditExtra: 20 };
       await payments.create('u1', inv);
       await payments.create('u1', inv);
       expect(await credit('over')).toBe(50);

@@ -6,6 +6,7 @@ import { isUnused, SafeDeleteResult, UsageReport, usedBy } from '../common/safe-
 import { InvoicePdfService } from '../invoices/invoice-pdf.service';
 import { round2 } from '../common/calc';
 import { dateRange, dateWhere } from '../common/date-range';
+import type { ClientDto, UpdateClientDto } from './clients.controller';
 
 @Injectable()
 export class ClientsService {
@@ -238,7 +239,7 @@ export class ClientsService {
     };
   }
 
-  async create(userId: string, data: any) {
+  async create(userId: string, data: ClientDto) {
     const { addresses, ...clientData } = data;
     const client = await this.prisma.client.create({
       data: {
@@ -251,7 +252,7 @@ export class ClientsService {
     return client;
   }
 
-  async update(userId: string, id: string, data: any) {
+  async update(userId: string, id: string, data: UpdateClientDto) {
     const { addresses, ...clientData } = data;
     const client = await this.prisma.client.update({
       where: { id },

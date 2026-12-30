@@ -7,6 +7,7 @@ import { AuditService } from '../common/audit.service';
 import { NumberingService } from '../common/numbering.service';
 import { round2 } from '../common/calc';
 import { SafeDeleteResult } from '../common/safe-delete';
+import type { ExpenseDto, ExpenseUpdateDto } from './expenses.controller';
 
 @Injectable()
 export class ExpensesService {
@@ -71,7 +72,7 @@ export class ExpensesService {
     };
   }
 
-  async create(userId: string, dto: any) {
+  async create(userId: string, dto: ExpenseDto) {
     const number = await this.numbering.next('EXPENSE');
     const expense = await this.prisma.expense.create({
       data: {
@@ -92,7 +93,7 @@ export class ExpensesService {
     return expense;
   }
 
-  async update(userId: string, id: string, dto: any) {
+  async update(userId: string, id: string, dto: ExpenseUpdateDto) {
     const expense = await this.prisma.expense.update({
       where: { id },
       data: {

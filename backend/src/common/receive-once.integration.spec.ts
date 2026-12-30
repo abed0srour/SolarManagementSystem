@@ -11,6 +11,7 @@ import { AuditService } from './audit.service';
 import { NumberingService } from './numbering.service';
 import { StockService } from '../inventory/stock.service';
 import { PurchaseOrdersService } from '../purchase-orders/purchase-orders.service';
+import type { UpdatePurchaseOrderDto } from '../purchase-orders/purchase-orders.controller';
 
 const run = pgAvailable ? describe : describe.skip;
 
@@ -67,7 +68,7 @@ run('receiving a purchase order', () => {
     };
   };
   const delivery = (quantity: number) => ({ requestId: randomUUID(), lines: [{ productId: 'p1', quantity }] });
-  const edit = { items: [{ productId: 'p1', quantity: 10, unitCost: 10 }] };
+  const edit = { items: [{ productId: 'p1', quantity: 10, unitCost: 10 }] } as UpdatePurchaseOrderDto;
 
   it('takes a delivery once, sent again or at the same moment', () =>
     inStore(async () => {

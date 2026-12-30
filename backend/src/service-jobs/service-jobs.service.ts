@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { NumberingService } from '../common/numbering.service';
+import type { ServiceJobDto, ServiceJobUpdateDto } from './service-jobs.controller';
 
 @Injectable()
 export class ServiceJobsService {
@@ -51,7 +52,7 @@ export class ServiceJobsService {
     return job;
   }
 
-  async create(userId: string, dto: any) {
+  async create(userId: string, dto: ServiceJobDto) {
     const number = await this.numbering.next('JOB');
     const job = await this.prisma.serviceJob.create({
       data: {
@@ -69,7 +70,7 @@ export class ServiceJobsService {
     return job;
   }
 
-  async update(userId: string, id: string, dto: any) {
+  async update(userId: string, id: string, dto: ServiceJobUpdateDto) {
     const completing = dto.status === 'COMPLETED';
     const job = await this.prisma.serviceJob.update({
       where: { id },

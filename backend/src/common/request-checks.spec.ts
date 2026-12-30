@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { readdirSync } from 'fs';
+import { readdirSync, readFileSync } from 'fs';
 import { join, relative } from 'path';
 import { ValidationPipe } from '@nestjs/common';
 import { ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
@@ -24,15 +24,15 @@ const UNCHECKED = new Set([
 
 const SRC = join(__dirname, '..');
 
-function controllerFiles(dir: string): string[] {
+function filesEnding(suffix: string, dir = SRC): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
-    e.isDirectory() ? controllerFiles(join(dir, e.name)) : e.name.endsWith('.controller.ts') ? [join(dir, e.name)] : [],
+    e.isDirectory() ? filesEnding(suffix, join(dir, e.name)) : e.name.endsWith(suffix) ? [join(dir, e.name)] : [],
   );
 }
 
 /** Every handler that takes a whole request body, and the type it declares. */
 function bodies() {
-  return controllerFiles(SRC).flatMap((file) =>
+  return filesEnding('.controller.ts').flatMap((file) =>
     Object.values<any>(require(file))
       .filter((c) => typeof c === 'function' && Reflect.hasMetadata('path', c))
       .flatMap((controller) =>
@@ -59,6 +59,17 @@ describe('request bodies are checked', () => {
     const all = bodies();
     expect(all.length).toBeGreaterThan(40);
     expect(all.filter((b) => !hasRules(b.type) && !UNCHECKED.has(b.name)).map((b) => `${b.name} (${b.file})`)).toEqual([]);
+  });
+
+  // A service that accepts `any` lets a misspelt or wrongly typed field reach the database unnoticed.
+  it('no service takes a request as `any`', () => {
+    const loose = filesEnding('.service.ts').flatMap((file) =>
+      readFileSync(file, 'utf8')
+        .split('\n')
+        .filter((line) => /\b(dto|data|body|input|payload)\??: *(Partial<)?any\b/.test(line))
+        .map((line) => `${relative(SRC, file)}: ${line.trim()}`),
+    );
+    expect(loose).toEqual([]);
   });
 
   const pipe = new ValidationPipe(VALIDATION_OPTIONS);

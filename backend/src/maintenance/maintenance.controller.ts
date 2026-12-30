@@ -2,8 +2,9 @@ import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestj
 import { IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString } from 'class-validator';
 import { MaintenanceService } from './maintenance.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
+import { ContractStatus } from '@prisma/client';
 
-class ContractDto {
+export class ContractDto {
   @IsString()
   installationId: string;
 
@@ -30,7 +31,7 @@ class ContractDto {
   notes?: string;
 }
 
-class ContractUpdateDto extends ContractDto {
+export class ContractUpdateDto extends ContractDto {
   @IsOptional()
   @IsString()
   declare installationId: string;
@@ -45,7 +46,7 @@ class ContractUpdateDto extends ContractDto {
 
   @IsOptional()
   @IsIn(['ACTIVE', 'EXPIRED', 'CANCELLED'])
-  status?: string;
+  status?: ContractStatus;
 }
 
 class VisitDto {

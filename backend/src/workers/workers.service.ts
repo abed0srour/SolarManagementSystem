@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { round2 } from '../common/calc';
 import { isUnused, SafeDeleteResult, UsageReport, usedBy } from '../common/safe-delete';
+import type { AttendanceDto, UpdateWorkerDto, WorkerDto } from './workers.controller';
 
 /** Midnight local, so a date compares cleanly against a `@db.Date` column. */
 function dayOnly(value: string | Date): Date {
@@ -55,7 +56,7 @@ export class WorkersService {
     return `W-${String(n).padStart(3, '0')}`;
   }
 
-  async create(userId: string, data: any) {
+  async create(userId: string, data: WorkerDto) {
     const worker = await this.prisma.worker.create({
       data: {
         code: data.code?.trim() || (await this.nextCode()),
@@ -77,7 +78,7 @@ export class WorkersService {
     return worker;
   }
 
-  async update(userId: string, id: string, data: any) {
+  async update(userId: string, id: string, data: UpdateWorkerDto) {
     const worker = await this.prisma.worker.update({
       where: { id },
       data: { ...data, hiredOn: data.hiredOn ? new Date(data.hiredOn) : undefined },
@@ -145,7 +146,7 @@ export class WorkersService {
    * Upsert on the `[workerId, date]` pair: logging the same day twice fixes the
    * entry instead of creating a duplicate that would be paid twice.
    */
-  async logAttendance(userId: string, workerId: string, data: any) {
+  async logAttendance(userId: string, workerId: string, data: AttendanceDto) {
     const worker = await this.prisma.worker.findUnique({ where: { id: workerId } });
     if (!worker) throw new NotFoundException('Worker not found');
     if (!data.date) throw new BadRequestException('A date is required');

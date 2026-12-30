@@ -3,8 +3,9 @@ import { Type } from 'class-transformer';
 import { IsArray, IsIn, IsInt, IsNumber, IsOptional, IsString, ValidateNested } from 'class-validator';
 import { InstallationsService } from './installations.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
+import { InstallationStatus, SystemType } from '@prisma/client';
 
-class InstallationDto {
+export class InstallationDto {
   @IsString()
   clientId: string;
 
@@ -14,7 +15,7 @@ class InstallationDto {
 
   @IsOptional()
   @IsIn(['ON_GRID', 'OFF_GRID', 'HYBRID'])
-  systemType?: string;
+  systemType?: SystemType;
 
   @IsOptional()
   @IsString()
@@ -57,17 +58,17 @@ class InstallationDto {
   notes?: string;
 }
 
-class InstallationUpdateDto extends InstallationDto {
+export class InstallationUpdateDto extends InstallationDto {
   @IsOptional()
   @IsString()
   declare clientId: string;
 
   @IsOptional()
   @IsIn(['SURVEY', 'DESIGN', 'APPROVED', 'INSTALLING', 'COMMISSIONED', 'ACTIVE', 'ON_HOLD', 'CANCELLED'])
-  status?: string;
+  status?: InstallationStatus;
 }
 
-class ReadingDto {
+export class ReadingDto {
   @IsString()
   readingDate: string;
 

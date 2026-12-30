@@ -4,7 +4,7 @@ import { IsArray, IsEmail, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsStrin
 import { SuppliersService } from './suppliers.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
 
-class SupplierDto {
+export class SupplierDto {
   @IsString()
   @MinLength(1)
   name: string;
@@ -77,7 +77,7 @@ class SupplierReturnUpdateDto {
 }
 
 /** An edit may send any part of the record, and is checked like a new one. */
-class UpdateSupplierDto extends PartialType(SupplierDto, { skipNullProperties: false }) {
+export class UpdateSupplierDto extends PartialType(SupplierDto, { skipNullProperties: false }) {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;

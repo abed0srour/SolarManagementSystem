@@ -6,14 +6,15 @@ import { QuotationsService } from './quotations.service';
 import { InvoicePdfService } from '../invoices/invoice-pdf.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
 import { LineItemDto } from '../common/line-item.dto';
+import { DiscountType, QuotationStatus } from '@prisma/client';
 
-class QuotationDto {
+export class QuotationDto {
   @IsString()
   clientId: string;
 
   @IsOptional()
   @IsIn(['DRAFT', 'SENT', 'ACCEPTED', 'EXPIRED', 'CANCELLED'])
-  status?: string;
+  status?: QuotationStatus;
 
   @IsOptional()
   @IsString()
@@ -21,7 +22,7 @@ class QuotationDto {
 
   @IsOptional()
   @IsIn(['PERCENT', 'FIXED'])
-  discountType?: string;
+  discountType?: DiscountType;
 
   @IsOptional()
   @IsNumber()
@@ -37,7 +38,7 @@ class QuotationDto {
   items: LineItemDto[];
 }
 
-class UpdateQuotationDto extends QuotationDto {
+export class UpdateQuotationDto extends QuotationDto {
   @IsOptional()
   @IsString()
   declare clientId: string;

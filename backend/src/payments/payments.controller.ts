@@ -4,15 +4,16 @@ import { IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Min } from 'class-
 import { PaymentsService } from './payments.service';
 import { InvoicePdfService } from '../invoices/invoice-pdf.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
+import { PaymentDirection, PaymentMethod } from '@prisma/client';
 
-class PaymentDto {
+export class PaymentDto {
   /** Sent again unchanged on a retry, so the payment is recorded once. */
   @IsOptional()
   @IsUUID()
   requestId?: string;
 
   @IsIn(['INCOMING', 'OUTGOING'])
-  direction: string;
+  direction: PaymentDirection;
 
   @IsOptional()
   @IsString()
@@ -42,7 +43,7 @@ class PaymentDto {
   scheduleId?: string;
 
   @IsIn(['CASH', 'WHISH', 'OMT', 'STORE_CREDIT'])
-  method: string;
+  method: PaymentMethod;
 
   @IsNumber()
   @Min(0.01)

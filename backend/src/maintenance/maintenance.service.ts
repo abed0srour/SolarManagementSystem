@@ -6,6 +6,7 @@ import { AuditService } from '../common/audit.service';
 import { NumberingService } from '../common/numbering.service';
 import { TenantSweepService } from '../common/tenant-sweep.service';
 import { isDesktop } from '../common/runtime';
+import type { ContractDto, ContractUpdateDto } from './maintenance.controller';
 
 @Injectable()
 export class MaintenanceService {
@@ -45,7 +46,7 @@ export class MaintenanceService {
       .then(async (items) => ({ items, total: await totalPromise, page, pageSize }));
   }
 
-  async create(userId: string, dto: any) {
+  async create(userId: string, dto: ContractDto) {
     const number = await this.numbering.next('CONTRACT');
     const startDate = new Date(dto.startDate);
     const visitsPerYear = dto.visitsPerYear ?? 2;
@@ -68,7 +69,7 @@ export class MaintenanceService {
     return contract;
   }
 
-  async update(userId: string, id: string, dto: any) {
+  async update(userId: string, id: string, dto: ContractUpdateDto) {
     const contract = await this.prisma.maintenanceContract.update({
       where: { id },
       data: {

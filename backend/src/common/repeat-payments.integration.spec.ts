@@ -73,7 +73,7 @@ run('a payment sent twice', () => {
   it('records one part payment on an invoice, sent again or at the same moment', () =>
     inStore(async () => {
       await invoice('rp-inv', 100);
-      const dto = { requestId: randomUUID(), direction: 'INCOMING', invoiceId: 'rp-inv', method: 'CASH', amount: 40 };
+      const dto = { requestId: randomUUID(), direction: 'INCOMING' as const, invoiceId: 'rp-inv', method: 'CASH' as const, amount: 40 };
       const [a, b] = await Promise.all([payments.create('u1', dto), payments.create('u1', dto)]);
       const c = await payments.create('u1', dto);
       expect([b.id, c.id]).toEqual([a.id, a.id]);
@@ -91,7 +91,7 @@ run('a payment sent twice', () => {
       });
       await invoice('dep', 30, 'rp-so');
       await invoice('rest', 70, 'rp-so');
-      const dto = { requestId: randomUUID(), method: 'CASH', amount: 50 };
+      const dto = { requestId: randomUUID(), method: 'CASH' as const, amount: 50 };
       await Promise.all([salesOrders.pay('u1', 'rp-so', dto), salesOrders.pay('u1', 'rp-so', dto)]);
       await salesOrders.pay('u1', 'rp-so', dto);
       expect((await paid({ invoice: { salesOrderId: 'rp-so' } })).sort()).toEqual([20, 30]);

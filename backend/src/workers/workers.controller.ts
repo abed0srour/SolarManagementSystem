@@ -2,30 +2,31 @@ import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestj
 import { IsIn, IsNumber, IsOptional, IsString, Min, MinLength } from 'class-validator';
 import { WorkersService } from './workers.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
+import { AttendanceStatus, PayBasis, PayPeriod } from '@prisma/client';
 
-class WorkerDto {
+export class WorkerDto {
   @IsOptional() @IsString() code?: string;
   @IsString() @MinLength(1) name: string;
   @IsOptional() @IsString() phone?: string;
   @IsOptional() @IsString() email?: string;
   @IsOptional() @IsString() jobTitle?: string;
-  @IsOptional() @IsIn(['DAILY', 'HOURLY']) payBasis?: string;
+  @IsOptional() @IsIn(['DAILY', 'HOURLY']) payBasis?: PayBasis;
   @IsOptional() @IsNumber() @Min(0) dailyRate?: number;
   @IsOptional() @IsNumber() @Min(0) hourlyRate?: number;
   @IsOptional() @IsNumber() @Min(0) expectedHoursPerDay?: number;
   @IsOptional() @IsNumber() @Min(0) lateDeductionPerHour?: number;
-  @IsOptional() @IsIn(['WEEKLY', 'MONTHLY']) payPeriod?: string;
+  @IsOptional() @IsIn(['WEEKLY', 'MONTHLY']) payPeriod?: PayPeriod;
   @IsOptional() @IsString() hiredOn?: string;
   @IsOptional() @IsString() notes?: string;
 }
 
-class UpdateWorkerDto extends WorkerDto {
+export class UpdateWorkerDto extends WorkerDto {
   @IsOptional() @IsString() declare name: string;
 }
 
-class AttendanceDto {
+export class AttendanceDto {
   @IsString() date: string;
-  @IsOptional() @IsIn(['PRESENT', 'ABSENT', 'LEAVE', 'HOLIDAY']) status?: string;
+  @IsOptional() @IsIn(['PRESENT', 'ABSENT', 'LEAVE', 'HOLIDAY']) status?: AttendanceStatus;
   @IsOptional() @IsNumber() @Min(0) hoursWorked?: number;
   @IsOptional() @IsNumber() @Min(0) lateHours?: number;
   @IsOptional() @IsNumber() bonus?: number;

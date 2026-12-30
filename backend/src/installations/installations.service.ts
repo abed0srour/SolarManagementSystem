@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { NumberingService } from '../common/numbering.service';
 import { round2 } from '../common/calc';
+import type { InstallationDto, InstallationUpdateDto, ReadingDto } from './installations.controller';
 
 /** kg of CO2 avoided per kWh of solar production (regional grid/diesel mix). */
 const CO2_KG_PER_KWH = 0.7;
@@ -76,7 +77,7 @@ export class InstallationsService {
     };
   }
 
-  async create(userId: string, dto: any) {
+  async create(userId: string, dto: InstallationDto) {
     const number = await this.numbering.next('INSTALLATION');
     const inst = await this.prisma.installation.create({
       data: {
@@ -101,7 +102,7 @@ export class InstallationsService {
     return inst;
   }
 
-  async update(userId: string, id: string, dto: any) {
+  async update(userId: string, id: string, dto: InstallationUpdateDto) {
     const existing = await this.prisma.installation.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Installation not found');
     const data: Prisma.InstallationUpdateInput = {
@@ -121,7 +122,7 @@ export class InstallationsService {
       notes: dto.notes,
     };
     if (dto.status === 'INSTALLING' && !existing.installedAt) data.installedAt = new Date();
-    if (['COMMISSIONED', 'ACTIVE'].includes(dto.status) && !existing.commissionedAt) data.commissionedAt = new Date();
+    if (dto.status && ['COMMISSIONED', 'ACTIVE'].includes(dto.status) && !existing.commissionedAt) data.commissionedAt = new Date();
     const inst = await this.prisma.installation.update({ where: { id }, data });
     await this.audit.log(userId, 'UPDATE', 'Installation', id, dto);
     return inst;
@@ -168,7 +169,7 @@ export class InstallationsService {
       .then(async (items) => ({ items, total: await totalPromise, page, pageSize }));
   }
 
-  async upsertReading(userId: string, installationId: string, dto: any) {
+  async upsertReading(userId: string, installationId: string, dto: ReadingDto) {
     const readingDate = new Date(dto.readingDate);
     const reading = await this.prisma.energyReading.upsert({
       where: { installationId_readingDate: { installationId, readingDate } },
@@ -186,7 +187,7 @@ export class InstallationsService {
     return reading;
   }
 
-  async bulkReadings(userId: string, installationId: string, rows: any[]) {
+  async bulkReadings(userId: string, installationId: string, rows: ReadingDto[]) {
     let count = 0;
     for (const dto of rows) {
       await this.upsertReading(userId, installationId, dto);

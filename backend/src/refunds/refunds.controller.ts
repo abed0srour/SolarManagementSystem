@@ -3,6 +3,7 @@ import { Type } from 'class-transformer';
 import { IsArray, IsIn, IsInt, IsNumber, IsOptional, IsString, Min, ValidateNested } from 'class-validator';
 import { canDecideRefunds, RefundsService } from './refunds.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
+import { ItemCondition, RefundMethod, RefundReason } from '@prisma/client';
 
 class ReturnItemDto {
   /** Absent for a custom item, which `description` names instead. */
@@ -24,24 +25,24 @@ class ReturnItemDto {
 
   @IsOptional()
   @IsIn(['RESELLABLE', 'DAMAGED'])
-  condition?: string;
+  condition?: ItemCondition;
 
   @IsOptional()
   @IsArray()
   serialNumbers?: string[];
 }
 
-class RefundFromOrderDto {
+export class RefundFromOrderDto {
   @IsString()
   salesOrderId: string;
 
   @IsOptional()
   @IsIn(['DEFECTIVE', 'WRONG_ITEM', 'CHANGE_OF_MIND', 'OTHER'])
-  reason?: string;
+  reason?: RefundReason;
 
   @IsOptional()
   @IsIn(['CASH', 'STORE_CREDIT', 'EXCHANGE', 'SPLIT'])
-  method?: string;
+  method?: RefundMethod;
 
   /** With SPLIT: how much of what is handed back should be store credit. */
   @IsOptional()
@@ -59,17 +60,17 @@ class RefundFromOrderDto {
   items: ReturnItemDto[];
 }
 
-class RefundDto {
+export class RefundDto {
   @IsString()
   invoiceId: string;
 
   @IsOptional()
   @IsIn(['DEFECTIVE', 'WRONG_ITEM', 'CHANGE_OF_MIND', 'OTHER'])
-  reason?: string;
+  reason?: RefundReason;
 
   @IsOptional()
   @IsIn(['CASH', 'STORE_CREDIT', 'EXCHANGE', 'SPLIT'])
-  method?: string;
+  method?: RefundMethod;
 
   /** With SPLIT: how much of what is handed back should be store credit. */
   @IsOptional()

@@ -65,7 +65,7 @@ class UpdateCategoryDto extends PartialType(CategoryDto, { skipNullProperties: f
 
 class UpdateSubCategoryDto extends PartialType(SubCategoryDto, { skipNullProperties: false }) {}
 
-class UpdateAttributeDto extends PartialType(AttributeDto, { skipNullProperties: false }) {}
+export class UpdateAttributeDto extends PartialType(AttributeDto, { skipNullProperties: false }) {}
 
 @Controller('categories')
 export class CategoriesController {

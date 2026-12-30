@@ -1,5 +1,5 @@
 ﻿import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, StoreCreditSource } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { NumberingService } from '../common/numbering.service';
@@ -9,6 +9,17 @@ import { round2 } from '../common/calc';
 import { assertSameRequest, paymentPartId, recordOnce } from '../common/repeat-payment';
 import { completedRefunds } from '../common/refund-cash';
 import { moveStoreCredit } from '../common/store-credit';
+import type { PaymentDto } from './payments.controller';
+
+/**
+ * A payment as the services write it: the request, plus what only the server may
+ * set. Validation strips these three from anything a browser sends.
+ */
+export type PaymentInput = PaymentDto & {
+  id?: string;
+  creditSource?: StoreCreditSource;
+  salesOrderId?: string | null;
+};
 
 @Injectable()
 export class PaymentsService {
@@ -109,7 +120,7 @@ export class PaymentsService {
    * settles a purchase; the other direction gives back, so it is limited to
    * what has been paid.
    */
-  private assertFits(invoice: { type: string; total: any; paidAmount: any; exchangeRate?: any }, dto: any, refunded = 0) {
+  private assertFits(invoice: { type: string; total: any; paidAmount: any; exchangeRate?: any }, dto: Pick<PaymentInput, 'direction' | 'amount' | 'exchangeRate'>, refunded = 0) {
     const value = round2((Number(dto.amount) * Number(dto.exchangeRate ?? 1)) / Number(invoice.exchangeRate || 1));
     const settles = dto.direction === (invoice.type === 'PURCHASE' ? 'OUTGOING' : 'INCOMING');
     // What a completed refund took back is no longer owed.
@@ -124,7 +135,7 @@ export class PaymentsService {
       );
   }
 
-  async create(userId: string, dto: any) {
+  async create(userId: string, dto: PaymentDto) {
     return recordOnce(
       () => this.repeatOf(dto),
       async () => {
@@ -140,7 +151,7 @@ export class PaymentsService {
    * the person confirmed should become the client's store credit. It is recorded
    * as a payment of its own, so the cash is counted once.
    */
-  private async createWithExtra(tx: Prisma.TransactionClient, userId: string, dto: any) {
+  private async createWithExtra(tx: Prisma.TransactionClient, userId: string, dto: PaymentDto) {
     const extra = round2(dto.creditExtra ?? 0);
     if (!extra) return [await this.createIn(tx, userId, { ...dto, id: dto.requestId })];
     if (!dto.invoiceId || dto.direction !== 'INCOMING' || dto.method === 'STORE_CREDIT') {
@@ -172,7 +183,7 @@ export class PaymentsService {
   }
 
   /** The payment this request already made, if it is a retry. */
-  private async repeatOf(dto: any) {
+  private async repeatOf(dto: PaymentDto) {
     if (!dto.requestId) return null;
     const p = await this.prisma.payment.findUnique({ where: { id: dto.requestId } });
     if (!p) return null;
@@ -193,7 +204,7 @@ export class PaymentsService {
   }
 
   /** Record a payment as part of the caller's transaction. Every query goes through `tx`. */
-  async createIn(tx: Prisma.TransactionClient, userId: string, dto: any) {
+  async createIn(tx: Prisma.TransactionClient, userId: string, dto: PaymentInput) {
     if (dto.amount <= 0) throw new BadRequestException('Amount must be positive');
 
     /*

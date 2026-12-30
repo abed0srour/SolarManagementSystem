@@ -2,6 +2,7 @@
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { isUnused, SafeDeleteResult, UsageReport, usedBy } from '../common/safe-delete';
+import type { UpdateAttributeDto } from './categories.controller';
 
 @Injectable()
 export class CategoriesService {
@@ -160,7 +161,7 @@ export class CategoriesService {
     return attr;
   }
 
-  async updateAttribute(userId: string, id: string, data: any) {
+  async updateAttribute(userId: string, id: string, data: UpdateAttributeDto) {
     const attr = await this.prisma.attributeDefinition.update({ where: { id }, data });
     await this.audit.log(userId, 'UPDATE', 'AttributeDefinition', id, data);
     return attr;

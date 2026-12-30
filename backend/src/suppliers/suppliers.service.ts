@@ -6,6 +6,7 @@ import { NumberingService } from '../common/numbering.service';
 import { isUnused, SafeDeleteResult, UsageReport, usedBy } from '../common/safe-delete';
 import { round2 } from '../common/calc';
 import { dateRange, dateWhere } from '../common/date-range';
+import type { SupplierDto, UpdateSupplierDto } from './suppliers.controller';
 
 /** What a supplier account adds up to. All figures are money, never counts. */
 export interface SupplierAccount {
@@ -558,13 +559,13 @@ export class SuppliersService {
     return entries.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }
 
-  async create(userId: string, data: any) {
+  async create(userId: string, data: SupplierDto) {
     const supplier = await this.prisma.supplier.create({ data });
     await this.audit.log(userId, 'CREATE', 'Supplier', supplier.id, { name: supplier.name });
     return supplier;
   }
 
-  async update(userId: string, id: string, data: any) {
+  async update(userId: string, id: string, data: UpdateSupplierDto) {
     const supplier = await this.prisma.supplier.update({ where: { id }, data });
     await this.audit.log(userId, 'UPDATE', 'Supplier', id);
     return supplier;

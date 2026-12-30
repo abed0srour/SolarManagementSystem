@@ -5,6 +5,7 @@ import { IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID
 import { PurchaseOrdersService } from './purchase-orders.service';
 import { InvoicePdfService } from '../invoices/invoice-pdf.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
+import { PurchaseOrderStatus } from '@prisma/client';
 
 class PoItemDto {
   @IsString()
@@ -19,7 +20,7 @@ class PoItemDto {
   unitCost: number;
 }
 
-class PurchaseOrderDto {
+export class PurchaseOrderDto {
   @IsString()
   supplierId: string;
 
@@ -28,7 +29,7 @@ class PurchaseOrderDto {
 
   @IsOptional()
   @IsIn(['DRAFT', 'SENT'])
-  status?: string;
+  status?: PurchaseOrderStatus;
 
   @IsOptional()
   @IsString()
@@ -61,7 +62,7 @@ class PurchaseOrderDto {
   items: PoItemDto[];
 }
 
-class UpdatePurchaseOrderDto extends PurchaseOrderDto {
+export class UpdatePurchaseOrderDto extends PurchaseOrderDto {
   @IsOptional()
   @IsString()
   declare supplierId: string;

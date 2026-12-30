@@ -2,8 +2,9 @@
 import { IsIn, IsInt, IsOptional, IsString } from 'class-validator';
 import { ServiceJobsService } from './service-jobs.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
+import { ServiceJobStatus, ServiceJobType } from '@prisma/client';
 
-class ServiceJobDto {
+export class ServiceJobDto {
   @IsString()
   clientId: string;
 
@@ -13,7 +14,7 @@ class ServiceJobDto {
 
   @IsOptional()
   @IsIn(['INSTALLATION', 'MAINTENANCE', 'SURVEY', 'REPAIR'])
-  type?: string;
+  type?: ServiceJobType;
 
   @IsOptional()
   @IsString()
@@ -28,14 +29,14 @@ class ServiceJobDto {
   notes?: string;
 }
 
-class ServiceJobUpdateDto extends ServiceJobDto {
+export class ServiceJobUpdateDto extends ServiceJobDto {
   @IsOptional()
   @IsString()
   declare clientId: string;
 
   @IsOptional()
   @IsIn(['SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'])
-  status?: string;
+  status?: ServiceJobStatus;
 }
 
 @Controller('service-jobs')

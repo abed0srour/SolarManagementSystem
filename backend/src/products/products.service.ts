@@ -6,6 +6,7 @@ import { AuditService } from '../common/audit.service';
 import { isUnused, SafeDeleteResult, UsageReport, usedBy } from '../common/safe-delete';
 import { requireTenantId } from '../common/tenant-context';
 import { buildSkuPrefix, formatSku, nextSkuSequence } from './sku';
+import type { CreateProductDto, UpdateProductDto } from './products.controller';
 
 @Injectable()
 export class ProductsService {
@@ -145,7 +146,7 @@ export class ProductsService {
     };
   }
 
-  async create(userId: string, data: any) {
+  async create(userId: string, data: CreateProductDto) {
     const isService = data.isService ?? false;
     if (!isService && !data.subCategoryId) {
       throw new BadRequestException('Pick a sub-category, or mark this as a service');
@@ -171,7 +172,8 @@ export class ProductsService {
               name: data.name,
               brand: data.brand,
               model: data.model,
-              subCategoryId: data.subCategoryId,
+              // Required for anything but a service, as checked above.
+              subCategoryId: data.subCategoryId!,
               attributes: data.attributes ?? {},
               costPrice,
               salePrice: data.salePrice,
@@ -207,7 +209,7 @@ export class ProductsService {
     return product;
   }
 
-  async update(userId: string, id: string, data: any) {
+  async update(userId: string, id: string, data: UpdateProductDto) {
     const existing = await this.prisma.product.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Product not found');
 

@@ -10,6 +10,7 @@ import { applyWeightedAverageCost } from '../common/costing';
 import { isFullyReceived, receiptDiscrepancies, statusChangeBlocker } from '../common/receiving';
 import { isUnused, SafeDeleteResult, UsageReport, usedBy } from '../common/safe-delete';
 import { assertSameRequest, recordOnce } from '../common/repeat-payment';
+import type { PurchaseOrderDto, UpdatePurchaseOrderDto } from './purchase-orders.controller';
 
 /**
  * Money left stranded by re-pricing an order below what has been paid on it.
@@ -213,7 +214,7 @@ export class PurchaseOrdersService {
     };
   }
 
-  async create(userId: string, dto: any) {
+  async create(userId: string, dto: PurchaseOrderDto) {
     let warehouseId = dto.warehouseId;
     if (!warehouseId) {
       const warehouses = await this.prisma.warehouse.findMany({ select: { id: true } });
@@ -258,7 +259,7 @@ export class PurchaseOrdersService {
     return po;
   }
 
-  async update(userId: string, id: string, dto: any) {
+  async update(userId: string, id: string, dto: UpdatePurchaseOrderDto) {
     const po = await this.prisma.$transaction(async (tx) => {
       const existing = await this.lockOrder(tx, id);
       if (!['DRAFT', 'SENT'].includes(existing.status) || this.hasReceipts(existing))

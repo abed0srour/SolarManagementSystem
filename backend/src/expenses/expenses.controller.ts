@@ -2,13 +2,14 @@ import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestj
 import { IsIn, IsNumber, IsOptional, IsString } from 'class-validator';
 import { ExpensesService } from './expenses.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
+import { ExpenseCategory, PaymentMethod } from '@prisma/client';
 
 const CATEGORIES = ['RENT', 'SALARIES', 'UTILITIES', 'TRANSPORT', 'MARKETING', 'EQUIPMENT', 'MAINTENANCE', 'OTHER'];
 const METHODS = ['CASH', 'WHISH', 'OMT'];
 
-class ExpenseDto {
+export class ExpenseDto {
   @IsIn(CATEGORIES)
-  category: string;
+  category: ExpenseCategory;
 
   @IsString()
   description: string;
@@ -30,7 +31,7 @@ class ExpenseDto {
 
   @IsOptional()
   @IsIn(METHODS)
-  paymentMethod?: string;
+  paymentMethod?: PaymentMethod;
 
   @IsOptional()
   @IsString()
@@ -41,10 +42,10 @@ class ExpenseDto {
   notes?: string;
 }
 
-class ExpenseUpdateDto extends ExpenseDto {
+export class ExpenseUpdateDto extends ExpenseDto {
   @IsOptional()
   @IsIn(CATEGORIES)
-  declare category: string;
+  declare category: ExpenseCategory;
 
   @IsOptional()
   @IsString()

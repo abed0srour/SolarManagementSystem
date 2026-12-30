@@ -9,6 +9,7 @@ import { round2 } from '../common/calc';
 import { refundSplit } from '../common/refund-cash';
 import { moveStoreCredit } from '../common/store-credit';
 import { bundleLines, bundleParts, withPieceQuantities } from '../common/composite-items';
+import type { RefundDto, RefundFromOrderDto } from './refunds.controller';
 
 /** Roles that may say yes or no to a refund, or take one off the books. */
 export const canDecideRefunds = (role: string) => role === 'ADMIN' || role === 'MANAGER';
@@ -81,7 +82,7 @@ export class RefundsService {
    * steps. Anyone else only raises it: it waits as PENDING, and nothing moves
    * until it is approved.
    */
-  async createFromOrder(userId: string, role: string, dto: any) {
+  async createFromOrder(userId: string, role: string, dto: RefundFromOrderDto) {
     const so = await this.prisma.salesOrder.findUnique({ relationLoadStrategy: 'join',
       where: { id: dto.salesOrderId },
       include: { invoices: { where: { deletedAt: null, status: { not: 'CANCELLED' } } } },
@@ -142,7 +143,7 @@ export class RefundsService {
     return r;
   }
 
-  async create(userId: string, dto: any) {
+  async create(userId: string, dto: RefundDto) {
     const invoice = await this.prisma.invoice.findUnique({ relationLoadStrategy: 'join',
       where: { id: dto.invoiceId },
       include: {
@@ -191,7 +192,7 @@ export class RefundsService {
       }
 
       const parts = isBundle
-        ? bundleParts(invoice.items, item.description, requested - item.quantity + alreadyReturned, item.quantity)
+        ? bundleParts(invoice.items, item.description!, requested - item.quantity + alreadyReturned, item.quantity)
         : null;
       if (parts) {
         const cost = [...parts.values()].reduce((s, p) => s + p.costPrice * p.quantity, 0);
@@ -228,7 +229,7 @@ export class RefundsService {
       }
     }
 
-    const totalAmount = round2(dto.items.reduce((s: number, i: any) => s + i.quantity * i.unitPrice, 0));
+    const totalAmount = round2(dto.items.reduce((s, i) => s + i.quantity * i.unitPrice, 0));
     const split = dto.method === 'SPLIT' ? round2(dto.creditAmount ?? 0) : 0;
     if (dto.method === 'SPLIT' && !(split > 0 && split < totalAmount)) {
       throw new BadRequestException(`Choose how much of the ${totalAmount.toFixed(2)} goes to store credit`);
@@ -247,7 +248,7 @@ export class RefundsService {
         notes: dto.notes,
         createdById: userId,
         items: {
-          create: dto.items.map((i: any) => ({
+          create: dto.items.map((i) => ({
             productId: i.productId ?? null,
             description: i.productId ? null : i.description,
             costPrice: i.productId

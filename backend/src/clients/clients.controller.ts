@@ -15,6 +15,7 @@ import {
 import type { Response } from 'express';
 import { ClientsService } from './clients.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
+import { ClientTier, ClientType } from '@prisma/client';
 
 class AddressDto {
   @IsOptional()
@@ -38,18 +39,18 @@ class AddressDto {
   isInstallation?: boolean;
 }
 
-class ClientDto {
+export class ClientDto {
   @IsString()
   @MinLength(1)
   name: string;
 
   @IsOptional()
   @IsIn(['INDIVIDUAL', 'BUSINESS'])
-  type?: string;
+  type?: ClientType;
 
   @IsOptional()
   @IsIn(['RETAIL', 'WHOLESALE', 'INSTALLER'])
-  tier?: string;
+  tier?: ClientTier;
 
   @IsOptional()
   @IsEmail()
@@ -83,7 +84,7 @@ class ClientDto {
 }
 
 /** An edit may send any part of the record, and is checked like a new one. */
-class UpdateClientDto extends PartialType(ClientDto, { skipNullProperties: false }) {}
+export class UpdateClientDto extends PartialType(ClientDto, { skipNullProperties: false }) {}
 
 @Controller('clients')
 export class ClientsController {

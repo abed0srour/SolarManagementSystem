@@ -1,10 +1,11 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, DiscountType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { NumberingService } from '../common/numbering.service';
 import { calcDocTotals, calcLine, round2 } from '../common/calc';
 import { buildCompositeItems, writeSubItems } from '../common/composite-items';
+import type { InvoiceDto } from './invoices.controller';
 
 /** The warranty dates a unit gets when sold on `issueDate`. */
 function warrantyFrom(issueDate: Date, product: { warrantyMonths: number | null; performanceWarrantyMonths: number | null }) {
@@ -21,6 +22,16 @@ function warrantyFrom(issueDate: Date, product: { warrantyMonths: number | null;
     performanceWarrantyEndDate: addMonths(product.performanceWarrantyMonths),
   };
 }
+
+/**
+ * An invoice as the services write it: the request, plus what only the server
+ * sets when it turns a sales order into one.
+ */
+export type InvoiceInput = Omit<InvoiceDto, 'discountType' | 'items'> & {
+  discountType?: DiscountType | null;
+  showSubItemsOnInvoice?: boolean;
+  items: (InvoiceDto['items'][number] & { _sourceItemId?: string })[];
+};
 
 @Injectable()
 export class InvoicesService {
@@ -99,7 +110,7 @@ export class InvoicesService {
    * Create an invoice. For SALE invoices items carry a price snapshot; optional serialNumbers
    * per item link units and start their warranty clock.
    */
-  async create(userId: string, dto: any) {
+  async create(userId: string, dto: InvoiceDto) {
     const invoice = await this.prisma.$transaction((tx) => this.createIn(tx, userId, dto));
     await this.logCreated(userId, invoice);
     return this.findOne(invoice.id);
@@ -117,7 +128,7 @@ export class InvoicesService {
    * connection per instance, so a query made beside the transaction would wait
    * for the transaction to end while the transaction waits for it.
    */
-  async createIn(tx: Prisma.TransactionClient, userId: string, dto: any) {
+  async createIn(tx: Prisma.TransactionClient, userId: string, dto: InvoiceInput) {
     const isSale = (dto.type ?? 'SALE') === 'SALE';
     if (isSale && !dto.clientId) throw new BadRequestException('Sale invoices require a client');
     if (!isSale && !dto.supplierId) throw new BadRequestException('Purchase invoices require a supplier');
