@@ -62,7 +62,7 @@ export class NotificationsService {
    * goes low, is acknowledged, is restocked and later goes low again gets a
    * fresh notification, because the row was cleared in between.
    */
-  private async syncNotifications(
+  async syncNotifications(
     type: NotificationType,
     entity: string,
     active: { id: string; message: string }[],

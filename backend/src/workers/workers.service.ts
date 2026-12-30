@@ -45,35 +45,48 @@ export class WorkersService {
     return worker;
   }
 
-  /** Sequential staff code (W-001) so workers are identifiable without a UUID. */
+  /**
+   * Sequential staff code (W-001) so workers are identifiable without a UUID.
+   * One above the highest number in use, compared as numbers: as text, W-999
+   * sorts after W-1000. Codes typed by hand that are not numbers are ignored.
+   */
   private async nextCode(): Promise<string> {
-    const last = await this.prisma.worker.findFirst({
-      where: { code: { startsWith: 'W-' } },
-      orderBy: { code: 'desc' },
-      select: { code: true },
-    });
-    const n = last ? Number(last.code.slice(2)) + 1 : 1;
-    return `W-${String(n).padStart(3, '0')}`;
+    const rows = await this.prisma.worker.findMany({ where: { code: { startsWith: 'W-' } }, select: { code: true } });
+    const highest = rows.reduce((max, { code }) => Math.max(max, Number(/^W-(\d+)$/.exec(code)?.[1] ?? 0)), 0);
+    return `W-${String(highest + 1).padStart(3, '0')}`;
   }
 
   async create(userId: string, data: WorkerDto) {
-    const worker = await this.prisma.worker.create({
-      data: {
-        code: data.code?.trim() || (await this.nextCode()),
-        name: data.name,
-        phone: data.phone,
-        email: data.email,
-        jobTitle: data.jobTitle,
-        payBasis: data.payBasis ?? 'DAILY',
-        dailyRate: data.dailyRate ?? 0,
-        hourlyRate: data.hourlyRate ?? 0,
-        expectedHoursPerDay: data.expectedHoursPerDay ?? 8,
-        lateDeductionPerHour: data.lateDeductionPerHour ?? 0,
-        payPeriod: data.payPeriod ?? 'MONTHLY',
-        hiredOn: data.hiredOn ? new Date(data.hiredOn) : undefined,
-        notes: data.notes,
-      },
-    });
+    const typed = data.code?.trim();
+    const add = async () =>
+      this.prisma.worker.create({
+        data: {
+          code: typed || (await this.nextCode()),
+          name: data.name,
+          phone: data.phone,
+          email: data.email,
+          jobTitle: data.jobTitle,
+          payBasis: data.payBasis ?? 'DAILY',
+          dailyRate: data.dailyRate ?? 0,
+          hourlyRate: data.hourlyRate ?? 0,
+          expectedHoursPerDay: data.expectedHoursPerDay ?? 8,
+          lateDeductionPerHour: data.lateDeductionPerHour ?? 0,
+          payPeriod: data.payPeriod ?? 'MONTHLY',
+          hiredOn: data.hiredOn ? new Date(data.hiredOn) : undefined,
+          notes: data.notes,
+        },
+      });
+
+    let worker: Awaited<ReturnType<typeof add>> | undefined;
+    // Two people adding a worker at once can be given the same number; the
+    // second one takes the next. A code typed by hand is never changed.
+    for (let attempt = 1; !worker; attempt++) {
+      try {
+        worker = await add();
+      } catch (e) {
+        if (typed || attempt >= 5 || (e as { code?: string }).code !== 'P2002') throw e;
+      }
+    }
     await this.audit.log(userId, 'CREATE', 'Worker', worker.id, { name: worker.name, code: worker.code });
     return worker;
   }
