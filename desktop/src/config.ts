@@ -54,7 +54,7 @@ export function loadConfig(userDataDir: string, env: NodeJS.ProcessEnv, defaults
   };
   const cfg: DesktopConfig = {
     backendPort: port(env.DESKTOP_BACKEND_PORT, 4010),
-    pgPort: port(env.DESKTOP_PG_PORT, 54329),
+    pgPort: port(env.DESKTOP_PG_PORT, 15432),
     frontendUrl: '',
     frontendPort: port(env.DESKTOP_FRONTEND_PORT, 4011),
     serveFrontend: false,

@@ -8,7 +8,7 @@
  *   node desktop/scripts/soak-monitor.mjs --user-data-dir C:\solar-test --mark "wifi off"   write a phase marker
  *   node desktop/scripts/soak-monitor.mjs --user-data-dir C:\solar-test --report        summary + pass/fail checks
  *
- * Options: --interval <seconds> (default 300), --pg-port (54329), --backend-port (4010), --frontend-port (4011).
+ * Options: --interval <seconds> (default 300), --pg-port (read from the running database), --backend-port (4010), --frontend-port (4011).
  * Samples go to <user-data-dir>\soak-samples.jsonl (one JSON object per line).
  */
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
@@ -31,7 +31,14 @@ if (!dir) {
   console.error('Usage: node desktop/scripts/soak-monitor.mjs --user-data-dir <folder> [--once | --mark "text" | --report] [--interval 300]');
   process.exit(2);
 }
-const pgPort = Number(opt('pg-port', '54329'));
+const runningPort = () => {
+  try {
+    return readFileSync(join(dir, 'pgdata', 'postmaster.pid'), 'utf8').split('\n')[3].trim();
+  } catch {
+    return '15432';
+  }
+};
+const pgPort = Number(opt('pg-port', runningPort()));
 const backendPort = Number(opt('backend-port', '4010'));
 const frontendPort = Number(opt('frontend-port', '4011'));
 const intervalMs = Math.max(10, Number(opt('interval', '300'))) * 1000;

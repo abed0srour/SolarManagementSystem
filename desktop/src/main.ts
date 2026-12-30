@@ -164,7 +164,7 @@ async function boot() {
   controlToken = randomBytes(24).toString('hex');
 
   pg = new PostgresManager(process.env.DESKTOP_PG_BIN ?? join(ROOT, 'desktop', 'pgsql', 'bin'), join(userData, 'pgdata'), cfg.pgPort);
-  await pg.start();
+  await pg.start(log);
   await pg.migrate({ desktopSql: join(ROOT, 'desktop', 'sql'), supabaseMigrations: join(ROOT, 'supabase', 'migrations') }, log);
 
   backend = new Supervisor({

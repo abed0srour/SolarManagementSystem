@@ -1,9 +1,31 @@
 import { ChildProcess, execFileSync, spawn } from 'child_process';
 import { randomBytes } from 'crypto';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs';
+import { createServer } from 'net';
 import { dirname, join } from 'path';
 import { applyMigrations, collectMigrations } from './migrations';
 import { Client } from 'pg';
+
+/** The port if it can be listened on, otherwise null (in use, or reserved by Windows). */
+const tryPort = (port: number) =>
+  new Promise<number | null>((resolve) => {
+    const server = createServer();
+    server.once('error', () => resolve(null));
+    server.listen(port, '127.0.0.1', () => {
+      const got = (server.address() as { port: number }).port;
+      server.close(() => resolve(got));
+    });
+  });
+
+/**
+ * The preferred port, or another one Windows says is free. Windows reserves whole ranges of high ports for itself
+ * (Hyper-V, WSL), and which ones changes between restarts, so no fixed port is safe to insist on.
+ */
+export async function freePort(preferred: number): Promise<number> {
+  const port = (await tryPort(preferred)) ?? (await tryPort(0));
+  if (!port) throw new Error('No free port for the local database');
+  return port;
+}
 
 /**
  * Owns the bundled Postgres 17: first-run initdb, start/stop, and applying the
@@ -14,18 +36,26 @@ import { Client } from 'pg';
 export class PostgresManager {
   private proc: ChildProcess | null = null;
   private password = '';
+  private current: number;
 
   constructor(
     private readonly binDir: string,
     private readonly dataDir: string,
-    readonly port: number,
-  ) {}
+    private readonly preferredPort: number,
+  ) {
+    this.current = preferredPort;
+  }
+
+  /** The port the database is really on: settled by start(). */
+  get port() {
+    return this.current;
+  }
 
   get url() {
     return `postgresql://postgres:${encodeURIComponent(this.password)}@127.0.0.1:${this.port}/solar_store`;
   }
 
-  async start() {
+  async start(log?: (line: string) => void) {
     mkdirSync(this.dataDir, { recursive: true });
     const secretFile = this.dataDir + '.secret';
     if (!existsSync(join(this.dataDir, 'PG_VERSION'))) {
@@ -40,14 +70,41 @@ export class PostgresManager {
       this.password = readFileSync(secretFile, 'utf8').trim();
     }
 
+    if (await this.adoptRunning()) {
+      log?.(`the local database was still running, on port ${this.port}`);
+    } else {
+      this.current = await freePort(this.preferredPort);
+      if (this.current !== this.preferredPort) log?.(`port ${this.preferredPort} cannot be used; the local database is on port ${this.current}`);
+      this.spawnServer();
+    }
+    await this.waitReady();
+    await this.ensureDatabase();
+  }
+
+  /** A forced close leaves the server running. It wrote its port into postmaster.pid: use it if it takes our password. */
+  private async adoptRunning(): Promise<boolean> {
+    const pidFile = join(this.dataDir, 'postmaster.pid');
+    if (!existsSync(pidFile)) return false;
+    const port = Number(readFileSync(pidFile, 'utf8').split('\n')[3]);
+    if (!port) return false;
+    this.current = port;
+    const c = new Client({ connectionString: this.url.replace('/solar_store', '/postgres'), connectionTimeoutMillis: 3000 });
+    try {
+      await c.connect();
+      await c.end();
+      return true;
+    } catch {
+      return false; // left over from a power cut, or someone else's server: start our own
+    }
+  }
+
+  private spawnServer() {
     const log = openSync(join(this.dataDir, 'server.log'), 'a');
     // Listens on loopback only: nothing on the network can reach the local copy.
     this.proc = spawn(join(this.binDir, 'postgres'), ['-D', this.dataDir, '-p', String(this.port), '-c', 'listen_addresses=127.0.0.1'], {
       stdio: ['ignore', log, log], windowsHide: true,
     });
     closeSync(log);
-    await this.waitReady();
-    await this.ensureDatabase();
   }
 
   /** Crash recovery can take a while after a power cut, so wait generously. */
