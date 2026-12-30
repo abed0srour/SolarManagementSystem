@@ -124,7 +124,7 @@ d('sync and the marks made by scheduled jobs', () => {
     const notifications = new NotificationsService(prisma, {} as never);
     const maintenance = new MaintenanceService(prisma, {} as never, {} as never, {
       forEachActiveTenant: async (_: string, job: () => Promise<void>) => runAsTenant(TENANT, job),
-    } as never);
+    } as never, notifications);
     const statuses = async () =>
       (
         await local.query(`SELECT (SELECT "status"::text FROM "Invoice") AS invoice, (SELECT "status"::text FROM "PaymentSchedule") AS installment,

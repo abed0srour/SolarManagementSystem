@@ -6,6 +6,7 @@ import { AuditService } from '../common/audit.service';
 import { NumberingService } from '../common/numbering.service';
 import { TenantSweepService } from '../common/tenant-sweep.service';
 import { isDesktop } from '../common/runtime';
+import { NotificationsService } from '../notifications/notifications.service';
 import type { ContractDto, ContractUpdateDto } from './maintenance.controller';
 
 @Injectable()
@@ -15,6 +16,7 @@ export class MaintenanceService {
     private audit: AuditService,
     private numbering: NumberingService,
     private sweep: TenantSweepService,
+    private notifications: NotificationsService,
   ) {}
 
   private intervalDays(visitsPerYear: number) {
@@ -152,33 +154,27 @@ export class MaintenanceService {
       where: { status: 'ACTIVE', deletedAt: null, endDate: { gte: now }, nextVisitDate: { lte: soon } },
       include: { installation: { select: { number: true, client: { select: { name: true } } } } },
     });
-    for (const c of dueVisits) {
-      await this.notifyOnce(
-        'MAINTENANCE_VISIT_DUE',
-        'MaintenanceContract',
-        c.id,
-        `Maintenance visit due for ${c.installation.number} (${c.installation.client.name}) — contract ${c.number}, due ${c.nextVisitDate?.toISOString().slice(0, 10)}`,
-      );
-    }
+    await this.notifications.syncNotifications(
+      'MAINTENANCE_VISIT_DUE',
+      'MaintenanceContract',
+      dueVisits.map((c) => ({
+        id: c.id,
+        message: `Maintenance visit due for ${c.installation.number} (${c.installation.client.name}) — contract ${c.number}, due ${c.nextVisitDate?.toISOString().slice(0, 10)}`,
+      })),
+    );
 
     const expiring = new Date(now.getTime() + 30 * 86400000);
     const expiringContracts = await this.prisma.maintenanceContract.findMany({ relationLoadStrategy: 'join',
       where: { status: 'ACTIVE', deletedAt: null, endDate: { gte: now, lte: expiring } },
       include: { installation: { select: { number: true, client: { select: { name: true } } } } },
     });
-    for (const c of expiringContracts) {
-      await this.notifyOnce(
-        'CONTRACT_EXPIRING',
-        'MaintenanceContract',
-        c.id,
-        `Maintenance contract ${c.number} for ${c.installation.number} (${c.installation.client.name}) expires on ${c.endDate.toISOString().slice(0, 10)}`,
-      );
-    }
-  }
-
-  private async notifyOnce(type: any, entity: string, entityId: string, message: string) {
-    const existing = await this.prisma.notification.findFirst({ where: { type, entity, entityId, isRead: false } });
-    if (existing) return;
-    await this.prisma.notification.create({ data: { type, entity, entityId, message } });
+    await this.notifications.syncNotifications(
+      'CONTRACT_EXPIRING',
+      'MaintenanceContract',
+      expiringContracts.map((c) => ({
+        id: c.id,
+        message: `Maintenance contract ${c.number} for ${c.installation.number} (${c.installation.client.name}) expires on ${c.endDate.toISOString().slice(0, 10)}`,
+      })),
+    );
   }
 }

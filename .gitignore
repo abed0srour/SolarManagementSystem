@@ -71,3 +71,6 @@ desktop/release/
 
 # Database dumps: never commit
 restore_*.sql
+
+# Written by the TypeScript compiler
+*.tsbuildinfo
