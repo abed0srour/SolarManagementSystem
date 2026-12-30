@@ -561,7 +561,7 @@ export class BackupService implements OnModuleInit {
       const tenant = await this.prisma.tenant.findUnique({ where: { id: requireTenantId() } });
       if (tenant?.name) return tenant.name;
     } catch {}
-    return 'SolarTech-Solutions-Beirut';
+    return 'Store';
   }
 
   // ---- Restore ----

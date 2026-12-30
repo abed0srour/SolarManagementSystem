@@ -337,7 +337,8 @@ const DEFAULT_PDF_CONFIG: PdfThemeConfig = {
   fontWeight: 'BOLD',
   logoSize: 'MEDIUM',
   logoScale: 100,
-  footerNote: 'Thank you for choosing Srour Solar Power. We appreciate your business and look forward to serving you again.',
+  // Empty on purpose: the PDF then thanks the customer in the store's current name.
+  footerNote: '',
   showLogo: true,
   showSignature: false,
   signatureTitle: 'Authorized Signature & Stamp',
@@ -354,12 +355,10 @@ export default function ThemesPage() {
 
   const [mounted, setMounted] = useState(false);
   const [pdfConfig, setPdfConfig] = useState<PdfThemeConfig>(DEFAULT_PDF_CONFIG);
-  const [company, setCompany] = useState<{ name: string; address?: string; phone?: string; email?: string; logoUrl?: string }>({
-    name: 'Srour Solar Power',
-    address: 'Albazourieh',
-    phone: '+961 76 675 348',
-    email: 'sroursolarpower@gmail.com',
-  });
+  const [company, setCompany] = useState<{ name: string; address?: string; phone?: string; email?: string; logoUrl?: string }>({ name: '' });
+  // Stands in for a blank company name, as it does on the printed documents.
+  const [accountName, setAccountName] = useState('');
+  const companyName = company.name?.trim() || accountName;
   const [isSaving, setIsSaving] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
 
@@ -393,6 +392,11 @@ export default function ThemesPage() {
     setMounted(true);
     // Fetch tenant's saved PDF theme and company branding
     loadTheme();
+    api
+      .get('/auth/profile')
+      .then((res) => setAccountName(res.data?.tenant?.name ?? ''))
+      // Only the preview's fallback name: the screen works without it.
+      .catch(() => {});
   }, []);
 
   const selectPreset = (key: string) => {
@@ -419,10 +423,7 @@ export default function ThemesPage() {
   };
 
   const handleResetToDefault = () => {
-    setPdfConfig({
-      ...DEFAULT_PDF_CONFIG,
-      footerNote: `Thank you for choosing ${company.name || 'Srour Solar Power'}. We appreciate your business and look forward to serving you again.`,
-    });
+    setPdfConfig(DEFAULT_PDF_CONFIG);
     toast.success(t('themes.resetDefaultSuccess') || 'Reset to original Classic Default theme');
   };
 
@@ -976,7 +977,7 @@ export default function ThemesPage() {
                       type="text"
                       value={pdfConfig.signatureSignerName}
                       onChange={(e) => setPdfConfig({ ...pdfConfig, signatureSignerName: e.target.value })}
-                      placeholder={t('themes.signatureSignerNamePlaceholder') || 'e.g. Abed Srour'}
+                      placeholder={t('themes.signatureSignerNamePlaceholder')}
                       className="mt-1 w-full rounded-lg border bg-background px-3 py-1.5 text-xs focus:ring-1 focus:ring-primary"
                     />
                   </div>
@@ -1024,7 +1025,7 @@ export default function ThemesPage() {
                           )}
                         >
                           <div className="text-sm font-semibold" style={sigF.style}>
-                            {pdfConfig.signatureSignerName || 'Abed Srour'}
+                            {pdfConfig.signatureSignerName || t('themes.signatureSample')}
                           </div>
                           <div className="text-[10px] text-muted-foreground mt-0.5">{sigF.label}</div>
                         </button>
@@ -1119,7 +1120,7 @@ export default function ThemesPage() {
                           <div className="mb-2">
                             <img
                               src={company.logoUrl}
-                              alt={company.name}
+                              alt={companyName}
                               className="w-auto object-contain transition-all"
                               style={{
                                 height: `${logoHeightPx}px`,
@@ -1136,7 +1137,7 @@ export default function ThemesPage() {
                           )}
                           style={{ color: pdfConfig.primaryColor }}
                         >
-                          {company.name}
+                          {companyName}
                         </h1>
                         <p className="mt-0.5 text-xs text-neutral-500">{[company.address, company.phone].filter(Boolean).join(' · ')}</p>
                       </div>
@@ -1163,7 +1164,7 @@ export default function ThemesPage() {
                       <div className="flex justify-center mb-1">
                         <img
                           src={company.logoUrl}
-                          alt={company.name}
+                          alt={companyName}
                           className="w-auto object-contain transition-all"
                           style={{
                             height: `${logoHeightPx}px`,
@@ -1180,7 +1181,7 @@ export default function ThemesPage() {
                       )}
                       style={{ color: pdfConfig.primaryColor }}
                     >
-                      {company.name}
+                      {companyName}
                     </h1>
                     <p className="text-xs text-neutral-500">
                       {[company.address, company.email, company.phone].filter(Boolean).join(' · ')}
@@ -1200,7 +1201,7 @@ export default function ThemesPage() {
                           <div className="flex items-center gap-3">
                             <img
                               src={company.logoUrl}
-                              alt={company.name}
+                              alt={companyName}
                               className="w-auto object-contain transition-all"
                               style={{
                                 height: `${logoHeightPx}px`,
@@ -1213,12 +1214,12 @@ export default function ThemesPage() {
                           <div className="flex items-center gap-3">
                             <div className="h-12 w-12 rounded border bg-neutral-50 p-1.5 flex flex-col items-center justify-center text-center shadow-xs">
                               <span className="text-xs font-black uppercase tracking-tight" style={{ color: pdfConfig.primaryColor }}>
-                                {company.name.charAt(0)}
+                                {companyName.charAt(0)}
                               </span>
                             </div>
                             <div>
                               <h1 className="text-base font-bold tracking-tight" style={{ color: pdfConfig.primaryColor }}>
-                                {company.name}
+                                {companyName}
                               </h1>
                               <p className="text-[11px] text-neutral-500">{company.address}</p>
                             </div>
@@ -1233,7 +1234,7 @@ export default function ThemesPage() {
                             )}
                             style={{ color: pdfConfig.primaryColor }}
                           >
-                            {company.name}
+                            {companyName}
                           </h1>
                           <p className="text-xs text-neutral-500">{company.address}</p>
                         </div>
@@ -1250,7 +1251,7 @@ export default function ThemesPage() {
                       >
                         Invoice
                       </div>
-                      <p className="text-xs text-neutral-500 mt-1">{company.name}</p>
+                      <p className="text-xs text-neutral-500 mt-1">{companyName}</p>
                       <p className="text-xs text-neutral-500">{company.address}</p>
                       <p className="text-xs text-neutral-500">{company.phone}</p>
                       <p className="text-xs text-neutral-500">{company.email}</p>
@@ -1395,10 +1396,10 @@ export default function ThemesPage() {
                 {/* FOOTER NOTE */}
                 <div className="border-t pt-4 text-[10px] text-neutral-500 space-y-3" style={{ borderColor: pdfConfig.lightColor }}>
                   <p className="text-neutral-500">
-                    {pdfConfig.footerNote || `Thank you for choosing ${company.name}. We appreciate your business and look forward to serving you again.`}
+                    {pdfConfig.footerNote || `Thank you for choosing ${companyName || 'us'}. We appreciate your business and look forward to serving you again.`}
                   </p>
                   <div className="text-right">
-                    <div className="font-bold text-neutral-900">{company.name}</div>
+                    <div className="font-bold text-neutral-900">{companyName}</div>
                     <div className="text-[9px] text-neutral-400">August 22, 2026</div>
                   </div>
                 </div>
