@@ -79,10 +79,9 @@ export default function SerialScanBar({
       if (current.length >= item.quantity) {
         return fail(t('scanOrder.lineFull', { product: item.name, count: item.quantity }));
       }
-      onChangeRef.current({
-        ...valueRef.current,
-        [item.productId]: [...current, data.serialNumber],
-      });
+      // Written back at once, so a second reply before the next render adds to it.
+      valueRef.current = { ...valueRef.current, [item.productId]: [...current, data.serialNumber] };
+      onChangeRef.current(valueRef.current);
       setFeedback({ ok: true, text: t('scanOrder.addedTo', { serial: data.serialNumber, product: item.name }) });
       beep(true);
     } catch (e: any) {

@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
+import { useLatest } from '../../../lib/use-latest';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { Building2, Plus, Search, Users, Package, Receipt, RefreshCw } from 'lucide-react';
@@ -38,7 +39,10 @@ export default function TenantsPage() {
   const [includeArchived, setIncludeArchived] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
 
+  const claim = useLatest();
+
   const load = useCallback(() => {
+    const isLatest = claim();
     setRows(null);
     setLoadError(null);
     api
@@ -49,9 +53,9 @@ export default function TenantsPage() {
           includeArchived: includeArchived ? 'true' : undefined,
         },
       })
-      .then((r) => setRows(r.data))
-      .catch(setLoadError);
-  }, [search, status, includeArchived]);
+      .then((r) => isLatest() && setRows(r.data))
+      .catch((e) => isLatest() && setLoadError(e));
+  }, [search, status, includeArchived, claim]);
 
   useEffect(() => {
     const timer = setTimeout(load, search ? 300 : 0);

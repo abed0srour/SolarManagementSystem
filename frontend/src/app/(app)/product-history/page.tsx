@@ -10,6 +10,8 @@ import Field from '../../../components/form-field';
 import { ProductPicker, SupplierPicker } from '../../../components/entity-picker';
 import { api, errMsg, fmtDate, fmtDateTime, fmtMoney } from '../../../lib/api';
 import { cn } from '../../../lib/utils';
+import { useLatest } from '../../../lib/use-latest';
+import { openOnEnter } from '../../../lib/open-on-enter';
 import { Button } from '../../../components/ui/button';
 import { Input } from '../../../components/ui/input';
 import { Select } from '../../../components/ui/select';
@@ -337,7 +339,10 @@ function SerialLookup() {
   const [loading, setLoading] = useState(false);
   const [detail, setDetail] = useState<any>(null);
 
+  const claim = useLatest();
+
   const search = useCallback(async () => {
+    const isLatest = claim();
     setLoading(true);
     try {
       const { data } = await api.get('/product-history/units', {
@@ -350,14 +355,15 @@ function SerialLookup() {
           pageSize: 100,
         },
       });
+      if (!isLatest()) return;
       setRows(data.items);
       setTotal(data.total);
     } catch (e) {
-      toast.error(errMsg(e));
+      if (isLatest()) toast.error(errMsg(e));
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
-  }, [serial, product, supplier, status, faultyOnly]);
+  }, [serial, product, supplier, status, faultyOnly, claim]);
 
   useEffect(() => {
     search();
@@ -442,7 +448,7 @@ function SerialLookup() {
                 </TableHeader>
                 <TableBody>
                   {rows.map((u) => (
-                    <TableRow key={u.id} className="cursor-pointer" onClick={() => openDetail(u.id)}>
+                    <TableRow key={u.id} className="cursor-pointer" onClick={() => openDetail(u.id)} {...openOnEnter(() => openDetail(u.id))}>
                       <TableCell className="font-mono text-xs" dir="ltr">{u.serialNumber}</TableCell>
                       <TableCell>
                         <div className="font-medium">{u.product?.name}</div>

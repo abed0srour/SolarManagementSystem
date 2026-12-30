@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogD
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { cn } from '../lib/utils';
+import LoadError from './load-error';
 
 interface Props {
   open: boolean;
@@ -32,26 +33,30 @@ export default function ConfirmDialog({ open, onOpenChange, title, description, 
   const [typed, setTyped] = useState('');
   const [usage, setUsage] = useState<{ used: boolean; usedBy: Record<string, number>; blockedReason?: string; archivable?: boolean } | null>(null);
   const [checking, setChecking] = useState(false);
+  const [checkError, setCheckError] = useState<unknown>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!open) {
       setTyped('');
       setUsage(null);
+      setCheckError(null);
       return;
     }
     if (!usagePath) return;
     let cancelled = false;
     setChecking(true);
+    setCheckError(null);
     api
       .get(usagePath)
       .then((r) => !cancelled && setUsage(r.data))
-      // On failure fall back to the archive flow — the safe default.
-      .catch(() => !cancelled && setUsage({ used: true, usedBy: {} }))
+      // A failed check says nothing about the record, so nothing is offered until it passes.
+      .catch((e) => !cancelled && setCheckError(e))
       .finally(() => !cancelled && setChecking(false));
     return () => {
       cancelled = true;
     };
-  }, [open, usagePath]);
+  }, [open, usagePath, attempt]);
 
   /**
    * Some records cannot be removed at all — a category still holding live
@@ -65,6 +70,8 @@ export default function ConfirmDialog({ open, onOpenChange, title, description, 
   /** Used, but the server will archive it rather than refuse. */
   const canArchive = !!usage?.used && !!usage.archivable && !blockedReason;
   const refused = !!usage?.used && !canArchive;
+  /** A check was asked for and has not answered yet, or failed. */
+  const unchecked = !!usagePath && usage === null;
 
   const entered = typed.trim();
   // A deletable record needs no typed confirmation — there is no history to lose.
@@ -136,7 +143,9 @@ export default function ConfirmDialog({ open, onOpenChange, title, description, 
           </div>
         </DialogHeader>
 
-        {requireText && !canDelete && !checking && !blockedReason && !usage?.used && (
+        {!checking && !!checkError && <LoadError error={checkError} onRetry={() => setAttempt((n) => n + 1)} />}
+
+        {requireText && !canDelete && !unchecked && !checking && !blockedReason && !usage?.used && (
           <div className="space-y-2">
             <p className="text-sm text-muted-foreground">{t('common.typeToConfirm', { word: requireText })}</p>
             <Input
@@ -170,7 +179,7 @@ export default function ConfirmDialog({ open, onOpenChange, title, description, 
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
             {t('common.cancel')}
           </Button>
-          <Button variant={destructive && !canArchive ? 'destructive' : 'default'} disabled={busy || blocked || checking || !!blockedReason || refused} onClick={run}>
+          <Button variant={destructive && !canArchive ? 'destructive' : 'default'} disabled={busy || blocked || checking || unchecked || !!blockedReason || refused} onClick={run}>
             {busy ? t('common.loading') : canDelete ? t('common.deleteForever') : t('common.confirm')}
           </Button>
         </DialogFooter>

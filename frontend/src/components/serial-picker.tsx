@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLatest } from '../lib/use-latest';
 import { api } from '../lib/api';
 import Combobox, { ComboboxOption } from './combobox';
 import { useTranslations } from 'next-intl';
@@ -23,13 +24,22 @@ export default function SerialPicker({ productId, max, value, onChange, placehol
   const [failed, setFailed] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const [pending, setPending] = useState(false);
+  const [cut, setCut] = useState<{ shown: number; total: number } | null>(null);
+  const claim = useLatest();
+
   const fetchUnits = useCallback(
-    (serial?: string) => {
+    (serial: string | undefined, isLatest: () => boolean) => {
       api
         .get('/inventory/units', {
           params: { productId, status: 'IN_STOCK', ...params, serial: serial || undefined, pageSize: 50 },
         })
         .then((r) => {
+          if (!isLatest()) return;
+          setPending(false);
+          const shown = (r.data.items ?? []).length;
+          const total = Number(r.data.total ?? shown);
+          setCut(total > shown ? { shown, total } : null);
           setFailed(false);
           setOptions(
             (r.data.items ?? []).map((u: any) => ({
@@ -41,6 +51,9 @@ export default function SerialPicker({ productId, max, value, onChange, placehol
           );
         })
         .catch(() => {
+          if (!isLatest()) return;
+          setPending(false);
+          setCut(null);
           setOptions([]);
           setFailed(true);
         });
@@ -62,10 +75,18 @@ export default function SerialPicker({ productId, max, value, onChange, placehol
       className={className}
       emptyText={failed ? t('errors.loadFailed') : '—'}
       // Fetch immediately when the list opens; only debounce actual typing.
-      onOpen={() => fetchUnits()}
+      pending={pending}
+      footer={cut ? t('common.moreResults', cut) : undefined}
+      onOpen={() => {
+        if (timer.current) clearTimeout(timer.current);
+        setPending(true);
+        fetchUnits(undefined, claim());
+      }}
       onSearch={(q) => {
         if (timer.current) clearTimeout(timer.current);
-        timer.current = setTimeout(() => fetchUnits(q), 250);
+        setPending(true);
+        const isLatest = claim();
+        timer.current = setTimeout(() => fetchUnits(q, isLatest), 250);
       }}
     />
   );

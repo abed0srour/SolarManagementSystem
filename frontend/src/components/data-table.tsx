@@ -7,6 +7,7 @@ import { api, errMsg } from '../lib/api';
 import { invalidateCache } from '../lib/cache';
 import { useLocalStorageCache } from '../lib/use-local-storage-cache';
 import { cn } from '../lib/utils';
+import { openOnEnter } from '../lib/open-on-enter';
 import ConfirmDialog from './confirm-dialog';
 import { Input } from './ui/input';
 import { Button } from './ui/button';
@@ -276,6 +277,12 @@ export default function DataTable({
     });
   };
 
+  /** Keyboard access to what a click on the row does. */
+  const rowKeys = (row: any) => {
+    if (selectionMode && row.id) return openOnEnter(() => toggleSelectRow(row.id));
+    return onRowClick ? openOnEnter(() => onRowClick(row)) : {};
+  };
+
   const handleBatchDelete = async () => {
     if (selectedIds.size === 0) return;
     setBatchDeleting(true);
@@ -392,8 +399,10 @@ export default function DataTable({
             className={cn(
               'group relative rounded-xl border bg-card p-4 shadow-sm transition-all space-y-3',
               (onRowClick || selectionMode) && 'cursor-pointer hover:border-primary/50 hover:shadow active:scale-[0.99] active:bg-muted/20',
-              row.id && selectedIds.has(row.id) && 'border-destructive/60 bg-destructive/5 dark:bg-destructive/10 ring-1 ring-destructive/40'
+              row.id && selectedIds.has(row.id) && 'border-destructive/60 bg-destructive/5 dark:bg-destructive/10 ring-1 ring-destructive/40',
+              'focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring'
             )}
+            {...rowKeys(row)}
             onClick={(e) => {
               if (selectionMode && row.id) {
                 toggleSelectRow(row.id, e);
@@ -695,6 +704,7 @@ export default function DataTable({
                   (onRowClick || selectionMode) && 'cursor-pointer',
                   row.id && selectedIds.has(row.id) && 'bg-destructive/5 dark:bg-destructive/10'
                 )}
+                {...rowKeys(row)}
                 onClick={(e) => {
                   if (selectionMode && row.id) {
                     toggleSelectRow(row.id, e);

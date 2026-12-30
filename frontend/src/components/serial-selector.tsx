@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl';
 import { Check, Search, Wand2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { cn } from '../lib/utils';
+import { useLatest } from '../lib/use-latest';
 import { Input } from './ui/input';
 import { Button } from './ui/button';
 import LoadError from './load-error';
@@ -46,23 +47,35 @@ export default function SerialSelector({
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<unknown>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** True from a keystroke until the list answers it. */
+  const [pending, setPending] = useState(false);
+  const [total, setTotal] = useState(0);
+  const claim = useLatest();
 
   const load = useCallback(
-    (serial?: string) => {
+    (serial?: string, isLatest: () => boolean = claim()) => {
       setLoading(true);
       api
         .get('/inventory/units', {
           params: { productId, status: 'IN_STOCK', ...params, serial: serial || undefined, pageSize: 100 },
         })
         .then((r) => {
+          if (!isLatest()) return;
           setUnits(r.data.items ?? []);
+          setTotal(Number(r.data.total ?? 0));
           setLoadError(null);
         })
         .catch((e) => {
+          if (!isLatest()) return;
           setUnits([]);
+          setTotal(0);
           setLoadError(e);
         })
-        .finally(() => setLoading(false));
+        .finally(() => {
+          if (!isLatest()) return;
+          setLoading(false);
+          setPending(false);
+        });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [productId, JSON.stringify(params)],
@@ -77,7 +90,9 @@ export default function SerialSelector({
   const search = (q: string) => {
     setQuery(q);
     if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => load(q), 250);
+    setPending(true);
+    const isLatest = claim();
+    timer.current = setTimeout(() => load(q, isLatest), 250);
   };
 
   const complete = value.length >= required;
@@ -106,7 +121,7 @@ export default function SerialSelector({
             onChange={(e) => search(e.target.value)}
           />
         </div>
-        <Button type="button" variant="outline" size="sm" onClick={autoPick} disabled={complete || units.length === 0}>
+        <Button type="button" variant="outline" size="sm" onClick={autoPick} disabled={complete || pending || units.length === 0}>
           <Wand2 /> {t('orders.autoPick')}
         </Button>
         <span

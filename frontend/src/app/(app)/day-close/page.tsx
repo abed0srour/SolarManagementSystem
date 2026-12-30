@@ -16,6 +16,7 @@ import { FormattedNumberInput } from '../../../components/ui/formatted-number-in
 import { Select } from '../../../components/ui/select';
 import { Skeleton } from '../../../components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table';
+import { openOnEnter } from '../../../lib/open-on-enter';
 
 const cents = (n: number) => Math.round(n * 100) / 100;
 const EMPTY_MOVE = { direction: 'OUT', amount: '', note: '' };
@@ -208,7 +209,7 @@ export default function DayClosePage() {
                     {data.history.map((c: any) => {
                       const due = cents(Number(c.openingCash) + Number(c.cashIn) - Number(c.cashOut));
                       return (
-                        <TableRow key={c.id} className="cursor-pointer" onClick={() => setDay(c.day)}>
+                        <TableRow key={c.id} className="cursor-pointer" onClick={() => setDay(c.day)} {...openOnEnter(() => setDay(c.day))}>
                           <TableCell>{c.day}</TableCell>
                           {[c.openingCash, c.cashIn, c.cashOut, due, c.countedCash].map((v, i) => (
                             <TableCell key={i} className="tabular-nums">{fmtMoney(v)}</TableCell>

@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, fmtMoney } from '../lib/api';
+import { useLatest } from '../lib/use-latest';
 import Combobox, { ComboboxOption } from './combobox';
 import { useTranslations } from 'next-intl';
 
@@ -28,22 +29,32 @@ export function EntityPicker({ endpoint, value, onChange, getLabel, getSub, plac
   const rows = useRef<Map<string, any>>(new Map());
   const t = useTranslations();
   const [failed, setFailed] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [cut, setCut] = useState<{ shown: number; total: number } | null>(null);
+  const claim = useLatest();
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const fetchRows = useCallback(
-    (search?: string) => {
+    (search: string | undefined, isLatest: () => boolean) => {
       api
         .get(endpoint, { params: { search: search || undefined, pageSize: 20, ...extraParams } })
         .then((r) => {
+          if (!isLatest()) return;
           const items: any[] = Array.isArray(r.data) ? r.data : (r.data.items ?? []);
           rows.current = new Map(items.map((i) => [i.id, i]));
           setOptions(items.map((i) => ({ value: i.id, label: getLabel(i), sub: getSub?.(i) ?? null })));
           setFailed(false);
+          const total = Number(r.data.total ?? items.length);
+          setCut(total > items.length ? { shown: items.length, total } : null);
+          setPending(false);
         })
         // An empty list alone would invite creating a record that already exists.
         .catch(() => {
+          if (!isLatest()) return;
           setOptions([]);
           setFailed(true);
+          setCut(null);
+          setPending(false);
         });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -61,10 +72,18 @@ export function EntityPicker({ endpoint, value, onChange, getLabel, getSub, plac
       placeholder={placeholder}
       className={className}
       required={required}
-      onOpen={() => fetchRows()}
+      pending={pending}
+      footer={cut ? t('common.moreResults', cut) : undefined}
+      onOpen={() => {
+        if (timer.current) clearTimeout(timer.current);
+        setPending(true);
+        fetchRows(undefined, claim());
+      }}
       onSearch={(q) => {
         if (timer.current) clearTimeout(timer.current);
-        timer.current = setTimeout(() => fetchRows(q), 250);
+        setPending(true);
+        const isLatest = claim();
+        timer.current = setTimeout(() => fetchRows(q, isLatest), 250);
       }}
     />
   );

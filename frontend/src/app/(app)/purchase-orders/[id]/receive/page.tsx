@@ -111,6 +111,11 @@ export default function ReceivePurchaseOrderPage() {
   /* --- scanner state --- */
   const [manual, setManual] = useState('');
   const [checking, setChecking] = useState(false);
+  /** Lookups still waiting on the server. */
+  const lookupsRef = useRef(0);
+  /** `lines` including units added since the last render. */
+  const linesRef = useRef(lines);
+  linesRef.current = lines;
   /** Why the last serial was refused. Shown beside the input, not as a toast. */
   const [scanError, setScanError] = useState<string | null>(null);
   /** The last serial accepted, echoed big so it can be read at a glance. */
@@ -194,7 +199,6 @@ export default function ReceivePurchaseOrderPage() {
     setLastAdded(null);
     beep(false);
     buzz([40, 60, 40]);
-    setManual('');
   };
 
   /**
@@ -202,7 +206,8 @@ export default function ReceivePurchaseOrderPage() {
    *
    * Three gates, cheapest first: the length the backend enforces, this
    * session's own captures, then the database. The last one costs a round trip,
-   * so it runs only after the local checks pass.
+   * so it runs only after the local checks pass, and the first two are checked
+   * again once it answers: other scans may have been added in the meantime.
    */
   const addSerial = async (raw: string) => {
     const line = activeRef.current;
@@ -211,6 +216,8 @@ export default function ReceivePurchaseOrderPage() {
     // unwrapped once, in one place, rather than at each call site.
     const serial = extractSerial(raw);
     if (!serial) return;
+    // Cleared now, not when the server answers, so the next scan has an empty field.
+    setManual('');
 
     if (serial.length > MAX_SERIAL_LEN) {
       reject(t('receive.serialTooLong', { max: MAX_SERIAL_LEN }));
@@ -237,6 +244,7 @@ export default function ReceivePurchaseOrderPage() {
     if (inFlightRef.current.has(key)) return;
     inFlightRef.current.add(key);
 
+    lookupsRef.current += 1;
     setChecking(true);
     try {
       await api.get(`/inventory/units/serial/${encodeURIComponent(serial)}`);
@@ -251,15 +259,27 @@ export default function ReceivePurchaseOrderPage() {
       // 404 is the good case: nothing owns this serial yet.
     } finally {
       inFlightRef.current.delete(key);
-      setChecking(false);
+      lookupsRef.current -= 1;
+      setChecking(lookupsRef.current > 0);
     }
 
-    setLines((prev) =>
-      prev.map((l) => (l.productId === line.productId ? { ...l, serials: [...l.serials, serial] } : l)),
+    const target = linesRef.current.find((l) => l.productId === line.productId);
+    if (!target) return;
+    if (target.serials.length >= target.outstanding) {
+      reject(t('receive.lineFull', { count: target.outstanding }));
+      return;
+    }
+    const taken = linesRef.current.find((l) => l.serials.some((s) => s.toUpperCase() === key));
+    if (taken) {
+      reject(t('receive.duplicateInBatch', { product: taken.name }));
+      return;
+    }
+    linesRef.current = linesRef.current.map((l) =>
+      l.productId === line.productId ? { ...l, serials: [...l.serials, serial] } : l,
     );
+    setLines(linesRef.current);
     setScanError(null);
     setLastAdded(serial);
-    setManual('');
     beep(true);
     buzz(35);
   };
@@ -421,7 +441,7 @@ export default function ReceivePurchaseOrderPage() {
               size="lg"
               variant="outline"
               className="h-12 shrink-0 gap-1.5 px-5 text-base"
-              disabled={!manual.trim() || tooLong || checking || remaining <= 0}
+              disabled={!manual.trim() || tooLong}
             >
               <Plus className="h-5 w-5" />
               {t('common.add')}

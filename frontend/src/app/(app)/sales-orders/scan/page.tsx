@@ -250,7 +250,7 @@ export default function ScanSalesOrderPage() {
             onChange={(e) => setManual(e.target.value)}
           />
         </div>
-        <Button type="submit" variant="outline" className="h-11 shrink-0 gap-1.5 px-4" disabled={!manual.trim() || busy}>
+        <Button type="submit" variant="outline" className="h-11 shrink-0 gap-1.5 px-4" disabled={!manual.trim()}>
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
           {t('common.add')}
         </Button>

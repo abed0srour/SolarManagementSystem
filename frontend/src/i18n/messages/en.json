@@ -226,6 +226,7 @@
     "name": "Name",
     "new": "New",
     "no": "No",
+    "moreResults": "Showing {shown} of {total}. Keep typing to narrow it down.",
     "noRecords": "No records found",
     "noResults": "No results",
     "none": "None",

@@ -17,6 +17,7 @@ import DateRangeFilter, { DateRangeValue, formatRange } from '../../../component
 import { getClaims } from '../../../lib/auth';
 import { useLocalFirstData } from '../../../lib/use-local-storage-cache';
 import { cn } from '../../../lib/utils';
+import { openOnEnter } from '../../../lib/open-on-enter';
 import { seriesColors, statusColors, chartInk } from '../../../lib/charts';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../../../components/ui/card';
 import { Button } from '../../../components/ui/button';
@@ -1352,6 +1353,7 @@ export default function DashboardPage() {
                           key={tx.id}
                           className="cursor-pointer hover:bg-muted/40"
                           onClick={() => router.push(`/invoices/${tx.id}`)}
+                          {...openOnEnter(() => router.push(`/invoices/${tx.id}`))}
                         >
                           <TableCell className="hidden font-mono text-xs font-semibold text-primary sm:table-cell">{tx.number}</TableCell>
                         <TableCell className="max-w-[150px] sm:max-w-none">

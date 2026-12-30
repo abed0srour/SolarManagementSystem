@@ -35,6 +35,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../../../components
 import { Skeleton } from '../../../../components/ui/skeleton';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../../../components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../../components/ui/table';
+import { openOnEnter } from '../../../../lib/open-on-enter';
 import LoadError from '../../../../components/load-error';
 import { todayIso } from '../../../../lib/business-day';
 import PayDialog from '../../../../components/pay-dialog';
@@ -356,7 +357,7 @@ export default function SalesOrderDetailPage() {
                 {so.items.map((i: any) => {
                   const refundedQty = so.refundedByProduct?.[i.productId ?? `custom:${i.description}`] ?? 0;
                   return (
-                    <TableRow key={i.id} className="cursor-pointer" onClick={() => setItemDetail(i)}>
+                    <TableRow key={i.id} className="cursor-pointer" onClick={() => setItemDetail(i)} {...openOnEnter(() => setItemDetail(i))}>
                       <TableCell>
                         <div className="font-medium">{i.product?.name ?? i.description}</div>
                         <div className="font-mono text-xs text-muted-foreground">{i.product?.sku}</div>

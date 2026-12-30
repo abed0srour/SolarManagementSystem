@@ -9,6 +9,7 @@ import StatusChip from '../../../../../components/status-chip';
 import { Button } from '../../../../../components/ui/button';
 import { Skeleton } from '../../../../../components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../../../components/ui/table';
+import { openOnEnter } from '../../../../../lib/open-on-enter';
 import LoadError from '../../../../../components/load-error';
 import PayDialog from '../../../../../components/pay-dialog';
 
@@ -99,7 +100,7 @@ export default function ClientOrdersPage() {
             </TableHeader>
             <TableBody>
               {orders.map((o) => (
-                <TableRow key={o.id} className="cursor-pointer" onClick={() => router.push(`/sales-orders/${o.id}`)}>
+                <TableRow key={o.id} className="cursor-pointer" onClick={() => router.push(`/sales-orders/${o.id}`)} {...openOnEnter(() => router.push(`/sales-orders/${o.id}`))}>
                   <TableCell><span className="font-mono text-xs">{o.number}</span></TableCell>
                   <TableCell>{fmtDate(o.orderDate)}</TableCell>
                   <TableCell><StatusChip status={o.status} /></TableCell>

@@ -27,6 +27,10 @@ interface BaseProps {
   disabled?: boolean;
   required?: boolean;
   emptyText?: string;
+  /** True while `options` do not yet answer what is typed; Enter picks nothing then. */
+  pending?: boolean;
+  /** A line under the options, e.g. that the list is cut short. */
+  footer?: string;
 }
 
 interface SingleProps extends BaseProps {
@@ -55,7 +59,7 @@ type Props = SingleProps | MultiProps;
  * by every picker at once rather than being reimplemented per call site.
  */
 export default function Combobox(props: Props) {
-  const { options, onSearch, onOpen, placeholder, label, className, disabled, required, emptyText = '—' } = props;
+  const { options, onSearch, onOpen, placeholder, label, className, disabled, required, emptyText = '—', pending = false, footer } = props;
   const [input, setInput] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -112,7 +116,7 @@ export default function Combobox(props: Props) {
       setActive((i) => Math.max(i - 1, 0));
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      if (visible[active]) pick(visible[active]);
+      if (!pending && visible[active]) pick(visible[active]);
     } else if (e.key === 'Backspace' && !input && multiple && props.value.length) {
       props.onChange(props.value.slice(0, -1));
     }
@@ -149,6 +153,7 @@ export default function Combobox(props: Props) {
           </button>
         );
       })}
+      {footer && <div className="border-t px-3 py-2 text-center text-xs text-muted-foreground">{footer}</div>}
     </>
   );
 
@@ -201,10 +206,13 @@ export default function Combobox(props: Props) {
                   required={required && selectedValues.length === 0}
                   onChange={(e) => {
                     setInput(e.target.value);
+                    // Open first: the typed search must be the newest request.
+                    if (!open) openPanel();
                     onSearch?.(e.target.value);
+                  }}
+                  onFocus={() => {
                     if (!open) openPanel();
                   }}
-                  onFocus={openPanel}
                   onKeyDown={onKeyDown}
                   className="ps-8 pe-8"
                 />
