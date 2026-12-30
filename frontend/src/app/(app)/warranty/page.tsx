@@ -48,7 +48,8 @@ export default function WarrantyPage() {
     try {
       await api.patch(`/warranty/claims/${editTarget.id}`, {
         status: editForm.status,
-        resolution: editForm.resolution || undefined,
+        // Null removes a resolution that was emptied.
+        resolution: editForm.resolution || null,
       });
       toast.success(t('common.saved'));
       setEditTarget(null);

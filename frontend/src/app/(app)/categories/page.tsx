@@ -51,12 +51,14 @@ export default function CategoriesPage() {
 
   const save = async () => {
     try {
+      // An emptied field is sent as null so an edit removes the old value.
+      const empty = dialog?.data ? null : undefined;
       if (dialog?.kind === 'category') {
-        const payload = { name: form.name, description: form.description || undefined };
+        const payload = { name: form.name, description: form.description || empty };
         if (dialog.data) await api.patch(`/categories/${dialog.data.id}`, payload);
         else await api.post('/categories', payload);
       } else if (dialog?.kind === 'sub') {
-        const payload = { categoryId: dialog.categoryId, name: form.name, description: form.description || undefined };
+        const payload = { categoryId: dialog.categoryId, name: form.name, description: form.description || empty };
         if (dialog.data) await api.patch(`/categories/sub/${dialog.data.id}`, payload);
         else await api.post('/categories/sub', payload);
       } else if (dialog?.kind === 'attr') {
@@ -65,7 +67,7 @@ export default function CategoriesPage() {
           name: form.name,
           label: form.label,
           type: form.type,
-          unit: form.unit || undefined,
+          unit: form.unit || empty,
           options: form.type === 'SELECT' && form.options ? String(form.options).split(',').map((s: string) => s.trim()).filter(Boolean) : undefined,
           required: !!form.required,
         };

@@ -229,9 +229,9 @@ export default function TenantDetailPage() {
                   act(
                     () =>
                       api.patch(`/superadmin/tenants/${id}`, {
-                        maxUsers: limits.maxUsers ? Number(limits.maxUsers) : undefined,
-                        maxProducts: limits.maxProducts ? Number(limits.maxProducts) : undefined,
-                        maxClients: limits.maxClients ? Number(limits.maxClients) : undefined,
+                        maxUsers: limits.maxUsers ? Number(limits.maxUsers) : null,
+                        maxProducts: limits.maxProducts ? Number(limits.maxProducts) : null,
+                        maxClients: limits.maxClients ? Number(limits.maxClients) : null,
                       }),
                     t('common.saved'),
                   )

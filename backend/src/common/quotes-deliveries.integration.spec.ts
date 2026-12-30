@@ -58,7 +58,8 @@ run('quotations and deliveries', () => {
     const audit = new AuditService(prisma);
     const numbering = new NumberingService(prisma);
     quotations = new QuotationsService(prisma, audit, numbering);
-    orders = new SalesOrdersService(prisma, audit, numbering, {} as never, {} as never, {} as never);
+    // Editing an order takes the invoice lock; these orders have no invoice yet.
+    orders = new SalesOrdersService(prisma, audit, numbering, {} as never, { lockOrder: async () => {} } as never, {} as never);
     await inStore(() => prisma.client.create({ data: { id: 'qd-client', name: 'Quoted client' } }));
     await inStore(() => prisma.numberSequence.create({ data: { entity: 'SALES_ORDER', prefix: 'SO', padding: 5 } }));
   }, 600_000);
@@ -107,6 +108,25 @@ run('quotations and deliveries', () => {
       await quotation('qd-expired', { status: 'EXPIRED' });
       for (const id of ['qd-archived', 'qd-cancelled', 'qd-expired']) await expect(convert(id)).rejects.toThrow();
       expect(await prisma.salesOrder.count({ where: { quotationId: { in: ['qd-archived', 'qd-cancelled', 'qd-expired'] } } })).toBe(0);
+    }));
+
+  it('removes a discount, notes and date that were emptied, and keeps what an edit leaves out', () =>
+    inStore(async () => {
+      const items = [{ productId: 'p1', quantity: 10, unitPrice: 10 }];
+      const discounted = { discountType: 'FIXED', discountValue: 20, total: 80, notes: 'old', validUntil: new Date() };
+      const emptied = { discountType: null, notes: null, items };
+
+      await quotation('qd-3', discounted);
+      const kept = await quotations.update('u1', 'qd-3', { items } as any);
+      expect([kept.discountType, Number(kept.total), kept.notes]).toEqual(['FIXED', 80, 'old']);
+      const quoted = await quotations.update('u1', 'qd-3', { ...emptied, validUntil: null } as any);
+      expect([quoted.discountType, Number(quoted.discountValue), Number(quoted.total)]).toEqual([null, 0, 100]);
+      expect([quoted.notes, quoted.validUntil]).toEqual([null, null]);
+
+      await quotation('qd-4', discounted);
+      const order = await convert('qd-4');
+      const edited = await orders.update('u1', order.id, emptied as any, 'ADMIN');
+      expect([edited.discountType, Number(edited.discountValue), Number(edited.total), edited.notes]).toEqual([null, 0, 100, null]);
     }));
 
   it('delivers no more than was ordered, however the lines are sent', () =>

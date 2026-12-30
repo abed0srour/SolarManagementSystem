@@ -1,6 +1,7 @@
 ﻿import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { editedDate } from '../common/edited-date';
 import { AuditService } from '../common/audit.service';
 import { NumberingService } from '../common/numbering.service';
 import type { ServiceJobDto, ServiceJobUpdateDto } from './service-jobs.controller';
@@ -80,7 +81,7 @@ export class ServiceJobsService {
         type: dto.type,
         status: dto.status,
         technicianName: dto.technicianName,
-        scheduledDate: dto.scheduledDate ? new Date(dto.scheduledDate) : undefined,
+        scheduledDate: editedDate(dto.scheduledDate),
         notes: dto.notes,
         ...(completing ? { completedDate: new Date() } : {}),
       },

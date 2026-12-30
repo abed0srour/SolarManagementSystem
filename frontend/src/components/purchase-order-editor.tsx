@@ -119,13 +119,15 @@ export default function PurchaseOrderEditor({ editing }: { editing: any | null }
     setSaving(true);
     try {
       const effectiveWarehouse = form.warehouse || (warehouses.length === 1 ? warehouses[0] : null);
+      // An emptied field is sent as null so an edit removes the old value.
+      const empty = editing ? null : undefined;
       const payload = {
         supplierId: form.supplier?.id,
         warehouseId: effectiveWarehouse?.id,
-        expectedDelivery: form.expectedDelivery || undefined,
+        expectedDelivery: form.expectedDelivery || empty,
         currency: form.currency || 'USD',
         exchangeRate: form.exchangeRate === '' ? 1 : Number(form.exchangeRate) || 1,
-        notes: form.notes || undefined,
+        notes: form.notes || empty,
         hasDeliveryCost: form.hasDeliveryCost,
         deliveryCost: form.hasDeliveryCost ? Number(form.deliveryCost) || 0 : 0,
         items: lines.filter((l) => l.product).map((l) => ({ productId: l.product.id, quantity: Number(l.quantity), unitCost: Number(l.unitCost) || 0 })),

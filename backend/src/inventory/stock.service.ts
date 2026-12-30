@@ -1,6 +1,7 @@
 ﻿import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { MovementType, Prisma, UnitStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { editedDate } from '../common/edited-date';
 import { AuditService } from '../common/audit.service';
 import { SettingsService } from '../settings/settings.service';
 import { applyWeightedAverageCost } from '../common/costing';
@@ -550,7 +551,7 @@ export class StockService {
         serialNumber,
         status: data.status,
         warehouseId: data.warehouseId,
-        manufactureDate: data.manufactureDate ? new Date(data.manufactureDate) : undefined,
+        manufactureDate: editedDate(data.manufactureDate),
       },
     });
     await this.audit.log(userId, 'UPDATE', 'ProductUnit', id, {

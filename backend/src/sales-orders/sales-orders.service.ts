@@ -727,14 +727,17 @@ export class SalesOrdersService {
     let built: any[] | undefined;
     let itemsData = undefined as any;
     let totals = {} as any;
+    // Null removes the discount; leaving it out keeps the one already there.
+    const discountType = dto.discountType === undefined ? (existing.discountType as any) : dto.discountType;
+    const discountValue = discountType ? (dto.discountValue ?? Number(existing.discountValue)) : 0;
     if (dto.items) {
       const current = await this.prisma.salesOrderItem.findMany({ where: { salesOrderId: id, parentItemId: null } });
       assertCustomLines(dto.items, role, current);
       built = await this.buildItems(dto.items);
       totals = calcDocTotals(
         built.map((b) => b._totals),
-        dto.discountType ?? (existing.discountType as any),
-        dto.discountValue ?? Number(existing.discountValue),
+        discountType,
+        discountValue,
         dto.shippingFee ?? Number(existing.shippingFee),
       );
       // `deleteMany: {}` clears sub-items too — they cascade from their parent
@@ -748,7 +751,7 @@ export class SalesOrdersService {
           clientId: dto.clientId,
           warehouseId: dto.warehouseId,
           discountType: dto.discountType,
-          discountValue: dto.discountValue,
+          discountValue: dto.discountType === null ? 0 : dto.discountValue,
           shippingFee: dto.shippingFee,
           notes: dto.notes,
           ...(dto.showSubItemsOnInvoice === undefined ? {} : { showSubItemsOnInvoice: dto.showSubItemsOnInvoice }),

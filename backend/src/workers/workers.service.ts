@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { editedDate } from '../common/edited-date';
 import { AuditService } from '../common/audit.service';
 import { round2 } from '../common/calc';
 import { isUnused, SafeDeleteResult, UsageReport, usedBy } from '../common/safe-delete';
@@ -94,7 +95,7 @@ export class WorkersService {
   async update(userId: string, id: string, data: UpdateWorkerDto) {
     const worker = await this.prisma.worker.update({
       where: { id },
-      data: { ...data, hiredOn: data.hiredOn ? new Date(data.hiredOn) : undefined },
+      data: { ...data, hiredOn: editedDate(data.hiredOn) },
     });
     await this.audit.log(userId, 'UPDATE', 'Worker', id);
     return worker;

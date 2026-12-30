@@ -211,19 +211,21 @@ export default function ProductForm({ productId }: { productId?: string }) {
     }
     setSaving(true);
     try {
+      // An emptied field is sent as null so an edit removes the old value.
+      const empty = editing ? null : undefined;
       const payload: any = {
         ...form,
         costPrice: Number(form.costPrice) || 0,
         salePrice: Number(form.salePrice),
         lowStockThreshold: Number(form.lowStockThreshold) || 0,
         // The API stores months; the form collects years.
-        warrantyMonths: yearsToMonths(form.warrantyYears),
-        performanceWarrantyMonths: yearsToMonths(form.performanceWarrantyYears),
-        shelfLifeMonths: form.shelfLifeMonths === '' ? undefined : Number(form.shelfLifeMonths),
-        brand: form.brand || undefined,
-        model: form.model || undefined,
-        barcode: form.barcode || undefined,
-        notes: form.notes || undefined,
+        warrantyMonths: yearsToMonths(form.warrantyYears) ?? empty,
+        performanceWarrantyMonths: yearsToMonths(form.performanceWarrantyYears) ?? empty,
+        shelfLifeMonths: form.shelfLifeMonths === '' ? empty : Number(form.shelfLifeMonths),
+        brand: form.brand || empty,
+        model: form.model || empty,
+        barcode: form.barcode || empty,
+        notes: form.notes || empty,
         priceChangeReason: form.priceChangeReason || undefined,
         subCategoryId: form.subCategoryId || undefined,
         attributes: attrs,

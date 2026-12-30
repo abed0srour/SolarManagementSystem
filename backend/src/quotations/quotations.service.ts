@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { editedDate } from '../common/edited-date';
 import { AuditService } from '../common/audit.service';
 import { NumberingService } from '../common/numbering.service';
 import { calcDocTotals, calcLine } from '../common/calc';
@@ -112,13 +113,16 @@ export class QuotationsService {
 
     let itemsData = undefined as any;
     let totals = {} as any;
+    // Null removes the discount; leaving it out keeps the one already there.
+    const discountType = dto.discountType === undefined ? (existing.discountType as any) : dto.discountType;
+    const discountValue = discountType ? (dto.discountValue ?? Number(existing.discountValue)) : 0;
     let built: BuiltLine[] = [];
     if (dto.items) {
       built = await this.buildItems(dto.items);
       totals = calcDocTotals(
         built.map((b) => b._totals),
-        dto.discountType ?? (existing.discountType as any),
-        dto.discountValue ?? Number(existing.discountValue),
+        discountType,
+        discountValue,
       );
       itemsData = { deleteMany: {}, create: built.map(({ _totals, _subItems, ...item }) => item) };
     }
@@ -127,9 +131,9 @@ export class QuotationsService {
       data: {
         clientId: dto.clientId,
         status: dto.status,
-        validUntil: dto.validUntil ? new Date(dto.validUntil) : undefined,
+        validUntil: editedDate(dto.validUntil),
         discountType: dto.discountType,
-        discountValue: dto.discountValue,
+        discountValue: dto.discountType === null ? 0 : dto.discountValue,
         notes: dto.notes,
         ...totals,
         ...(itemsData ? { items: itemsData } : {}),

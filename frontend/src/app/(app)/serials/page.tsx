@@ -64,7 +64,8 @@ export default function SerialsPage() {
         serialNumber: extractSerial(form.serialNumber) !== editing.serialNumber ? extractSerial(form.serialNumber) : undefined,
         status: form.status !== editing.status ? form.status : undefined,
         warehouseId: form.warehouseId && form.warehouseId !== editing.warehouseId ? form.warehouseId : undefined,
-        manufactureDate: form.manufactureDate || undefined,
+        // Null removes a date that was emptied.
+        manufactureDate: form.manufactureDate || null,
       });
       toast.success(t('common.saved'));
       setEditing(null);

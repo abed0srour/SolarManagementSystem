@@ -46,13 +46,15 @@ export default function ServiceJobsPage() {
 
   const save = async () => {
     try {
+      // An emptied field is sent as null so an edit removes the old value.
+      const empty = editing ? null : undefined;
       const payload = {
         clientId: form.client?.id,
         type: form.type,
         status: form.status,
-        technicianName: form.technicianName || undefined,
-        scheduledDate: form.scheduledDate || undefined,
-        notes: form.notes || undefined,
+        technicianName: form.technicianName || empty,
+        scheduledDate: form.scheduledDate || empty,
+        notes: form.notes || empty,
       };
       if (editing) await api.patch(`/service-jobs/${editing.id}`, payload);
       else await api.post('/service-jobs', payload);

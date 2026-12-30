@@ -100,17 +100,19 @@ export default function WorkerForm({ workerId }: { workerId?: string }) {
     }
     setSaving(true);
     try {
+      // An emptied field is sent as null so an edit removes the old value.
+      const empty = editing ? null : undefined;
       const payload = {
         ...form,
         dailyRate: Number(form.dailyRate) || 0,
         hourlyRate: Number(form.hourlyRate) || 0,
         expectedHoursPerDay: Number(form.expectedHoursPerDay) || 8,
         lateDeductionPerHour: Number(form.lateDeductionPerHour) || 0,
-        jobTitle: form.jobTitle || undefined,
-        phone: form.phone || undefined,
-        email: form.email || undefined,
-        hiredOn: form.hiredOn || undefined,
-        notes: form.notes || undefined,
+        jobTitle: form.jobTitle || empty,
+        phone: form.phone || empty,
+        email: form.email || empty,
+        hiredOn: form.hiredOn || empty,
+        notes: form.notes || empty,
       };
       if (editing) await api.patch(`/workers/${workerId}`, payload);
       else await api.post('/workers', payload);

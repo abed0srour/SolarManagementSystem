@@ -178,13 +178,15 @@ export default function QuotationForm({
   const save = async () => {
     setSaving(true);
     try {
+      // An emptied field is sent as null so an edit removes the old value.
+      const empty = editing ? null : undefined;
       const payload = {
         clientId: form.client?.id,
         status: form.status,
-        validUntil: form.validUntil || undefined,
-        discountType: form.discountType || undefined,
+        validUntil: form.validUntil || empty,
+        discountType: form.discountType || empty,
         discountValue: form.discountType ? (Number(form.discountValue) || 0) : undefined,
-        notes: form.notes || undefined,
+        notes: form.notes || empty,
         items: toItemsPayload(lines),
       };
 

@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { editedDate } from '../common/edited-date';
 import { AuditService } from '../common/audit.service';
 import { NumberingService } from '../common/numbering.service';
 import { StockService } from '../inventory/stock.service';
@@ -311,7 +312,7 @@ export class PurchaseOrdersService {
           supplierId: dto.supplierId,
           warehouseId: dto.warehouseId,
           status: dto.status,
-          expectedDelivery: dto.expectedDelivery ? new Date(dto.expectedDelivery) : undefined,
+          expectedDelivery: editedDate(dto.expectedDelivery),
           currency: dto.currency,
           exchangeRate: dto.exchangeRate,
           notes: dto.notes,

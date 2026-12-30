@@ -198,15 +198,17 @@ export default function SalesOrderForm({
     setSaving(true);
     try {
       const effectiveWarehouse = form.warehouse || (warehouses.length === 1 ? warehouses[0] : null);
+      // An emptied field is sent as null so an edit removes the old value.
+      const empty = editing ? null : undefined;
       const payload = {
         clientId: form.client?.id,
         warehouseId: effectiveWarehouse?.id,
-        discountType: form.discountType || undefined,
+        discountType: form.discountType || empty,
         discountValue: form.discountType ? (Number(form.discountValue) || 0) : undefined,
         shippingFee: Number(form.shippingFee) || 0,
         showSubItemsOnInvoice: Boolean(form.showSubItemsOnInvoice),
         isOpenInvoice: Boolean(form.isOpenInvoice),
-        notes: form.notes || undefined,
+        notes: form.notes || empty,
         items: toItemsPayload(lines),
       };
       if (editing) await api.patch(`/sales-orders/${orderId}`, payload);
