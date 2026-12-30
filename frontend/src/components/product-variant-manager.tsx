@@ -16,6 +16,7 @@ import { Badge } from './ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table';
 import LoadError from './load-error';
+import { useTranslations } from 'next-intl';
 
 export type DynamicType = 'STRING' | 'INTEGER' | 'DECIMAL' | 'FLOAT' | 'BOOLEAN';
 
@@ -65,6 +66,7 @@ export default function ProductVariantManager({
   initialVariants = [],
   onVariantsUpdated,
 }: ProductVariantManagerProps) {
+  const t = useTranslations();
   // 1. Dynamic Attribute Definitions
   const [attributes, setAttributes] = useState<AttributeItem[]>(() => {
     if (initialAttributes && initialAttributes.length > 0) {
@@ -212,12 +214,12 @@ export default function ProductVariantManager({
     const raw = attr.newValueInput ?? '';
     const { valid, value, error } = parseValueForType(raw, attr.type);
     if (!valid) {
-      toast.error(error || 'Invalid value for selected data type');
+      toast.error(error || t('ui.invalidValueForSelectedData'));
       return;
     }
 
     if (attr.permittedValues.some((v) => String(v) === String(value))) {
-      toast.error('Value already exists in permitted list');
+      toast.error(t('ui.valueAlreadyExistsInPermitted'));
       return;
     }
 
@@ -238,7 +240,7 @@ export default function ProductVariantManager({
   const generateCombinations = () => {
     const activeAttrs = attributes.filter((a) => a.name.trim() && a.permittedValues.length > 0);
     if (activeAttrs.length === 0) {
-      toast.error('Define at least one attribute with permitted values to generate combinations');
+      toast.error(t('ui.defineAtLeastOneAttribute'));
       return;
     }
 
@@ -291,7 +293,7 @@ export default function ProductVariantManager({
     });
 
     setVariants(generated);
-    toast.success(`Generated ${generated.length} variant combinations!`);
+    toast.success(t('ui.generatedVariantCombinations', { v0: generated.length }));
   };
 
   const updateVariant = (index: number, updates: Partial<GeneratedVariant>) => {
@@ -307,13 +309,13 @@ export default function ProductVariantManager({
   // Save All Attributes and Generated Variants to Server
   const saveVariantsToServer = async () => {
     if (!productId) {
-      toast.error('Save the base product first before saving variants to the database');
+      toast.error(t('ui.saveTheBaseProductFirst'));
       return;
     }
 
     const enabledVariants = variants.filter((v) => v.enabled);
     if (enabledVariants.length === 0) {
-      toast.error('No enabled variants to save');
+      toast.error(t('ui.noEnabledVariantsToSave'));
       return;
     }
 
@@ -321,11 +323,11 @@ export default function ProductVariantManager({
     const skus = new Set<string>();
     for (const v of enabledVariants) {
       if (!v.sku.trim()) {
-        toast.error('All variants must have a valid SKU');
+        toast.error(t('ui.allVariantsMustHaveA'));
         return;
       }
       if (skus.has(v.sku.trim().toUpperCase())) {
-        toast.error(`Duplicate SKU detected: "${v.sku}". All variants must have unique SKUs.`);
+        toast.error(t('ui.duplicateSkuDetectedAllVariants', { v0: v.sku }));
         return;
       }
       skus.add(v.sku.trim().toUpperCase());
@@ -357,7 +359,7 @@ export default function ProductVariantManager({
 
       const res = await api.post(`/products/${productId}/generate-variants`, payload);
       invalidateCache('products');
-      toast.success(`Successfully saved ${enabledVariants.length} product variants!`);
+      toast.success(t('ui.successfullySavedProductVariants', { v0: enabledVariants.length }));
       if (onVariantsUpdated && res.data?.variants) {
         onVariantsUpdated(res.data.variants);
       }
@@ -379,14 +381,14 @@ export default function ProductVariantManager({
           <div className="space-y-0.5">
             <CardTitle className="text-sm font-semibold flex items-center gap-2">
               <Tag className="h-4 w-4 text-primary" />
-              Dynamic Product Attributes & Specification Types
+              {t('ui.dynamicProductAttributesSpecificationTypes')}
             </CardTitle>
             <p className="text-xs text-muted-foreground">
-              Define custom attribute dimensions (e.g. Size, Color, Dimensions, Voltage) with dynamic data types.
+              {t('ui.defineCustomAttributeDimensionsE')}
             </p>
           </div>
           <Button size="sm" variant="outline" onClick={addAttribute} className="text-xs gap-1.5 shadow-2xs">
-            <Plus className="h-3.5 w-3.5" /> Add Attribute
+            <Plus className="h-3.5 w-3.5" /> {t('ui.addAttribute')}
           </Button>
         </CardHeader>
 
@@ -394,12 +396,12 @@ export default function ProductVariantManager({
           {attributes.length === 0 ? (
             <div className="text-center py-8 border border-dashed rounded-xl space-y-2">
               <Tag className="h-8 w-8 text-muted-foreground/40 mx-auto" />
-              <p className="text-xs font-medium text-muted-foreground">No custom attributes defined yet</p>
+              <p className="text-xs font-medium text-muted-foreground">{t('ui.noCustomAttributesDefinedYet')}</p>
               <p className="text-[11px] text-muted-foreground/80 max-w-sm mx-auto">
-                Add attributes like <span className="font-semibold">Color</span> (String), <span className="font-semibold">Capacity</span> (Integer), or <span className="font-semibold">Dimensions</span> (Decimal) to generate product variants.
+                {t.rich('ui.addAttributesExample', { b: (chunks) => <span className="font-semibold">{chunks}</span> })}
               </p>
               <Button size="sm" variant="outline" onClick={addAttribute} className="text-xs mt-2">
-                <Plus className="h-3.5 w-3.5 mr-1" /> Add Your First Attribute
+                <Plus className="h-3.5 w-3.5 mr-1" /> {t('ui.addYourFirstAttribute')}
               </Button>
             </div>
           ) : (
@@ -410,10 +412,10 @@ export default function ProductVariantManager({
                     {/* Attribute Name */}
                     <div className="flex-1 min-w-[160px]">
                       <label className="text-[11px] font-medium text-muted-foreground block mb-1">
-                        Attribute Name <span className="text-destructive">*</span>
+                        {t('ui.attributeName')} <span className="text-destructive">*</span>
                       </label>
                       <Input
-                        placeholder="e.g. Color, Size, Voltage, Dimensions"
+                        placeholder={t('ui.exampleColorSizeVoltageDimensions')}
                         value={attr.name}
                         onChange={(e) => updateAttribute(idx, { name: e.target.value })}
                         className="text-xs h-8"
@@ -423,25 +425,25 @@ export default function ProductVariantManager({
                     {/* Data Type Selector */}
                     <div className="w-36">
                       <label className="text-[11px] font-medium text-muted-foreground block mb-1">
-                        Value Data Type
+                        {t('ui.valueDataType')}
                       </label>
                       <Select
                         value={attr.type}
                         onChange={(e) => updateAttribute(idx, { type: e.target.value as DynamicType })}
                         className="text-xs h-8"
                       >
-                        <option value="STRING">String (Text)</option>
-                        <option value="INTEGER">Integer (Whole #)</option>
-                        <option value="DECIMAL">Decimal (Float)</option>
-                        <option value="FLOAT">Float (Scientific)</option>
-                        <option value="BOOLEAN">Boolean (Yes/No)</option>
+                        <option value="STRING">{t('ui.stringText')}</option>
+                        <option value="INTEGER">{t('ui.integerWhole')}</option>
+                        <option value="DECIMAL">{t('ui.decimalFloat')}</option>
+                        <option value="FLOAT">{t('ui.floatScientific')}</option>
+                        <option value="BOOLEAN">{t('ui.booleanYesNo')}</option>
                       </Select>
                     </div>
 
                     {/* Measurement Unit */}
                     <div className="w-24">
                       <label className="text-[11px] font-medium text-muted-foreground block mb-1">
-                        Unit (Opt)
+                        {t('ui.unitOpt')}
                       </label>
                       <Input
                         placeholder="e.g. mm, V, kW"
@@ -458,7 +460,7 @@ export default function ProductVariantManager({
                         variant="ghost"
                         className="h-8 w-8 text-muted-foreground hover:text-destructive"
                         onClick={() => removeAttribute(idx)}
-                        title="Remove Attribute"
+                        title={t('ui.removeAttribute')}
                       >
                         <Trash2 className="h-4 w-4" />
                       </Button>
@@ -469,7 +471,7 @@ export default function ProductVariantManager({
                   <div className="pt-2 border-t border-border/50">
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                       <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                        Permitted Values
+                        {t('ui.permittedValues')}
                         <Badge variant="outline" className="text-[10px] font-normal uppercase py-0">
                           {attr.type}
                         </Badge>
@@ -477,11 +479,11 @@ export default function ProductVariantManager({
 
                       {/* Type format hint */}
                       <span className="text-[11px] text-muted-foreground">
-                        {attr.type === 'INTEGER' && 'Enter whole integers (e.g. 100, 200, 300)'}
-                        {attr.type === 'DECIMAL' && 'Enter decimal numbers (e.g. 1.5, 2.5, 4.0)'}
-                        {attr.type === 'FLOAT' && 'Enter float numbers (e.g. 0.75, 1.25)'}
-                        {attr.type === 'BOOLEAN' && 'True or False'}
-                        {attr.type === 'STRING' && 'Enter text options (e.g. Black, Silver, Red)'}
+                        {attr.type === 'INTEGER' && t('ui.enterWholeIntegersEG')}
+                        {attr.type === 'DECIMAL' && t('ui.enterDecimalNumbersEG')}
+                        {attr.type === 'FLOAT' && t('ui.enterFloatNumbersEG')}
+                        {attr.type === 'BOOLEAN' && t('ui.trueOrFalse')}
+                        {attr.type === 'STRING' && t('ui.enterTextOptionsEG')}
                       </span>
                     </div>
 
@@ -505,7 +507,7 @@ export default function ProductVariantManager({
                       ))}
 
                       {attr.permittedValues.length === 0 && (
-                        <span className="text-xs text-muted-foreground italic">No permitted values added yet.</span>
+                        <span className="text-xs text-muted-foreground italic">{t('ui.noPermittedValuesAddedYet')}</span>
                       )}
                     </div>
 
@@ -524,7 +526,7 @@ export default function ProductVariantManager({
                               }
                             }}
                           >
-                            + Add True
+                            {t('ui.addTrue')}
                           </Button>
                           <Button
                             type="button"
@@ -537,13 +539,13 @@ export default function ProductVariantManager({
                               }
                             }}
                           >
-                            + Add False
+                            {t('ui.addFalse')}
                           </Button>
                         </div>
                       ) : (
                         <>
                           <Input
-                            placeholder={`Add ${attr.type.toLowerCase()} value...`}
+                            placeholder={t('ui.addValue', { v0: attr.type.toLowerCase() })}
                             value={attr.newValueInput ?? ''}
                             onChange={(e) => updateAttribute(idx, { newValueInput: e.target.value })}
                             onKeyDown={(e) => {
@@ -561,7 +563,7 @@ export default function ProductVariantManager({
                             onClick={() => addPermittedValue(idx)}
                             className="text-xs h-7.5 shrink-0"
                           >
-                            <Plus className="h-3 w-3 mr-1" /> Add
+                            <Plus className="h-3 w-3 mr-1" /> {t('common.add')}
                           </Button>
                         </>
                       )}
@@ -578,7 +580,7 @@ export default function ProductVariantManager({
                   className="gap-2 text-xs shadow-xs font-semibold"
                 >
                   <Sparkles className="h-4 w-4" />
-                  Generate Variant SKU Combinations Matrix
+                  {t('ui.generateVariantSkuCombinationsMatrix')}
                 </Button>
               </div>
             </div>
@@ -593,10 +595,10 @@ export default function ProductVariantManager({
             <div className="space-y-0.5">
               <CardTitle className="text-sm font-semibold flex items-center gap-2">
                 <Layers className="h-4 w-4 text-primary" />
-                Product Variants Matrix ({variants.filter((v) => v.enabled).length} Enabled)
+                {t('ui.productVariantsMatrixEnabled', { v0: variants.filter((v) => v.enabled).length })}
               </CardTitle>
               <p className="text-xs text-muted-foreground">
-                Distinct buyable/sellable SKUs generated from attribute combinations. Customize prices and barcodes per variant.
+                {t('ui.distinctBuyableSellableSkusGenerated')}
               </p>
             </div>
 
@@ -608,7 +610,7 @@ export default function ProductVariantManager({
                 className="text-xs gap-1.5 font-semibold shadow-xs"
               >
                 {saving ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-                Save Variants to Database
+                {t('ui.saveVariantsToDatabase')}
               </Button>
             )}
           </CardHeader>
@@ -618,14 +620,14 @@ export default function ProductVariantManager({
               <Table>
                 <TableHeader>
                   <TableRow className="text-xs bg-muted/20">
-                    <TableHead className="w-10 text-center">Active</TableHead>
-                    <TableHead className="w-36">Variant SKU</TableHead>
-                    <TableHead className="min-w-[200px]">Variant Name</TableHead>
-                    <TableHead className="min-w-[150px]">Attributes</TableHead>
-                    <TableHead className="w-28 text-end">Sale Price</TableHead>
-                    <TableHead className="w-28 text-end">Cost Price</TableHead>
-                    <TableHead className="w-32">Barcode</TableHead>
-                    {productId && <TableHead className="w-20 text-end">Stock</TableHead>}
+                    <TableHead className="w-10 text-center">{t('common.active')}</TableHead>
+                    <TableHead className="w-36">{t('ui.variantSku')}</TableHead>
+                    <TableHead className="min-w-[200px]">{t('ui.variantName')}</TableHead>
+                    <TableHead className="min-w-[150px]">{t('categories.attributes')}</TableHead>
+                    <TableHead className="w-28 text-end">{t('ui.salePrice')}</TableHead>
+                    <TableHead className="w-28 text-end">{t('ui.costPrice')}</TableHead>
+                    <TableHead className="w-32">{t('products.barcode')}</TableHead>
+                    {productId && <TableHead className="w-20 text-end">{t('products.stock')}</TableHead>}
                     <TableHead className="w-10"></TableHead>
                   </TableRow>
                 </TableHeader>
@@ -739,7 +741,7 @@ export default function ProductVariantManager({
             {productId && (
               <div className="p-3 bg-muted/20 border-t flex items-center justify-between">
                 <span className="text-xs text-muted-foreground">
-                  {variants.filter((v) => v.enabled).length} of {variants.length} variants selected for creation/update.
+                  {t('ui.ofVariantsSelectedForCreation', { v0: variants.filter((v) => v.enabled).length, v1: variants.length })}
                 </span>
                 <Button
                   size="sm"
@@ -748,7 +750,7 @@ export default function ProductVariantManager({
                   className="text-xs gap-1.5 font-semibold shadow-xs"
                 >
                   {saving ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-                  Save Variants to Database
+                  {t('ui.saveVariantsToDatabase')}
                 </Button>
               </div>
             )}

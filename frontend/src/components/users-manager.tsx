@@ -232,7 +232,7 @@ export default function UsersManager() {
                 </Field>
               )}
               <Field label={t('common.name')}>
-                <Input placeholder="e.g. Full Name" value={form.name ?? ''} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+                <Input placeholder={t('ui.exampleFullName')} value={form.name ?? ''} onChange={(e) => setForm({ ...form, name: e.target.value })} />
               </Field>
               <Field
                 label={form.isNew ? t('auth.newPassword') : t('users.resetPassword')}

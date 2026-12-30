@@ -159,16 +159,16 @@ export default function QuotationForm({
 
   const attemptSave = () => {
     if (!form.client) {
-      toast.error(t('orders.selectClient') || 'Please select a client');
+      toast.error(t('orders.selectClient'));
       return;
     }
     const payloadItems = toItemsPayload(lines);
     if (payloadItems.length === 0) {
-      toast.error(t('orders.addAtLeastOneProduct') || 'Please add at least one product');
+      toast.error(t('orders.addAtLeastOneProduct'));
       return;
     }
     if (hasInvalidLine(lines)) {
-      toast.error(t('orders.invalidLinesError') || 'Please enter valid quantities and prices for all items');
+      toast.error(t('orders.invalidLinesError'));
       return;
     }
     if (belowCostLines(lines).length > 0) setLossConfirmOpen(true);
@@ -238,7 +238,7 @@ export default function QuotationForm({
   return (
     <div className="space-y-4">
       {/* Section 1: Customer & Quotation Info */}
-      <Section title={t('quotations.generalInfo') || 'Quotation Details'} icon={FileText}>
+      <Section title={t('quotations.generalInfo')} icon={FileText}>
         <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2 lg:grid-cols-4">
           {/* Client Picker */}
           <Field label={t('common.client')} className="sm:col-span-2 lg:col-span-2">
@@ -249,7 +249,7 @@ export default function QuotationForm({
                 value={form.client}
                 onChange={(c) => setForm({ ...form, client: c })}
                 required
-                placeholder={t('clients.selectClient') || 'Select a client...'}
+                placeholder={t('clients.selectClient')}
               />
             )}
           </Field>
@@ -319,7 +319,7 @@ export default function QuotationForm({
           {/* Notes */}
           <Field label={t('common.notes')} className="sm:col-span-2 lg:col-span-2">
             <Input
-              placeholder={t('quotations.notesPlaceholder') || 'Optional notes or terms for the client...'}
+              placeholder={t('quotations.notesPlaceholder')}
               value={form.notes ?? ''}
               onChange={(e) => setForm({ ...form, notes: e.target.value })}
             />

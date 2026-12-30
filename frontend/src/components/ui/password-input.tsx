@@ -1,5 +1,6 @@
 'use client';
 import * as React from 'react';
+import { useTranslations } from 'next-intl';
 import { Eye, EyeOff } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { Input } from './input';
@@ -16,6 +17,7 @@ const PasswordInput = React.forwardRef<
   HTMLInputElement,
   Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type'>
 >(({ className, ...props }, ref) => {
+  const t = useTranslations();
   const [visible, setVisible] = React.useState(false);
   return (
     <div className="relative">
@@ -31,7 +33,7 @@ const PasswordInput = React.forwardRef<
       <button
         type="button"
         tabIndex={-1}
-        aria-label={visible ? 'Hide password' : 'Show password'}
+        aria-label={visible ? t('auth.hidePassword') : t('auth.showPassword')}
         aria-pressed={visible}
         onClick={() => setVisible((v) => !v)}
         className="absolute end-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground transition-colors hover:text-foreground"

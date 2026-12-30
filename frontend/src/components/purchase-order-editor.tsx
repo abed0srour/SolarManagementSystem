@@ -88,26 +88,26 @@ export default function PurchaseOrderEditor({ editing }: { editing: any | null }
 
   const validate = () => {
     if (!form.supplier) {
-      toast.error(t('orders.selectSupplier') || 'Please select a supplier');
+      toast.error(t('orders.selectSupplier'));
       return false;
     }
     const effectiveWarehouse = form.warehouse || (warehouses.length === 1 ? warehouses[0] : null);
     if (!effectiveWarehouse) {
-      toast.error(t('orders.selectWarehouse') || 'Please select a warehouse');
+      toast.error(t('orders.selectWarehouse'));
       return false;
     }
     const activeLines = lines.filter((l) => l.product);
     if (activeLines.length === 0) {
-      toast.error(t('orders.addAtLeastOneProduct') || 'Please add at least one product to the order');
+      toast.error(t('orders.addAtLeastOneProduct'));
       return false;
     }
     for (const l of activeLines) {
       if (l.quantity === '' || Number.isNaN(Number(l.quantity)) || Number(l.quantity) <= 0) {
-        toast.error(t('orders.invalidQuantity') || `Please enter a valid quantity for ${l.product.name}`);
+        toast.error(t('orders.invalidQuantity', { product: l.product.name }));
         return false;
       }
       if (l.unitCost === '' || Number.isNaN(Number(l.unitCost)) || Number(l.unitCost) < 0) {
-        toast.error(t('orders.invalidUnitCost') || `Please enter a valid unit cost for ${l.product.name}`);
+        toast.error(t('orders.invalidUnitCost', { product: l.product.name }));
         return false;
       }
     }
@@ -199,7 +199,7 @@ export default function PurchaseOrderEditor({ editing }: { editing: any | null }
             <Input type="number" min={0} step="0.000001" placeholder="1.00" disabled={!editable} value={form.exchangeRate ?? ''} onChange={(e) => setForm({ ...form, exchangeRate: e.target.value })} />
           </Field>
           <Field label={t('common.notes')}>
-            <Input disabled={!editable} placeholder={t('quotations.notesPlaceholder') || 'Optional notes...'} value={form.notes ?? ''} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+            <Input disabled={!editable} placeholder={t('quotations.notesPlaceholder')} value={form.notes ?? ''} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
           </Field>
         </CardContent>
       </Card>

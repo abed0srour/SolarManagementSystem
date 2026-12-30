@@ -74,7 +74,7 @@ export default function ClientsPage() {
         email: clearable(form.email),
         phone: clearable(form.phone),
         notes: clearable(form.notes),
-        addresses: address?.trim() ? [{ label: 'Main', line1: address.trim(), isBilling: true, isInstallation: true }] : [],
+        addresses: address?.trim() ? [{ label: t('ui.main'), line1: address.trim(), isBilling: true, isInstallation: true }] : [],
       };
       if (editing) await api.patch(`/clients/${editing.id}`, payload);
       else await api.post('/clients', payload);
@@ -181,7 +181,7 @@ export default function ClientsPage() {
           </DialogHeader>
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
             <Field label={t('common.name')} className="sm:col-span-2">
-              <Input placeholder="e.g. John Doe or Acme Solar Corp" value={form.name ?? ''} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+              <Input placeholder={t('ui.exampleJohnDoeOrAcme')} value={form.name ?? ''} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
             </Field>
             <Field label={t('clients.type')}>
               <Select value={form.type ?? 'INDIVIDUAL'} onChange={(e) => setForm({ ...form, type: e.target.value })}>
@@ -209,10 +209,10 @@ export default function ClientsPage() {
               <Input placeholder="e.g. 123456-789" value={form.taxNumber ?? ''} onChange={(e) => setForm({ ...form, taxNumber: e.target.value })} />
             </Field>
             <Field label={t('common.address')} className="sm:col-span-2">
-              <Input placeholder="e.g. Main Street, Building 4B, 2nd Floor" value={form.address ?? ''} onChange={(e) => setForm({ ...form, address: e.target.value })} />
+              <Input placeholder={t('ui.exampleMainStreetBuilding4b')} value={form.address ?? ''} onChange={(e) => setForm({ ...form, address: e.target.value })} />
             </Field>
             <Field label={t('common.notes')} className="sm:col-span-4">
-              <Textarea placeholder="Optional notes about credit terms, special pricing, or delivery instructions..." value={form.notes ?? ''} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+              <Textarea placeholder={t('ui.optionalNotesAboutCreditTerms')} value={form.notes ?? ''} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
             </Field>
           </div>
           <DialogFooter>

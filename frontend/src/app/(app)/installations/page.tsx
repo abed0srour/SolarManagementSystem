@@ -114,7 +114,7 @@ export default function InstallationsPage() {
                 </Select>
               </Field>
               <Field label={t('installations.city')}>
-                <Input placeholder="e.g. Beirut / Tripoli / Saida" value={form.city ?? ''} onChange={(e) => setForm({ ...form, city: e.target.value })} />
+                <Input placeholder={t('ui.exampleBeirutTripoliSaida')} value={form.city ?? ''} onChange={(e) => setForm({ ...form, city: e.target.value })} />
               </Field>
               <Field label={t('installations.capacityKw')}>
                 <Input type="number" step="0.1" placeholder="e.g. 5.5" value={form.capacityKw ?? ''} onChange={(e) => setForm({ ...form, capacityKw: e.target.value })} />
@@ -133,10 +133,10 @@ export default function InstallationsPage() {
               </Field>
             </div>
             <Field label={t('installations.siteAddress')}>
-              <Input placeholder="e.g. 124 Main Road, Building B, Rooftop" value={form.siteAddress ?? ''} onChange={(e) => setForm({ ...form, siteAddress: e.target.value })} />
+              <Input placeholder={t('ui.example124MainRoadBuilding')} value={form.siteAddress ?? ''} onChange={(e) => setForm({ ...form, siteAddress: e.target.value })} />
             </Field>
             <Field label={t('common.notes')}>
-              <Textarea rows={2} placeholder="Optional installation notes..." value={form.notes ?? ''} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+              <Textarea rows={2} placeholder={t('ui.optionalInstallationNotes')} value={form.notes ?? ''} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
             </Field>
           </div>
           <DialogFooter>

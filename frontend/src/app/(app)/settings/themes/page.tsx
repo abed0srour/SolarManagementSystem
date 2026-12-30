@@ -113,7 +113,6 @@ const PDF_PRESETS: Record<
   string,
   {
     name: string;
-    description: string;
     swatch: string[];
     primaryColor: string;
     secondaryColor: string;
@@ -133,7 +132,6 @@ const PDF_PRESETS: Record<
 > = {
   classic_default: {
     name: 'Classic Default',
-    description: 'The clean original layout with header logo and subtle gray metadata band',
     swatch: ['#161615', '#71717A', '#F4F4F5'],
     primaryColor: '#161615',
     secondaryColor: '#71717A',
@@ -152,7 +150,6 @@ const PDF_PRESETS: Record<
   },
   executive_slate: {
     name: 'Executive Slate',
-    description: 'High-end Scandinavian dark slate. Crisp, bold and modern',
     swatch: ['#1E293B', '#475569', '#F1F5F9'],
     primaryColor: '#1E293B',
     secondaryColor: '#475569',
@@ -171,7 +168,6 @@ const PDF_PRESETS: Record<
   },
   corporate_navy: {
     name: 'Corporate Navy',
-    description: 'Corporate B2B, Finance, Logistics & Legal',
     swatch: ['#1E3A8A', '#475569', '#F8FAFC'],
     primaryColor: '#1E3A8A',
     secondaryColor: '#475569',
@@ -190,7 +186,6 @@ const PDF_PRESETS: Record<
   },
   modern_minimal: {
     name: 'Modern Minimalist',
-    description: 'Tech Studios, SaaS, Design & Modern Consultancies',
     swatch: ['#0F172A', '#334155', '#F8FAFC'],
     primaryColor: '#0F172A',
     secondaryColor: '#334155',
@@ -209,7 +204,6 @@ const PDF_PRESETS: Record<
   },
   emerald_growth: {
     name: 'Emerald Growth',
-    description: 'Renewable Energy, Agriculture, Eco & Healthcare',
     swatch: ['#047857', '#059669', '#F0FDF4'],
     primaryColor: '#047857',
     secondaryColor: '#059669',
@@ -228,7 +222,6 @@ const PDF_PRESETS: Record<
   },
   solar_amber: {
     name: 'Solar Amber',
-    description: 'Solar Energy, Engineering, Hardware & Contracting',
     swatch: ['#D97706', '#B45309', '#FFFBEB'],
     primaryColor: '#D97706',
     secondaryColor: '#B45309',
@@ -247,7 +240,6 @@ const PDF_PRESETS: Record<
   },
   retail_ruby: {
     name: 'Retail Ruby',
-    description: 'Retail POS, Automotive, Consumer Goods & Commerce',
     swatch: ['#BE123C', '#E11D48', '#FFF1F2'],
     primaryColor: '#BE123C',
     secondaryColor: '#E11D48',
@@ -266,7 +258,6 @@ const PDF_PRESETS: Record<
   },
   royal_indigo: {
     name: 'Royal Indigo',
-    description: 'Creative Agencies, High-Tech & Digital Services',
     swatch: ['#4338CA', '#6366F1', '#EEF2FF'],
     primaryColor: '#4338CA',
     secondaryColor: '#6366F1',
@@ -285,7 +276,6 @@ const PDF_PRESETS: Record<
   },
   luxury_gold: {
     name: 'Luxury Gold',
-    description: 'Warm amber & deep onyx. Premium aesthetics for high-ticket brands',
     swatch: ['#B45309', '#9A3412', '#FEF3C7'],
     primaryColor: '#B45309',
     secondaryColor: '#9A3412',
@@ -304,7 +294,6 @@ const PDF_PRESETS: Record<
   },
   classic_monochrome: {
     name: 'Classic Monochrome',
-    description: 'Formal Documentation & Fast High-Contrast Printing',
     swatch: ['#111827', '#374151', '#F3F4F6'],
     primaryColor: '#111827',
     secondaryColor: '#374151',
@@ -424,14 +413,14 @@ export default function ThemesPage() {
 
   const handleResetToDefault = () => {
     setPdfConfig(DEFAULT_PDF_CONFIG);
-    toast.success(t('themes.resetDefaultSuccess') || 'Reset to original Classic Default theme');
+    toast.success(t('themes.resetDefaultSuccess'));
   };
 
   const handleSavePdfTheme = async () => {
     setIsSaving(true);
     try {
       await api.put('/settings/pdf_theme', pdfConfig);
-      toast.success(t('themes.pdfThemeSaved') || 'PDF Theme successfully saved for your store!');
+      toast.success(t('themes.pdfThemeSaved'));
     } catch (err) {
       toast.error(errMsg(err));
     } finally {
@@ -449,7 +438,7 @@ export default function ThemesPage() {
       a.download = `sample-${pdfConfig.presetId || 'invoice'}.pdf`;
       a.click();
       URL.revokeObjectURL(blobUrl);
-      toast.success(t('common.downloadPdf') || 'Sample PDF downloaded');
+      toast.success(t('common.downloadPdf'));
     } catch (err) {
       toast.error(errMsg(err));
     } finally {
@@ -553,12 +542,11 @@ export default function ThemesPage() {
                 <FileText className="h-5 w-5" />
               </span>
               <h2 className="text-lg sm:text-xl font-bold tracking-tight">
-                {t('themes.pdfStudioTitle') || 'Document & PDF Theme Studio'}
+                {t('themes.pdfStudioTitle')}
               </h2>
             </div>
             <p className="mt-1 text-xs sm:text-sm text-muted-foreground">
-              {t('themes.pdfStudioSubtitle') ||
-                'Customize branding colors, typography, header logo, layout, and signatures across all generated documents'}
+              {t('themes.pdfStudioSubtitle')}
             </p>
           </div>
 
@@ -570,7 +558,7 @@ export default function ThemesPage() {
               className="inline-flex items-center gap-1.5 rounded-lg border bg-background px-3.5 py-2 text-xs sm:text-sm font-medium transition-colors hover:bg-muted"
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              {t('themes.resetToDefault') || 'Use Classic Default'}
+              {t('themes.resetToDefault')}
             </button>
 
             <button
@@ -580,7 +568,7 @@ export default function ThemesPage() {
               className="inline-flex items-center gap-1.5 rounded-lg border bg-background px-3.5 py-2 text-xs sm:text-sm font-medium transition-colors hover:bg-muted"
             >
               <Download className="h-3.5 w-3.5" />
-              {isDownloading ? 'Generating…' : t('themes.downloadSample') || 'Download Sample PDF'}
+              {isDownloading ? t('ui.generating') : t('themes.downloadSample')}
             </button>
 
             <button
@@ -590,7 +578,7 @@ export default function ThemesPage() {
               className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 sm:px-5 py-2 text-xs sm:text-sm font-medium text-primary-foreground shadow-sm transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               <Save className="h-3.5 w-3.5" />
-              {isSaving ? 'Saving…' : t('themes.savePdfTheme') || 'Save PDF Theme'}
+              {isSaving ? t('common.saving') : t('themes.savePdfTheme')}
             </button>
           </div>
         </div>
@@ -599,9 +587,9 @@ export default function ThemesPage() {
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="text-sm font-semibold">{t('themes.pdfPresets') || 'Industry Theme Presets'}</h3>
+              <h3 className="text-sm font-semibold">{t('themes.pdfPresets')}</h3>
               <p className="text-xs text-muted-foreground">
-                {t('themes.pdfPresetsHint') || 'Select a curated aesthetic or customize your own brand identity'}
+                {t('themes.pdfPresetsHint')}
               </p>
             </div>
           </div>
@@ -634,12 +622,12 @@ export default function ThemesPage() {
                       <h4 className="text-xs font-bold truncate">{t(`themes.preset_${key}`) || item.name}</h4>
                       {key === 'classic_default' && (
                         <span className="rounded bg-primary/10 px-1 py-0.2 text-[8px] font-semibold text-primary shrink-0">
-                          Default
+                          {t('inventory.default')}
                         </span>
                       )}
                     </div>
                     <p className="mt-0.5 text-[10px] sm:text-[11px] text-muted-foreground line-clamp-2">
-                      {t(`themes.preset_${key}Desc`) || item.description}
+                      {t(`themes.preset_${key}Desc`)}
                     </p>
                   </div>
                 </OptionCard>
@@ -654,7 +642,7 @@ export default function ThemesPage() {
           <div className="xl:col-span-5 space-y-5 sm:space-y-6 rounded-2xl border bg-card p-4 sm:p-6 shadow-sm">
             <div className="flex items-center gap-2 border-b pb-3">
               <Sliders className="h-4 w-4 text-primary" />
-              <h3 className="text-sm font-semibold">{t('themes.customStyling') || 'Document Customization'}</h3>
+              <h3 className="text-sm font-semibold">{t('themes.customStyling')}</h3>
             </div>
 
             {/* Logo Settings: Show/Hide & Continuous Slider up to 200% */}
@@ -665,9 +653,9 @@ export default function ThemesPage() {
                     <ImageIcon className="h-4 w-4" />
                   </span>
                   <div>
-                    <div className="text-xs font-semibold">{t('themes.showLogo') || 'Show Company Logo'}</div>
+                    <div className="text-xs font-semibold">{t('themes.showLogo')}</div>
                     <p className="text-[11px] text-muted-foreground">
-                      {t('themes.showLogoHint') || 'Display company logo in header'}
+                      {t('themes.showLogoHint')}
                     </p>
                   </div>
                 </div>
@@ -686,7 +674,7 @@ export default function ThemesPage() {
                 <div className="border-t pt-3 space-y-3">
                   <div className="flex items-center justify-between">
                     <label className="text-[11px] font-semibold text-muted-foreground">
-                      {t('themes.logoSize') || 'Logo Scaling'}
+                      {t('themes.logoSize')}
                     </label>
                     <span className="rounded bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold text-primary">
                       {pdfConfig.logoScale ?? 100}%
@@ -750,16 +738,16 @@ export default function ThemesPage() {
               <div className="flex items-center gap-2">
                 <Type className="h-4 w-4 text-muted-foreground" />
                 <label className="block text-xs font-semibold uppercase text-muted-foreground">
-                  {t('themes.fontFamily') || 'Document Typography'}
+                  {t('themes.fontFamily')}
                 </label>
               </div>
 
               {/* Font Family Cards */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {[
-                  { id: 'Helvetica', label: 'Sans (Helvetica)', sub: 'Modern & Clean' },
-                  { id: 'TimesRoman', label: 'Serif (Times)', sub: 'Classic Editorial' },
-                  { id: 'Courier', label: 'Mono (Courier)', sub: 'Tech Monospace' },
+                  { id: 'Helvetica', label: t('ui.sansHelvetica'), sub: 'Modern & Clean' },
+                  { id: 'TimesRoman', label: t('ui.serifTimes'), sub: 'Classic Editorial' },
+                  { id: 'Courier', label: t('ui.monoCourier'), sub: 'Tech Monospace' },
                 ].map((font) => (
                   <button
                     key={font.id}
@@ -799,13 +787,13 @@ export default function ThemesPage() {
               {/* Font Weight Intensity */}
               <div className="pt-2">
                 <label className="block text-[11px] font-semibold text-muted-foreground mb-1.5">
-                  {t('themes.fontWeight') || 'Header Font Weight'}
+                  {t('themes.fontWeight')}
                 </label>
                 <div className="grid grid-cols-3 gap-2">
                   {[
-                    { id: 'REGULAR', label: 'Regular' },
-                    { id: 'BOLD', label: 'Bold' },
-                    { id: 'EXTRA_BOLD', label: 'Extra Bold' },
+                    { id: 'REGULAR', label: t('themes.weight_REGULAR') },
+                    { id: 'BOLD', label: t('themes.weight_BOLD') },
+                    { id: 'EXTRA_BOLD', label: t('themes.weight_EXTRA_BOLD') },
                   ].map((w) => (
                     <button
                       key={w.id}
@@ -835,7 +823,7 @@ export default function ThemesPage() {
             <div className="space-y-4 border-t pt-4">
               <div>
                 <label className="block text-xs font-semibold uppercase text-muted-foreground">
-                  {t('themes.primaryColor') || 'Primary Brand Color'}
+                  {t('themes.primaryColor')}
                 </label>
                 <div className="mt-2 flex items-center gap-3">
                   <input
@@ -855,7 +843,7 @@ export default function ThemesPage() {
 
               <div>
                 <label className="block text-xs font-semibold uppercase text-muted-foreground">
-                  {t('themes.secondaryColor') || 'Secondary Accent Color'}
+                  {t('themes.secondaryColor')}
                 </label>
                 <div className="mt-2 flex items-center gap-3">
                   <input
@@ -877,13 +865,13 @@ export default function ThemesPage() {
             {/* Header Layout */}
             <div className="space-y-2 border-t pt-4">
               <label className="block text-xs font-semibold uppercase text-muted-foreground">
-                {t('themes.headerLayout') || 'Header Layout'}
+                {t('themes.headerLayout')}
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {[
-                  { id: 'MODERN_SPLIT', label: 'Modern Split' },
-                  { id: 'CENTERED_BANNER', label: 'Centered Banner' },
-                  { id: 'CLEAN_MINIMAL', label: 'Clean Minimal' },
+                  { id: 'MODERN_SPLIT', label: t('ui.modernSplit') },
+                  { id: 'CENTERED_BANNER', label: t('ui.centeredBanner') },
+                  { id: 'CLEAN_MINIMAL', label: t('ui.cleanMinimal') },
                 ].map((layout) => (
                   <button
                     key={layout.id}
@@ -911,13 +899,13 @@ export default function ThemesPage() {
             {/* Table Style */}
             <div className="space-y-2 border-t pt-4">
               <label className="block text-xs font-semibold uppercase text-muted-foreground">
-                {t('themes.tableStyle') || 'Table & Line Items Style'}
+                {t('themes.tableStyle')}
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {[
-                  { id: 'MINIMAL_DIVIDERS', label: 'Clean Dividers' },
-                  { id: 'STRIPED', label: 'Zebra Striped' },
-                  { id: 'BORDERED', label: 'Bordered Grid' },
+                  { id: 'MINIMAL_DIVIDERS', label: t('ui.cleanDividers') },
+                  { id: 'STRIPED', label: t('ui.zebraStriped') },
+                  { id: 'BORDERED', label: t('ui.borderedGrid') },
                 ].map((tbl) => (
                   <button
                     key={tbl.id}
@@ -950,9 +938,9 @@ export default function ThemesPage() {
                     <PenTool className="h-4 w-4" />
                   </span>
                   <div>
-                    <div className="text-xs font-semibold">{t('themes.showSignature') || 'Authorized Signature & Stamp Block'}</div>
+                    <div className="text-xs font-semibold">{t('themes.showSignature')}</div>
                     <p className="text-[11px] text-muted-foreground">
-                      {t('themes.showSignatureHint') || 'Add signature line and sign-off at bottom'}
+                      {t('themes.showSignatureHint')}
                     </p>
                   </div>
                 </div>
@@ -971,7 +959,7 @@ export default function ThemesPage() {
                 <div className="border-t pt-3 space-y-3">
                   <div>
                     <label className="block text-[11px] font-semibold text-muted-foreground">
-                      {t('themes.signatureSignerName') || 'Signer Name / Written Signature'}
+                      {t('themes.signatureSignerName')}
                     </label>
                     <input
                       type="text"
@@ -984,13 +972,13 @@ export default function ThemesPage() {
 
                   <div>
                     <label className="block text-[11px] font-semibold text-muted-foreground">
-                      {t('themes.signatureTitle') || 'Signature Designation / Official Title'}
+                      {t('themes.signatureTitle')}
                     </label>
                     <input
                       type="text"
                       value={pdfConfig.signatureTitle}
                       onChange={(e) => setPdfConfig({ ...pdfConfig, signatureTitle: e.target.value })}
-                      placeholder={t('themes.signatureTitlePlaceholder') || 'Authorized Signature & Stamp'}
+                      placeholder={t('themes.signatureTitlePlaceholder')}
                       className="mt-1 w-full rounded-lg border bg-background px-3 py-1.5 text-xs focus:ring-1 focus:ring-primary"
                     />
                   </div>
@@ -998,14 +986,14 @@ export default function ThemesPage() {
                   {/* Signature Font Selection */}
                   <div className="space-y-1.5 pt-1">
                     <label className="block text-[11px] font-semibold text-muted-foreground">
-                      {t('themes.signatureFont') || 'Signature Handwriting Style'}
+                      {t('themes.signatureFont')}
                     </label>
                     <div className="grid grid-cols-2 gap-2">
                       {[
                         { id: 'DancingScript', label: 'Dancing Script', style: { fontFamily: '"Dancing Script", cursive' } },
                         { id: 'GreatVibes', label: 'Great Vibes', style: { fontFamily: '"Great Vibes", cursive' } },
                         { id: 'Caveat', label: 'Caveat', style: { fontFamily: '"Caveat", cursive' } },
-                        { id: 'Times', label: 'Times Serif', style: { fontFamily: '"Times New Roman", Times, serif' } },
+                        { id: 'Times', label: t('ui.timesSerif'), style: { fontFamily: '"Times New Roman", Times, serif' } },
                       ].map((sigF) => (
                         <button
                           key={sigF.id}
@@ -1039,13 +1027,13 @@ export default function ThemesPage() {
             {/* Footer Note & Payment Details */}
             <div className="space-y-2 border-t pt-4">
               <label className="block text-xs font-semibold uppercase text-muted-foreground">
-                {t('themes.footerNote') || 'Custom Footer Terms & Bank Details'}
+                {t('themes.footerNote')}
               </label>
               <textarea
                 rows={3}
                 value={pdfConfig.footerNote}
                 onChange={(e) => setPdfConfig({ ...pdfConfig, footerNote: e.target.value })}
-                placeholder={t('themes.footerNotePlaceholder') || 'Bank Transfer: IBAN US00-BANK-9920-1123-4455'}
+                placeholder={t('themes.footerNotePlaceholder')}
                 className="w-full rounded-lg border bg-background p-3 text-xs focus:ring-1 focus:ring-primary focus:outline-none"
               />
             </div>
@@ -1054,7 +1042,7 @@ export default function ThemesPage() {
             <div className="space-y-2 border-t pt-4">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-semibold uppercase text-muted-foreground">
-                  {t('themes.watermark') || 'Watermark Text'}
+                  {t('themes.watermark')}
                 </label>
                 <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer">
                   <input
@@ -1063,7 +1051,7 @@ export default function ThemesPage() {
                     onChange={(e) => setPdfConfig({ ...pdfConfig, showWatermark: e.target.checked })}
                     className="rounded text-primary"
                   />
-                  <span>Show Watermark</span>
+                  <span>{t('ui.showWatermark')}</span>
                 </label>
               </div>
               {pdfConfig.showWatermark && (
@@ -1071,7 +1059,7 @@ export default function ThemesPage() {
                   type="text"
                   value={pdfConfig.watermarkText}
                   onChange={(e) => setPdfConfig({ ...pdfConfig, watermarkText: e.target.value })}
-                  placeholder="e.g. ORIGINAL / CONFIDENTIAL"
+                  placeholder={t('ui.exampleOriginalConfidential')}
                   className="w-full rounded-lg border bg-background px-3 py-2 text-xs uppercase focus:ring-1 focus:ring-primary"
                 />
               )}
@@ -1083,14 +1071,16 @@ export default function ThemesPage() {
             <div className="flex items-center justify-between px-1">
               <div className="flex items-center gap-2">
                 <Eye className="h-4 w-4 text-primary" />
-                <span className="text-sm font-semibold">{t('themes.previewTitle') || 'Live Document Preview'}</span>
+                <span className="text-sm font-semibold">{t('themes.previewTitle')}</span>
               </div>
-              <span className="text-xs text-muted-foreground">Standard A4 Sheet Format</span>
+              <span className="text-xs text-muted-foreground">{t('ui.standardA4SheetFormat')}</span>
             </div>
 
             {/* Rendered A4 Sheet Container with smooth horizontal scroll on mobile */}
             <div className="overflow-x-auto w-full rounded-2xl border bg-neutral-100 dark:bg-neutral-900/50 p-2 sm:p-6 pb-6 shadow-inner flex justify-start sm:justify-center">
               <div
+                data-untranslated
+                dir="ltr"
                 className="relative min-w-[500px] sm:min-w-0 w-full max-w-[540px] bg-white text-neutral-900 shadow-2xl rounded-sm p-6 sm:p-8 space-y-6 transition-all shrink-0"
                 style={{
                   fontFamily:

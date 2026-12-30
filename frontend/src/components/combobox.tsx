@@ -5,6 +5,7 @@ import { cn } from '../lib/utils';
 import { Input } from './ui/input';
 import { Badge } from './ui/badge';
 import AnchoredPanel from './ui/anchored-panel';
+import { useTranslations } from 'next-intl';
 
 export interface ComboboxOption {
   /** Stable identity, and what `value` holds for a multi-select. */
@@ -59,6 +60,7 @@ type Props = SingleProps | MultiProps;
  * by every picker at once rather than being reimplemented per call site.
  */
 export default function Combobox(props: Props) {
+  const t = useTranslations();
   const { options, onSearch, onOpen, placeholder, label, className, disabled, required, emptyText = '—', pending = false, footer } = props;
   const [input, setInput] = useState('');
   const [open, setOpen] = useState(false);
@@ -168,7 +170,7 @@ export default function Combobox(props: Props) {
             <span className="truncate">{selectedSingle.label}</span>
             <button
               type="button"
-              aria-label="Clear"
+              aria-label={t('common.clear')}
               className="shrink-0 rounded p-0.5 text-muted-foreground hover:text-foreground"
               onClick={() => (props as SingleProps).onChange(null)}
             >
@@ -184,7 +186,7 @@ export default function Combobox(props: Props) {
                     {v}
                     <button
                       type="button"
-                      aria-label={`Remove ${v}`}
+                      aria-label={t('ui.remove', { v0: v })}
                       className="text-muted-foreground hover:text-foreground"
                       onClick={() => props.onChange(props.value.filter((x) => x !== v))}
                     >

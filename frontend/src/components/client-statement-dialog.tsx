@@ -93,7 +93,7 @@ export default function ClientStatementDialog({ open, onOpenChange, client }: Pr
     setDownloading(true);
     try {
       await downloadFile(buildUrl(), getFilename());
-      toast.success(t('clients.statementDownloaded') || 'Statement downloaded successfully');
+      toast.success(t('clients.statementDownloaded'));
       onOpenChange(false);
     } catch (e) {
       toast.error(errMsg(e));
@@ -115,11 +115,11 @@ export default function ClientStatementDialog({ open, onOpenChange, client }: Pr
   };
 
   const presets = [
-    { key: 'THIS_MONTH' as const, label: t('clients.thisMonth') || 'This Month' },
-    { key: 'LAST_MONTH' as const, label: t('clients.lastMonth') || 'Last Month' },
-    { key: 'THIS_YEAR' as const, label: t('clients.thisYear') || 'This Year' },
-    { key: 'ALL' as const, label: t('clients.allTime') || 'All Time' },
-    { key: 'CUSTOM' as const, label: t('clients.custom') || 'Custom' },
+    { key: 'THIS_MONTH' as const, label: t('clients.thisMonth') },
+    { key: 'LAST_MONTH' as const, label: t('clients.lastMonth') },
+    { key: 'THIS_YEAR' as const, label: t('clients.thisYear') },
+    { key: 'ALL' as const, label: t('clients.allTime') },
+    { key: 'CUSTOM' as const, label: t('clients.custom') },
   ];
 
   return (
@@ -132,7 +132,7 @@ export default function ClientStatementDialog({ open, onOpenChange, client }: Pr
             </div>
             <div className="min-w-0 flex-1">
               <DialogTitle className="text-base sm:text-lg font-semibold tracking-tight">
-                {t('clients.generateStatement') || 'Statement of Account'}
+                {t('clients.generateStatement')}
               </DialogTitle>
               <DialogDescription className="text-xs sm:text-sm text-muted-foreground truncate">
                 {client.name}
@@ -145,7 +145,7 @@ export default function ClientStatementDialog({ open, onOpenChange, client }: Pr
           {/* Statement Mode Selection */}
           <div className="space-y-2">
             <Label className="text-[11px] font-semibold tracking-wider uppercase text-muted-foreground">
-              {t('clients.statementMode') || 'Statement Scope & Mode'}
+              {t('clients.statementMode')}
             </Label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <button
@@ -160,10 +160,10 @@ export default function ClientStatementDialog({ open, onOpenChange, client }: Pr
               >
                 <div className="flex items-center gap-2 font-medium text-xs sm:text-sm">
                   <FileText className={cn('h-4 w-4 shrink-0', mode === 'FULL' ? 'text-primary' : 'text-muted-foreground')} />
-                  <span className="font-semibold">{t('clients.modeFull') || 'Full Account Statement'}</span>
+                  <span className="font-semibold">{t('clients.modeFull')}</span>
                 </div>
                 <p className="text-[11px] sm:text-xs text-muted-foreground leading-relaxed">
-                  {t('clients.modeFullDesc') || 'Invoices, payments & running balance ledger.'}
+                  {t('clients.modeFullDesc')}
                 </p>
               </button>
 
@@ -179,10 +179,10 @@ export default function ClientStatementDialog({ open, onOpenChange, client }: Pr
               >
                 <div className="flex items-center gap-2 font-medium text-xs sm:text-sm">
                   <Receipt className={cn('h-4 w-4 shrink-0', mode === 'PAYMENTS' ? 'text-primary' : 'text-muted-foreground')} />
-                  <span className="font-semibold">{t('clients.modePayments') || 'Payment History Only'}</span>
+                  <span className="font-semibold">{t('clients.modePayments')}</span>
                 </div>
                 <p className="text-[11px] sm:text-xs text-muted-foreground leading-relaxed">
-                  {t('clients.modePaymentsDesc') || 'List of payments received with invoice refs.'}
+                  {t('clients.modePaymentsDesc')}
                 </p>
               </button>
             </div>
@@ -192,7 +192,7 @@ export default function ClientStatementDialog({ open, onOpenChange, client }: Pr
           <div className="space-y-2.5 rounded-xl border border-border/60 bg-muted/20 p-3 sm:p-3.5">
             <div className="flex items-center justify-between">
               <Label className="text-[11px] font-semibold tracking-wider uppercase text-muted-foreground">
-                {t('clients.statementPeriod') || 'Date Range'}
+                {t('clients.statementPeriod')}
               </Label>
               <button
                 type="button"
@@ -200,7 +200,7 @@ export default function ClientStatementDialog({ open, onOpenChange, client }: Pr
                 className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline cursor-pointer"
               >
                 <Sparkles className="h-3 w-3" />
-                {t('clients.tillToday') || 'Till Today'}
+                {t('clients.tillToday')}
               </button>
             </div>
 
@@ -229,7 +229,7 @@ export default function ClientStatementDialog({ open, onOpenChange, client }: Pr
             {/* From - To Date Inputs */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
               <div className="space-y-1">
-                <Label className="text-[11px] text-muted-foreground">{t('clients.fromDate') || 'From Date'}</Label>
+                <Label className="text-[11px] text-muted-foreground">{t('clients.fromDate')}</Label>
                 <Input
                   type="date"
                   value={startDate}
@@ -241,7 +241,7 @@ export default function ClientStatementDialog({ open, onOpenChange, client }: Pr
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-[11px] text-muted-foreground">{t('clients.toDate') || 'To Date'}</Label>
+                <Label className="text-[11px] text-muted-foreground">{t('clients.toDate')}</Label>
                 <Input
                   type="date"
                   value={endDate}
@@ -275,7 +275,7 @@ export default function ClientStatementDialog({ open, onOpenChange, client }: Pr
               className="w-full sm:w-auto text-xs sm:text-sm h-9 gap-1.5"
             >
               {printing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />}
-              {t('clients.printStatement') || 'Print / Preview'}
+              {t('clients.printStatement')}
             </Button>
             <Button
               type="button"
@@ -284,7 +284,7 @@ export default function ClientStatementDialog({ open, onOpenChange, client }: Pr
               className="w-full sm:w-auto text-xs sm:text-sm h-9 gap-1.5"
             >
               {downloading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-              {t('common.downloadPdf') || 'Download PDF'}
+              {t('common.downloadPdf')}
             </Button>
           </div>
         </DialogFooter>

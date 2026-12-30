@@ -173,21 +173,21 @@ export default function SalesOrderForm({
    */
   const attemptSave = () => {
     if (!form.client) {
-      toast.error(t('orders.selectClient') || 'Please select a client');
+      toast.error(t('orders.selectClient'));
       return;
     }
     const effectiveWarehouse = form.warehouse || (warehouses.length === 1 ? warehouses[0] : null);
     if (!effectiveWarehouse) {
-      toast.error(t('orders.selectWarehouse') || 'Please select a warehouse');
+      toast.error(t('orders.selectWarehouse'));
       return;
     }
     const payloadItems = toItemsPayload(lines);
     if (payloadItems.length === 0) {
-      toast.error(t('orders.addAtLeastOneProduct') || 'Please add at least one product');
+      toast.error(t('orders.addAtLeastOneProduct'));
       return;
     }
     if (hasInvalidLine(lines)) {
-      toast.error(t('orders.invalidLinesError') || 'Please enter valid quantities and prices for all items');
+      toast.error(t('orders.invalidLinesError'));
       return;
     }
     if (belowCostLines(lines).length > 0) setLossConfirmOpen(true);
@@ -267,7 +267,7 @@ export default function SalesOrderForm({
               // Fixed by the route — changing it here would contradict the URL.
               <Input value={form.client?.name ?? ''} disabled />
             ) : (
-              <ClientPicker value={form.client} onChange={(c) => setForm({ ...form, client: c })} placeholder={t('clients.selectClient') || 'Select a client...'} />
+              <ClientPicker value={form.client} onChange={(c) => setForm({ ...form, client: c })} placeholder={t('clients.selectClient')} />
             )}
           </Field>
           <Field label={t('common.warehouse')} className="md:col-span-2">
@@ -281,7 +281,7 @@ export default function SalesOrderForm({
               <WarehousePicker
                 value={form.warehouse}
                 onChange={(w) => setForm({ ...form, warehouse: w })}
-                placeholder={t('inventory.selectWarehouse') || 'Select a warehouse...'}
+                placeholder={t('inventory.selectWarehouse')}
               />
             )}
           </Field>
@@ -310,7 +310,7 @@ export default function SalesOrderForm({
           </Field>
           <Field label={t('common.notes')}>
             <Input
-              placeholder={t('quotations.notesPlaceholder') || 'Optional notes...'}
+              placeholder={t('quotations.notesPlaceholder')}
               value={form.notes ?? ''}
               onChange={(e) => setForm({ ...form, notes: e.target.value })}
             />

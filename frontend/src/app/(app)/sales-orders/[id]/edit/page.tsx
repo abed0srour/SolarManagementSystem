@@ -10,7 +10,7 @@ export default function EditSalesOrderPage({ params }: { params: Promise<{ id: s
   const { id } = use(params);
   return (
     <div className="space-y-4">
-      <PageHeader icon={PageIcon} title={t('orders.salesOrders')} subtitle={t('subtitles.salesOrders')} />
+      <PageHeader icon={PageIcon} title={t('nav.salesOrders')} subtitle={t('subtitles.salesOrders')} />
       <SalesOrderForm orderId={id} />
     </div>
   );

@@ -121,14 +121,14 @@ export default function ServiceJobsPage() {
                 </Field>
               )}
               <Field label={t('serviceJobs.technician')}>
-                <Input placeholder="e.g. Ali Ahmad" value={form.technicianName ?? ''} onChange={(e) => setForm({ ...form, technicianName: e.target.value })} />
+                <Input placeholder={t('ui.exampleAliAhmad')} value={form.technicianName ?? ''} onChange={(e) => setForm({ ...form, technicianName: e.target.value })} />
               </Field>
               <Field label={t('serviceJobs.scheduledDate')}>
                 <Input type="date" value={form.scheduledDate ?? ''} onChange={(e) => setForm({ ...form, scheduledDate: e.target.value })} />
               </Field>
             </div>
             <Field label={t('common.notes')}>
-              <Textarea rows={3} placeholder="Job details, issue description, or site notes..." value={form.notes ?? ''} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+              <Textarea rows={3} placeholder={t('ui.jobDetailsIssueDescriptionOr')} value={form.notes ?? ''} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
             </Field>
           </div>
           <DialogFooter>

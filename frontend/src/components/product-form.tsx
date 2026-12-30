@@ -286,7 +286,7 @@ export default function ProductForm({ productId }: { productId?: string }) {
             <div className="relative">
               <Input
                 className={cn('pe-9 font-mono', err('sku') && 'border-destructive')}
-                placeholder="e.g. INV-5KW-001"
+                placeholder={t('ui.exampleInv5kw001')}
                 value={form.sku ?? ''}
                 onChange={(e) => setForm({ ...form, sku: e.target.value })}
               />
@@ -306,7 +306,7 @@ export default function ProductForm({ productId }: { productId?: string }) {
           <Field label={t('common.name')} className="md:col-span-2" hint={err('name')}>
             <Input
               className={cn(err('name') && 'border-destructive')}
-              placeholder="e.g. 5kW Hybrid Inverter Single Phase"
+              placeholder={t('ui.example5kwHybridInverterSingle')}
               value={form.name ?? ''}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
             />
@@ -321,8 +321,8 @@ export default function ProductForm({ productId }: { productId?: string }) {
           />
           {!form.isService && (
             <>
-              <Field label={t('products.brand')}><Input placeholder="e.g. Deye" value={form.brand ?? ''} onChange={(e) => setForm({ ...form, brand: e.target.value })} /></Field>
-              <Field label={t('products.model')}><Input placeholder="e.g. SUN-5K-SG03LP1" value={form.model ?? ''} onChange={(e) => setForm({ ...form, model: e.target.value })} /></Field>
+              <Field label={t('products.brand')}><Input placeholder={t('ui.exampleDeye')} value={form.brand ?? ''} onChange={(e) => setForm({ ...form, brand: e.target.value })} /></Field>
+              <Field label={t('products.model')}><Input placeholder={t('ui.exampleSun5kSg03lp1')} value={form.model ?? ''} onChange={(e) => setForm({ ...form, model: e.target.value })} /></Field>
               <Field label={t('products.subCategory')} hint={err('subCategoryId')}>
                 <Select
                   className={cn(err('subCategoryId') && 'border-destructive')}
@@ -343,7 +343,7 @@ export default function ProductForm({ productId }: { productId?: string }) {
         </Section>
 
         {/* Product Image Section */}
-        <Section title={t('products.image') || 'Product Image'} cols={2}>
+        <Section title={t('products.image')} cols={2}>
           <div className="md:col-span-2 space-y-3">
             <div className="flex flex-col sm:flex-row gap-4 items-start">
               {/* Image Preview Box */}
@@ -352,30 +352,30 @@ export default function ProductForm({ productId }: { productId?: string }) {
                   <>
                     <img
                       src={form.imageUrl}
-                      alt="Product preview"
+                      alt={t('ui.productPreview')}
                       className="w-full h-full object-contain p-1"
                     />
                     <button
                       type="button"
                       onClick={() => setForm({ ...form, imageUrl: '' })}
-                      title={t('common.remove') || 'Remove image'}
+                      title={t('common.remove')}
                       className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center text-white text-xs gap-1 font-medium cursor-pointer"
                     >
                       <Trash2 className="h-4 w-4" />
-                      <span>{t('common.remove') || 'Remove'}</span>
+                      <span>{t('common.remove')}</span>
                     </button>
                   </>
                 ) : (
                   <div className="flex flex-col items-center justify-center text-muted-foreground/60 gap-1.5 p-2 text-center">
                     <ImageIcon className="h-8 w-8 stroke-1" />
-                    <span className="text-[10px] font-medium">{t('products.noImage') || 'No image'}</span>
+                    <span className="text-[10px] font-medium">{t('products.noImage')}</span>
                   </div>
                 )}
               </div>
 
               {/* Upload or URL Controls */}
               <div className="flex-1 space-y-3 w-full">
-                <Field label={t('products.imageUrl') || 'Image URL'}>
+                <Field label={t('products.imageUrl')}>
                   <div className="flex items-center gap-2">
                     <Input
                       type="text"
@@ -402,7 +402,7 @@ export default function ProductForm({ productId }: { productId?: string }) {
                 <div className="flex flex-wrap items-center gap-3">
                   <label className="flex items-center gap-2 px-3 py-1.5 text-xs font-medium border rounded-lg bg-card hover:bg-accent/50 cursor-pointer transition-colors shadow-2xs">
                     <Upload className="h-3.5 w-3.5 text-primary" />
-                    <span>{t('products.uploadImage') || 'Upload Image File'}</span>
+                    <span>{t('products.uploadImage')}</span>
                     <input
                       type="file"
                       accept="image/*"
@@ -458,7 +458,7 @@ export default function ProductForm({ productId }: { productId?: string }) {
           </Field>
           {editing && (
             <Field label={t('products.priceChangeReason')} className="md:col-span-2">
-              <Input placeholder="e.g. Supplier price update" value={form.priceChangeReason ?? ''} onChange={(e) => setForm({ ...form, priceChangeReason: e.target.value })} />
+              <Input placeholder={t('ui.exampleSupplierPriceUpdate')} value={form.priceChangeReason ?? ''} onChange={(e) => setForm({ ...form, priceChangeReason: e.target.value })} />
             </Field>
           )}
         </Section>
@@ -528,7 +528,7 @@ export default function ProductForm({ productId }: { productId?: string }) {
 
         <Section title={t('common.notes')} cols={1}>
           {/* Not a Field, so it claims the row tracks itself. */}
-          <Textarea className="row-span-3" rows={2} placeholder="Optional notes or specifications..." value={form.notes ?? ''} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+          <Textarea className="row-span-3" rows={2} placeholder={t('ui.optionalNotesOrSpecifications')} value={form.notes ?? ''} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
         </Section>
       </div>
 

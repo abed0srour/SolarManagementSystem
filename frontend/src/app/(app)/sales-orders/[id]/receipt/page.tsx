@@ -1,7 +1,7 @@
 'use client';
 
 import { use, useEffect, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Printer } from 'lucide-react';
 import QRCode from 'qrcode';
 import { api, errMsg, fmtMoney, fmtDateTime } from '../../../../../lib/api';
@@ -25,6 +25,7 @@ import { toast } from 'sonner';
  */
 export default function ReceiptPage({ params }: { params: Promise<{ id: string }> }) {
   const t = useTranslations();
+  const dir = useLocale() === 'ar' ? 'rtl' : 'ltr';
   const { id } = use(params);
 
   const { data: order, error, savedAt, refresh } = useLocalFirstData<any>(`sales-orders:receipt:${id}`, () =>
@@ -127,8 +128,8 @@ export default function ReceiptPage({ params }: { params: Promise<{ id: string }
         full-width when printing, which stretched every row across the sheet.
       */}
       <div
-        dir="ltr"
-        className="mx-auto w-[80mm] bg-white px-3 py-4 font-mono text-[11px] leading-snug text-black shadow-sm print:shadow-none"
+        dir={dir}
+        className="mx-auto w-[80mm] bg-white px-3 py-4 font-mono rtl:font-sans text-[11px] leading-snug text-black shadow-sm print:shadow-none"
       >
         {/*
           Store identity, straight from Settings → Company. Every line is
@@ -142,24 +143,24 @@ export default function ReceiptPage({ params }: { params: Promise<{ id: string }
           prints on the A4 invoice and receipt PDFs, which go to real printers.
         */}
         <div className="space-y-0.5 text-center">
-          {storeName && <div className="text-[15px] font-bold uppercase tracking-[0.15em]">{storeName}</div>}
+          {storeName && <div className="text-[15px] font-bold uppercase ltr:tracking-[0.15em]">{storeName}</div>}
           {company.tagline && <div className="text-[10px] text-black/70">{company.tagline}</div>}
           {company.address && <div className="whitespace-pre-wrap text-[10px] leading-snug">{company.address}</div>}
-          {company.phone && <div className="text-[10px]" dir="ltr">Tel: {company.phone}</div>}
+          {company.phone && <div className="text-[10px]">{t('ui.tel', { v0: `\u2066${company.phone}\u2069` })}</div>}
           {company.email && <div className="text-[10px]" dir="ltr">{company.email}</div>}
-          {company.taxNumber && <div className="text-[10px]">VAT: {company.taxNumber}</div>}
+          {company.taxNumber && <div className="text-[10px]">{t('ui.vat', { v0: company.taxNumber })}</div>}
         </div>
 
-        <div className="mt-2 text-center text-[10px] font-bold uppercase tracking-[0.2em]">Sales Receipt</div>
+        <div className="mt-2 text-center text-[10px] font-bold uppercase ltr:tracking-[0.2em]">{t('ui.salesReceipt')}</div>
 
         {rule}
 
         {/* Meta: labels muted so the values carry the eye. */}
         <div className="space-y-0.5">
           {[
-            ['Order', order.number],
-            ['Date', fmtDateTime(order.orderDate)],
-            ['Client', order.client?.name],
+            [t('common.order'), order.number],
+            [t('common.date'), fmtDateTime(order.orderDate)],
+            [t('common.client'), order.client?.name],
           ].map(([label, value]) => (
             <div key={label as string} className="flex justify-between gap-2">
               <span className="shrink-0 text-black/60">{label}</span>
@@ -186,28 +187,28 @@ export default function ReceiptPage({ params }: { params: Promise<{ id: string }
         {rule}
 
         <div className="space-y-0.5">
-          <div className="flex justify-between"><span className="text-black/60">Subtotal</span><span>{money(order.subtotal)}</span></div>
+          <div className="flex justify-between"><span className="text-black/60">{t('common.subtotal')}</span><span>{money(order.subtotal)}</span></div>
           {Number(order.discountValue) > 0 && (
-            <div className="flex justify-between"><span className="text-black/60">Discount</span><span>−{money(order.discountValue)}</span></div>
+            <div className="flex justify-between"><span className="text-black/60">{t('common.discount')}</span><span dir="ltr">−{money(order.discountValue)}</span></div>
           )}
           {Number(order.shippingFee) > 0 && (
-            <div className="flex justify-between"><span className="text-black/60">Shipping</span><span>{money(order.shippingFee)}</span></div>
+            <div className="flex justify-between"><span className="text-black/60">{t('common.shipping')}</span><span>{money(order.shippingFee)}</span></div>
           )}
         </div>
 
         {/* Total: the one thing a customer checks, so it gets its own rules. */}
         <div className="receipt-keep my-1.5 border-y-2 border-black py-1">
           <div className="flex items-baseline justify-between">
-            <span className="text-[12px] font-bold uppercase tracking-wider">Total</span>
+            <span className="text-[12px] font-bold uppercase ltr:tracking-wider">{t('common.total')}</span>
             <span className="text-[15px] font-bold">{fmtMoney(order.total)}</span>
           </div>
         </div>
 
         {Number(order.paidAmount) > 0 && (
           <div className="space-y-0.5">
-            <div className="flex justify-between"><span className="text-black/60">Paid</span><span>{money(order.paidAmount)}</span></div>
+            <div className="flex justify-between"><span className="text-black/60">{t('status.PAID')}</span><span>{money(order.paidAmount)}</span></div>
             <div className="flex justify-between font-bold">
-              <span>Balance due</span><span>{money(order.outstanding)}</span>
+              <span>{t('scan.unpaid')}</span><span>{money(order.outstanding)}</span>
             </div>
           </div>
         )}
@@ -220,8 +221,8 @@ export default function ReceiptPage({ params }: { params: Promise<{ id: string }
         */}
         {(qr || order.pickupCode) && (
           <div className="receipt-keep mt-3 border-2 border-black">
-            <div className="border-b border-dashed border-black/50 bg-black/[0.04] py-1 text-center text-[9px] font-bold uppercase tracking-[0.2em]">
-              Collection QR
+            <div className="border-b border-dashed border-black/50 bg-black/[0.04] py-1 text-center text-[9px] font-bold uppercase ltr:tracking-[0.2em]">
+              {t('ui.collectionQr')}
             </div>
             <div className="px-2 py-1.5 text-center">
               {/*
@@ -241,20 +242,20 @@ export default function ReceiptPage({ params }: { params: Promise<{ id: string }
               {/* eslint-disable-next-line @next/next/no-img-element */}
               {qr && <img
                 src={qr}
-                alt="Collection QR code"
+                alt={t('ui.collectionQrCode')}
                 className="mx-auto"
                 style={{ width: '18mm', height: '18mm', imageRendering: 'pixelated' }}
               />}
               {qr && (
                 <div className="mt-1 text-[9px] leading-snug text-black/70">
-                  Scan at the warehouse to collect your order.
+                  {t('ui.scanAtTheWarehouseTo')}
                   <br />
-                  Valid until {expiresLabel}.
+                  {t('ui.validUntil', { v0: expiresLabel })}
                 </div>
               )}
               {order.pickupCode && (
                 <div className="mt-1">
-                  <div className="text-[9px] text-black/70">{qr ? 'Or give this code' : 'Give this code at the warehouse'}</div>
+                  <div className="text-[9px] text-black/70">{qr ? t('ui.orGiveThisCode') : t('ui.giveThisCodeAtThe')}</div>
                   <div className="text-[16px] font-bold tracking-[0.25em]">{order.pickupCode}</div>
                 </div>
               )}
@@ -263,8 +264,8 @@ export default function ReceiptPage({ params }: { params: Promise<{ id: string }
         )}
 
         {order.claimedAt && (
-          <div className="mt-2 border border-black/60 py-1 text-center text-[10px] font-bold uppercase tracking-wider">
-            Collected {fmtDateTime(order.claimedAt)}
+          <div className="mt-2 border border-black/60 py-1 text-center text-[10px] font-bold uppercase ltr:tracking-wider">
+            {t('ui.collected', { v0: fmtDateTime(order.claimedAt) })}
           </div>
         )}
 
@@ -273,12 +274,12 @@ export default function ReceiptPage({ params }: { params: Promise<{ id: string }
         {/* Footer: how to reach the store, since the receipt is what a customer
             brings back with a question or a return. */}
         <div className="space-y-0.5 text-center text-[10px] leading-snug">
-          <div className="font-semibold">Thank you for your business</div>
+          <div className="font-semibold">{t('ui.thankYouForYourBusiness')}</div>
           {(company.phone || company.email) && (
             <div className="text-black/70" dir="ltr">{[company.phone, company.email].filter(Boolean).join('  •  ')}</div>
           )}
           {order.createdBy?.name && (
-            <div className="text-[9px] text-black/60">Served by {order.createdBy.name}</div>
+            <div className="text-[9px] text-black/60">{t('ui.servedBy', { v0: order.createdBy.name })}</div>
           )}
         </div>
 

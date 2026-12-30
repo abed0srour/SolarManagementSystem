@@ -154,13 +154,13 @@ export default function WorkerForm({ workerId }: { workerId?: string }) {
         <Field label={t('common.name')} hint={err('name')}>
           <Input
             className={cn(err('name') && 'border-destructive')}
-            placeholder="e.g. Ali Ahmad"
+            placeholder={t('ui.exampleAliAhmad')}
             value={form.name ?? ''}
             onChange={(e) => setForm({ ...form, name: e.target.value })}
           />
         </Field>
         <Field label={t('workers.jobTitle')}>
-          <Input placeholder="e.g. Senior Solar Technician" value={form.jobTitle ?? ''} onChange={(e) => setForm({ ...form, jobTitle: e.target.value })} />
+          <Input placeholder={t('ui.exampleSeniorSolarTechnician')} value={form.jobTitle ?? ''} onChange={(e) => setForm({ ...form, jobTitle: e.target.value })} />
         </Field>
         <Field label={t('common.phone')}>
           <Input dir="ltr" placeholder="e.g. +961 71 234 567" value={form.phone ?? ''} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
@@ -230,7 +230,7 @@ export default function WorkerForm({ workerId }: { workerId?: string }) {
       </Section>
 
       <Section title={t('common.notes')} cols={1}>
-        <Textarea rows={3} placeholder="Optional notes about the worker..." value={form.notes ?? ''} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+        <Textarea rows={3} placeholder={t('ui.optionalNotesAboutTheWorker')} value={form.notes ?? ''} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
       </Section>
 
       <div className="sticky bottom-0 flex items-center justify-end gap-2 rounded-lg border bg-card/90 px-4 py-3 backdrop-blur">

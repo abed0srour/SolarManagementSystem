@@ -299,7 +299,7 @@ export default function PaymentsPage() {
                 <Input type="date" value={form.paymentDate ?? ''} onChange={(e) => setForm({ ...form, paymentDate: e.target.value })} />
               </Field>
               <Field label={t('common.reference')}>
-                <Input placeholder="e.g. Cash receipt #102 / Whish ref #98765" value={form.reference ?? ''} onChange={(e) => setForm({ ...form, reference: e.target.value })} />
+                <Input placeholder={t('ui.exampleCashReceipt102Whish')} value={form.reference ?? ''} onChange={(e) => setForm({ ...form, reference: e.target.value })} />
               </Field>
             </div>
           </div>

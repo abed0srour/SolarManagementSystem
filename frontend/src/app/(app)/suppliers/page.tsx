@@ -152,10 +152,10 @@ export default function SuppliersPage() {
           </DialogHeader>
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
             <Field label={t('common.name')} className="sm:col-span-2">
-              <Input placeholder="e.g. Deye Middle East / Alpha Solar SARL" value={form.name ?? ''} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+              <Input placeholder={t('ui.exampleDeyeMiddleEastAlpha')} value={form.name ?? ''} onChange={(e) => setForm({ ...form, name: e.target.value })} />
             </Field>
             <Field label={t('suppliers.contactName')}>
-              <Input placeholder="e.g. Jane Smith" value={form.contactName ?? ''} onChange={(e) => setForm({ ...form, contactName: e.target.value })} />
+              <Input placeholder={t('ui.exampleJaneSmith')} value={form.contactName ?? ''} onChange={(e) => setForm({ ...form, contactName: e.target.value })} />
             </Field>
             <Field label={t('suppliers.taxId')}>
               <Input dir="ltr" placeholder="e.g. 1234567-89" value={form.taxId ?? ''} onChange={(e) => setForm({ ...form, taxId: e.target.value })} />
@@ -167,13 +167,13 @@ export default function SuppliersPage() {
               <Input type="email" dir="ltr" placeholder="e.g. info@supplier.com" value={form.email ?? ''} onChange={(e) => setForm({ ...form, email: e.target.value })} />
             </Field>
             <Field label={t('common.address')}>
-              <Input placeholder="e.g. Industrial Zone, Sector 4, Beirut" value={form.address ?? ''} onChange={(e) => setForm({ ...form, address: e.target.value })} />
+              <Input placeholder={t('ui.exampleIndustrialZoneSector4')} value={form.address ?? ''} onChange={(e) => setForm({ ...form, address: e.target.value })} />
             </Field>
             <Field label={t('suppliers.leadTime')}>
               <Input type="number" min={0} placeholder="e.g. 7" value={form.leadTimeDays ?? ''} onChange={(e) => setForm({ ...form, leadTimeDays: e.target.value })} />
             </Field>
             <Field label={t('common.notes')} className="sm:col-span-2 md:col-span-4">
-              <Textarea rows={2} placeholder="Optional notes about this supplier..." value={form.notes ?? ''} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+              <Textarea rows={2} placeholder={t('ui.optionalNotesAboutThisSupplier')} value={form.notes ?? ''} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
             </Field>
           </div>
           <DialogFooter>

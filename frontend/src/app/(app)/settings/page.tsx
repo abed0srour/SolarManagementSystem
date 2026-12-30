@@ -312,10 +312,10 @@ export default function SettingsPage() {
             <CardContent className="space-y-4">
               <div className="grid gap-4 md:grid-cols-2">
                 <Field label={t('settings.companyName')}>
-                  <Input required placeholder="e.g. My Solar Store SAL" value={company.name ?? ''} onChange={(e) => setCompany({ ...company, name: e.target.value })} />
+                  <Input required placeholder={t('ui.exampleMySolarStoreSal')} value={company.name ?? ''} onChange={(e) => setCompany({ ...company, name: e.target.value })} />
                 </Field>
                 <Field label={t('settings.tagline')}>
-                  <Input placeholder="e.g. Clean Energy Solutions" value={company.tagline ?? ''} onChange={(e) => setCompany({ ...company, tagline: e.target.value })} />
+                  <Input placeholder={t('ui.exampleCleanEnergySolutions')} value={company.tagline ?? ''} onChange={(e) => setCompany({ ...company, tagline: e.target.value })} />
                 </Field>
                 <Field label={t('common.phone')}>
                   <Input required dir="ltr" placeholder="e.g. +961 1 234 567" value={company.phone ?? ''} onChange={(e) => setCompany({ ...company, phone: e.target.value })} />
@@ -324,7 +324,7 @@ export default function SettingsPage() {
                   <Input type="email" dir="ltr" placeholder="e.g. info@solarstore.com" value={company.email ?? ''} onChange={(e) => setCompany({ ...company, email: e.target.value })} />
                 </Field>
                 <Field label={t('common.address')} className="md:col-span-2">
-                  <Input required placeholder="e.g. Beirut, Lebanon" value={company.address ?? ''} onChange={(e) => setCompany({ ...company, address: e.target.value })} />
+                  <Input required placeholder={t('ui.exampleBeirutLebanon')} value={company.address ?? ''} onChange={(e) => setCompany({ ...company, address: e.target.value })} />
                 </Field>
                 {/* Printed on POS receipts and invoices when set. */}
                 <Field label={t('settings.taxNumber')}>
@@ -355,11 +355,11 @@ export default function SettingsPage() {
                     <div className="flex items-center gap-4">
                       <div className="flex h-18 w-28 items-center justify-center overflow-hidden rounded-lg border bg-white p-2 shadow-xs shrink-0">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={company.logoUrl} alt="Company Logo" className="h-full w-full object-contain" />
+                        <img src={company.logoUrl} alt={t('ui.companyLogo')} className="h-full w-full object-contain" />
                       </div>
                       <div>
-                        <div className="text-sm font-semibold">{company.name || 'Store Brand Logo'}</div>
-                        <p className="text-xs text-muted-foreground mt-0.5">Active company logo for invoices, receipts & theme</p>
+                        <div className="text-sm font-semibold">{company.name || t('ui.storeBrandLogo')}</div>
+                        <p className="text-xs text-muted-foreground mt-0.5">{t('ui.activeCompanyLogoForInvoices')}</p>
                       </div>
                     </div>
 
@@ -373,7 +373,7 @@ export default function SettingsPage() {
                         className="gap-1.5"
                       >
                         {isUploadingLogo ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
-                        <span>Change Logo</span>
+                        <span>{t('ui.changeLogo')}</span>
                       </Button>
                       <Button
                         type="button"
@@ -406,11 +406,11 @@ export default function SettingsPage() {
                     </div>
                     <div>
                       <span className="text-sm font-semibold text-foreground group-hover:text-primary transition-colors">
-                        Click to upload store logo
+                        {t('ui.clickToUploadStoreLogo')}
                       </span>
-                      <span className="text-sm text-muted-foreground"> or drag and drop</span>
+                      <span className="text-sm text-muted-foreground"> {t('ui.orDragAndDrop')}</span>
                     </div>
-                    <p className="text-xs text-muted-foreground">High-resolution PNG, JPG, or WEBP</p>
+                    <p className="text-xs text-muted-foreground">{t('ui.highResolutionPngJpgOr')}</p>
                   </div>
                 )}
               </div>
@@ -517,7 +517,7 @@ export default function SettingsPage() {
                   <Input dir="ltr" className="font-mono" placeholder="e.g. SN-" value={serialFormat.removePrefix ?? ''} onChange={(e) => setSerialFormat({ ...serialFormat, removePrefix: e.target.value })} />
                 </Field>
                 <Field label={t('settings.removeSuffix')}>
-                  <Input dir="ltr" className="font-mono" placeholder="e.g. -EOL" value={serialFormat.removeSuffix ?? ''} onChange={(e) => setSerialFormat({ ...serialFormat, removeSuffix: e.target.value })} />
+                  <Input dir="ltr" className="font-mono" placeholder={t('ui.exampleEol')} value={serialFormat.removeSuffix ?? ''} onChange={(e) => setSerialFormat({ ...serialFormat, removeSuffix: e.target.value })} />
                 </Field>
                 <Field label={t('settings.stripChars')} hint={t('settings.stripCharsHint')}>
                   <Input dir="ltr" className="font-mono" placeholder="e.g. #- " value={serialFormat.stripChars ?? ''} onChange={(e) => setSerialFormat({ ...serialFormat, stripChars: e.target.value })} />
@@ -776,10 +776,10 @@ export default function SettingsPage() {
                   <div className="space-y-0.5">
                     <div className="text-sm font-semibold flex items-center gap-2">
                       <HardDrive className="h-4 w-4 text-muted-foreground" />
-                      Restore from Server Storage
+                      {t('ui.restoreFromServerStorage')}
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      Restores all database tables from the latest snapshot stored on the server
+                      {t('ui.restoresAllDatabaseTablesFrom')}
                     </p>
                   </div>
                   <Button
@@ -812,7 +812,7 @@ export default function SettingsPage() {
                 <div className="space-y-3 border-t pt-4">
                   <div className="text-sm font-semibold flex items-center gap-2">
                     <FileArchive className="h-4 w-4 text-primary" />
-                    Restore from Backup Archive (.zip / .json.gz)
+                    {t('ui.restoreFromBackupArchiveZip')}
                   </div>
 
                   <input
@@ -832,7 +832,7 @@ export default function SettingsPage() {
                         <div className="min-w-0">
                           <div className="text-sm font-bold truncate">{restoreFile.name}</div>
                           <div className="text-xs text-muted-foreground font-mono">
-                            {(restoreFile.size / 1024 / 1024).toFixed(2)} MB · Ready to restore
+                            {t('ui.mbReadyToRestore', { v0: (restoreFile.size / 1024 / 1024).toFixed(2) })}
                           </div>
                         </div>
                       </div>
@@ -849,7 +849,7 @@ export default function SettingsPage() {
                           className="text-muted-foreground hover:text-foreground"
                         >
                           <X className="h-4 w-4" />
-                          <span className="sr-only">Remove</span>
+                          <span className="sr-only">{t('common.remove')}</span>
                         </Button>
                         <Button
                           variant="destructive"
@@ -879,12 +879,12 @@ export default function SettingsPage() {
                       </div>
                       <div>
                         <span className="text-sm font-semibold text-foreground group-hover:text-primary transition-colors">
-                          Click to select backup archive
+                          {t('ui.clickToSelectBackupArchive')}
                         </span>
-                        <span className="text-sm text-muted-foreground"> or drag & drop ZIP / CSV folder here</span>
+                        <span className="text-sm text-muted-foreground"> {t('ui.orDragDropZipCsv')}</span>
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        Supports <span className="font-mono font-semibold">.zip</span> archives containing CSV tables, or <span className="font-mono font-semibold">.json.gz</span> system snapshots
+                        {t.rich('ui.supportedBackupFiles', { b: (chunks) => <span className="font-mono font-semibold">{chunks}</span> })}
                       </p>
                     </div>
                   )}

@@ -239,17 +239,17 @@ export default function ExpensesPage() {
                 </Select>
               </Field>
               <Field label={t('expenses.vendor')}>
-                <Input placeholder="e.g. Electricity Co. / Generator Owner" value={form.vendor ?? ''} onChange={(e) => setForm({ ...form, vendor: e.target.value })} />
+                <Input placeholder={t('ui.exampleElectricityCoGeneratorOwner')} value={form.vendor ?? ''} onChange={(e) => setForm({ ...form, vendor: e.target.value })} />
               </Field>
               <Field label={t('common.reference')}>
-                <Input placeholder="e.g. Receipt #4582" value={form.reference ?? ''} onChange={(e) => setForm({ ...form, reference: e.target.value })} />
+                <Input placeholder={t('ui.exampleReceipt4582')} value={form.reference ?? ''} onChange={(e) => setForm({ ...form, reference: e.target.value })} />
               </Field>
             </div>
             <Field label={t('expenses.description')}>
-              <Input placeholder="e.g. Monthly workshop rent" value={form.description ?? ''} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+              <Input placeholder={t('ui.exampleMonthlyWorkshopRent')} value={form.description ?? ''} onChange={(e) => setForm({ ...form, description: e.target.value })} />
             </Field>
             <Field label={t('common.notes')}>
-              <Textarea rows={2} placeholder="Optional notes..." value={form.notes ?? ''} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+              <Textarea rows={2} placeholder={t('ui.optionalNotes')} value={form.notes ?? ''} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
             </Field>
           </div>
           <DialogFooter>

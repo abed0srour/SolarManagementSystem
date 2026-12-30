@@ -399,7 +399,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-border bg-muted/30">
                 <div className="flex items-center gap-2">
                   <span className="font-semibold text-sm">
-                    {t('nav.dashboard') === 'Dashboard' ? 'Notifications' : 'الإشعارات'}
+                    {t('ui.notifications')}
                   </span>
                   {unread > 0 && (
                     <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground">

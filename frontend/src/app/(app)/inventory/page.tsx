@@ -280,7 +280,7 @@ export default function InventoryPage() {
                 </div>
               )}
               <Field label={t('products.reason')}>
-                <Input placeholder="e.g. Physical count found 0 on the shelf" value={woReason} onChange={(e) => setWoReason(e.target.value)} />
+                <Input placeholder={t('ui.examplePhysicalCountFound0')} value={woReason} onChange={(e) => setWoReason(e.target.value)} />
               </Field>
             </div>
           )}
@@ -297,10 +297,10 @@ export default function InventoryPage() {
           <DialogHeader><DialogTitle>{t('inventory.newWarehouse')}</DialogTitle></DialogHeader>
           <div className="space-y-3">
             <Field label={t('common.name')}>
-              <Input placeholder="e.g. Main Warehouse" value={form.name ?? ''} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+              <Input placeholder={t('ui.exampleMainWarehouse')} value={form.name ?? ''} onChange={(e) => setForm({ ...form, name: e.target.value })} />
             </Field>
             <Field label={t('common.address')}>
-              <Input placeholder="e.g. Beirut Industrial Zone" value={form.address ?? ''} onChange={(e) => setForm({ ...form, address: e.target.value })} />
+              <Input placeholder={t('ui.exampleBeirutIndustrialZone')} value={form.address ?? ''} onChange={(e) => setForm({ ...form, address: e.target.value })} />
             </Field>
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" className="h-4 w-4" checked={!!form.isDefault} onChange={(e) => setForm({ ...form, isDefault: e.target.checked })} />

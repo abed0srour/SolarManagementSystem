@@ -252,7 +252,7 @@ export default function ProductsPage() {
             ? [
                 {
                   key: 'imageUrl',
-                  label: t('products.image') || 'Image',
+                  label: t('products.image'),
                   className: 'w-14 text-center',
                   render: (r: any) => (
                     <div className="w-10 h-10 rounded-lg border bg-muted/40 overflow-hidden flex items-center justify-center shrink-0 mx-auto shadow-2xs">
@@ -275,12 +275,12 @@ export default function ProductsPage() {
               <div className="flex flex-col gap-1">
                 <div className="flex items-center gap-2">
                   <span className="font-medium text-foreground hover:text-primary transition-colors cursor-pointer">{r.name}</span>
-                  {r.isService && <Badge variant="outline" className="text-[10px] py-0 px-1.5 font-normal">Service</Badge>}
-                  {r.isVariant && <Badge variant="outline" className="text-[10px] py-0 px-1.5 bg-muted/40 font-normal">Variant</Badge>}
+                  {r.isService && <Badge variant="outline" className="text-[10px] py-0 px-1.5 font-normal">{t('ui.service')}</Badge>}
+                  {r.isVariant && <Badge variant="outline" className="text-[10px] py-0 px-1.5 bg-muted/40 font-normal">{t('ui.variant')}</Badge>}
                   {r.variants && r.variants.length > 0 && (
                     <Badge variant="outline" className="text-[10px] py-0 px-1.5 bg-primary/5 text-primary border-primary/20 font-semibold gap-1">
                       <Layers className="h-3 w-3" />
-                      {r.variants.length} Variants
+                      {t('ui.variants', { v0: r.variants.length })}
                     </Badge>
                   )}
                 </div>
@@ -323,7 +323,7 @@ export default function ProductsPage() {
                 </div>
               ) : (
                 <div className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-                  <Button variant="ghost" size="icon" className="h-8 w-8 text-primary" title={t('products.viewDetails') || 'View Info'} onClick={() => openProductDetails(r)}>
+                  <Button variant="ghost" size="icon" className="h-8 w-8 text-primary" title={t('products.viewDetails')} onClick={() => openProductDetails(r)}>
                     <Eye className="h-4 w-4" />
                   </Button>
                   <Button variant="ghost" size="icon" className="h-8 w-8" title={t('common.edit')} onClick={() => router.push(`/products/${r.id}/edit`)}>
@@ -361,23 +361,23 @@ export default function ProductsPage() {
                       {selectedProduct?.sku}
                     </span>
                     {selectedProduct?.isService ? (
-                      <Badge variant="outline" className="text-[10px] font-normal">Service</Badge>
+                      <Badge variant="outline" className="text-[10px] font-normal">{t('ui.service')}</Badge>
                     ) : selectedProduct?.isVariant ? (
                       <Badge variant="outline" className="text-[10px] font-normal bg-primary/10 text-primary">
-                        Child Variant
+                        {t('ui.childVariant')}
                       </Badge>
                     ) : (
                       <Badge variant="muted" className="text-[10px] font-normal">
-                        Stocked Product
+                        {t('ui.stockedProduct')}
                       </Badge>
                     )}
                     {selectedProduct?.variants && selectedProduct.variants.length > 0 && (
                       <Badge variant="outline" className="text-[10px] font-semibold bg-primary/10 text-primary border-primary/30">
-                        {selectedProduct.variants.length} Variants Available
+                        {t('ui.variantsAvailable', { v0: selectedProduct.variants.length })}
                       </Badge>
                     )}
                     <Badge variant={selectedProduct?.isActive !== false ? 'default' : 'destructive'} className="text-[10px] font-normal">
-                      {selectedProduct?.isActive !== false ? 'Active' : 'Inactive'}
+                      {selectedProduct?.isActive !== false ? t('common.active') : t('common.inactive')}
                     </Badge>
                   </div>
                 </div>
@@ -398,7 +398,7 @@ export default function ProductsPage() {
                   <div className="text-base font-bold font-mono text-foreground">{fmtMoney(selectedProduct.costPrice)}</div>
                 </div>
                 <div className="rounded-xl border bg-card p-3.5 space-y-1 shadow-2xs">
-                  <span className="text-[11px] font-medium text-muted-foreground">Profit Margin</span>
+                  <span className="text-[11px] font-medium text-muted-foreground">{t('ui.profitMargin')}</span>
                   <div className="text-base font-bold font-mono text-emerald-600 dark:text-emerald-400">
                     {selectedProduct.salePrice && Number(selectedProduct.salePrice) > 0
                       ? `${Math.round(((Number(selectedProduct.salePrice) - Number(selectedProduct.costPrice || 0)) / Number(selectedProduct.salePrice)) * 100)}%`
@@ -406,7 +406,7 @@ export default function ProductsPage() {
                   </div>
                 </div>
                 <div className="rounded-xl border bg-card p-3.5 space-y-1 shadow-2xs">
-                  <span className="text-[11px] font-medium text-muted-foreground">Total In Stock</span>
+                  <span className="text-[11px] font-medium text-muted-foreground">{t('ui.totalInStock')}</span>
                   <div className="text-base font-bold font-mono text-foreground">
                     {selectedProduct.isService ? 'N/A' : selectedTotalStock}
                   </div>
@@ -483,7 +483,7 @@ export default function ProductsPage() {
                   <div className="flex items-center justify-between">
                     <h4 className="font-semibold text-foreground text-xs uppercase tracking-wide flex items-center gap-2">
                       <Layers className="h-4 w-4 text-primary" />
-                      Dynamic Attributes & Variants ({selectedProduct.variants?.length ?? 0} variants)
+                      {t('ui.dynamicAttributesVariantsVariants', { v0: selectedProduct.variants?.length ?? 0 })}
                     </h4>
                     <Button
                       size="sm"
@@ -494,14 +494,14 @@ export default function ProductsPage() {
                         router.push(`/products/${selectedProduct.id}/edit`);
                       }}
                     >
-                      <Pencil className="h-3 w-3" /> Manage Variants
+                      <Pencil className="h-3 w-3" /> {t('products.manageVariants')}
                     </Button>
                   </div>
 
                   {/* Attribute Definitions Pills */}
                   {selectedProduct.customAttributes && selectedProduct.customAttributes.length > 0 && (
                     <div className="space-y-2">
-                      <span className="text-[11px] font-medium text-muted-foreground block">Defined Dynamic Attributes:</span>
+                      <span className="text-[11px] font-medium text-muted-foreground block">{t('ui.definedDynamicAttributes')}</span>
                       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
                         {selectedProduct.customAttributes.map((attr: any) => (
                           <div key={attr.id} className="rounded-lg border bg-card p-2.5 space-y-1 text-xs">
@@ -532,11 +532,11 @@ export default function ProductsPage() {
                       <Table>
                         <TableHeader>
                           <TableRow className="text-xs bg-muted/30">
-                            <TableHead className="w-32">Variant SKU</TableHead>
-                            <TableHead>Variant Name & Attributes</TableHead>
-                            <TableHead className="text-end w-24">Sale Price</TableHead>
-                            <TableHead className="text-end w-24">Cost Price</TableHead>
-                            <TableHead className="text-end w-20">In Stock</TableHead>
+                            <TableHead className="w-32">{t('ui.variantSku')}</TableHead>
+                            <TableHead>{t('ui.variantNameAttributes')}</TableHead>
+                            <TableHead className="text-end w-24">{t('ui.salePrice')}</TableHead>
+                            <TableHead className="text-end w-24">{t('ui.costPrice')}</TableHead>
+                            <TableHead className="text-end w-20">{t('ui.inStock')}</TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -583,7 +583,7 @@ export default function ProductsPage() {
                 <div className="rounded-xl border bg-muted/20 p-4 space-y-2.5">
                   <h4 className="font-semibold text-foreground text-xs uppercase tracking-wide border-b pb-1.5 flex items-center gap-1.5">
                     <Tag className="h-3.5 w-3.5 text-primary" />
-                    Classification & Specs
+                    {t('ui.classificationSpecs')}
                   </h4>
                   <div className="flex justify-between py-1 border-b border-border/50">
                     <span className="text-muted-foreground">{t('products.category')}</span>
@@ -610,25 +610,25 @@ export default function ProductsPage() {
                 <div className="rounded-xl border bg-muted/20 p-4 space-y-2.5">
                   <h4 className="font-semibold text-foreground text-xs uppercase tracking-wide border-b pb-1.5 flex items-center gap-1.5">
                     <ShieldCheck className="h-3.5 w-3.5 text-primary" />
-                    Tracking & Warranty
+                    {t('ui.trackingWarranty')}
                   </h4>
                   <div className="flex justify-between py-1 border-b border-border/50">
-                    <span className="text-muted-foreground">Track Serials on Purchase</span>
-                    <span className="font-medium">{selectedProduct.trackSerials ? 'Yes' : 'No'}</span>
+                    <span className="text-muted-foreground">{t('ui.trackSerialsOnPurchase')}</span>
+                    <span className="font-medium">{selectedProduct.trackSerials ? t('common.yes') : t('common.no')}</span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-border/50">
-                    <span className="text-muted-foreground">Require Serial on Sale</span>
-                    <span className="font-medium">{selectedProduct.requireSerialOnSale ? 'Yes' : 'No'}</span>
+                    <span className="text-muted-foreground">{t('ui.requireSerialOnSale')}</span>
+                    <span className="font-medium">{selectedProduct.requireSerialOnSale ? t('common.yes') : t('common.no')}</span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-border/50">
-                    <span className="text-muted-foreground">Product Warranty</span>
+                    <span className="text-muted-foreground">{t('ui.productWarranty')}</span>
                     <span className="font-medium">
-                      {selectedProduct.warrantyMonths ? `${selectedProduct.warrantyMonths} months (${(selectedProduct.warrantyMonths / 12).toFixed(1)} yrs)` : 'None'}
+                      {selectedProduct.warrantyMonths ? t('ui.monthsYrs', { v0: selectedProduct.warrantyMonths, v1: (selectedProduct.warrantyMonths / 12).toFixed(1) }) : t('common.none')}
                     </span>
                   </div>
                   <div className="flex justify-between py-1">
-                    <span className="text-muted-foreground">Low Stock Alert Threshold</span>
-                    <span className="font-medium">{selectedProduct.lowStockThreshold ?? 5} units</span>
+                    <span className="text-muted-foreground">{t('ui.lowStockAlertThreshold')}</span>
+                    <span className="font-medium">{t('ui.units', { v0: selectedProduct.lowStockThreshold ?? 5 })}</span>
                   </div>
                 </div>
               </div>
@@ -638,28 +638,28 @@ export default function ProductsPage() {
                 <div className="space-y-2 rounded-xl border bg-muted/20 p-4">
                   <h4 className="font-semibold text-foreground text-xs uppercase tracking-wide flex items-center gap-1.5">
                     <Warehouse className="h-3.5 w-3.5 text-primary" />
-                    Warehouse Stock Distribution
+                    {t('ui.warehouseStockDistribution')}
                   </h4>
                   {selectedProduct.stockLevels && selectedProduct.stockLevels.length > 0 ? (
                     <div className="rounded-lg border overflow-hidden bg-card">
                       <Table>
                         <TableHeader>
                           <TableRow className="text-xs">
-                            <TableHead>Warehouse</TableHead>
-                            <TableHead className="text-end">In Stock</TableHead>
-                            <TableHead className="text-end">Status</TableHead>
+                            <TableHead>{t('common.warehouse')}</TableHead>
+                            <TableHead className="text-end">{t('ui.inStock')}</TableHead>
+                            <TableHead className="text-end">{t('common.status')}</TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
                           {selectedProduct.stockLevels.map((lvl: any) => (
                             <TableRow key={lvl.id} className="text-xs">
-                              <TableCell className="font-medium">{lvl.warehouse?.name ?? 'Main Warehouse'}</TableCell>
+                              <TableCell className="font-medium">{lvl.warehouse?.name ?? t('ui.mainWarehouse')}</TableCell>
                               <TableCell className="text-end font-mono font-bold">{lvl.quantity ?? 0}</TableCell>
                               <TableCell className="text-end">
                                 {(lvl.quantity ?? 0) <= (selectedProduct.lowStockThreshold ?? 5) ? (
-                                  <Badge variant="destructive" className="text-[10px]">Low Stock</Badge>
+                                  <Badge variant="destructive" className="text-[10px]">{t('ui.lowStock')}</Badge>
                                 ) : (
-                                  <Badge variant="default" className="text-[10px]">In Stock</Badge>
+                                  <Badge variant="default" className="text-[10px]">{t('ui.inStock')}</Badge>
                                 )}
                               </TableCell>
                             </TableRow>
@@ -668,7 +668,7 @@ export default function ProductsPage() {
                       </Table>
                     </div>
                   ) : (
-                    <p className="text-xs text-muted-foreground py-2">No active warehouse stock levels recorded yet.</p>
+                    <p className="text-xs text-muted-foreground py-2">{t('ui.noActiveWarehouseStockLevels')}</p>
                   )}
                 </div>
               )}
@@ -678,7 +678,7 @@ export default function ProductsPage() {
                 <div className="space-y-2 rounded-xl border bg-muted/20 p-4">
                   <h4 className="font-semibold text-foreground text-xs uppercase tracking-wide flex items-center gap-1.5">
                     <Sparkles className="h-3.5 w-3.5 text-primary" />
-                    Category Technical Specifications
+                    {t('ui.categoryTechnicalSpecifications')}
                   </h4>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                     {Object.entries(selectedProduct.attributes).map(([k, v]) => (
@@ -694,7 +694,7 @@ export default function ProductsPage() {
               {/* Notes */}
               {selectedProduct.notes && (
                 <div className="rounded-xl border bg-muted/20 p-4 space-y-1 text-xs">
-                  <span className="font-semibold text-muted-foreground uppercase text-[11px] tracking-wide block">Notes</span>
+                  <span className="font-semibold text-muted-foreground uppercase text-[11px] tracking-wide block">{t('common.notes')}</span>
                   <p className="text-foreground whitespace-pre-wrap">{selectedProduct.notes}</p>
                 </div>
               )}
@@ -716,7 +716,7 @@ export default function ProductsPage() {
                 }}
               >
                 <History className="h-3.5 w-3.5" />
-                Price History
+                {t('ui.priceHistory')}
               </Button>
               <Button
                 variant="outline"
@@ -729,7 +729,7 @@ export default function ProductsPage() {
                 }}
               >
                 <UsersRound className="h-3.5 w-3.5" />
-                Who Bought What
+                {t('nav.productBuyers')}
               </Button>
             </div>
             <div className="flex items-center gap-2">
