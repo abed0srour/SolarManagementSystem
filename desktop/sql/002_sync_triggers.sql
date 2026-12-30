@@ -6,6 +6,8 @@ SELECT sync_install_triggers(ARRAY[
   'AttendanceEntry',
   'AttributeDefinition',
   'AuditLog',
+  'CashClose',
+  'CashMovement',
   'Category',
   'Client',
   'ClientAddress',

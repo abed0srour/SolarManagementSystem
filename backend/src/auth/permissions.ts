@@ -48,6 +48,7 @@ const ROUTE_MODULE: Record<string, PermissionModule> = {
   invoices: 'finance',
   payments: 'finance',
   expenses: 'finance',
+  'day-close': 'finance',
   installations: 'operations',
   monitoring: 'operations',
   'service-jobs': 'operations',

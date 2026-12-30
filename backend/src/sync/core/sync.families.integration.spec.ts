@@ -24,7 +24,7 @@ const FAMILIES: Record<string, string[]> = {
   inventory: ['Warehouse', 'StockLevel', 'StockMovement'],
   purchasing: ['Supplier', 'SupplierProduct', 'PurchaseOrder', 'PurchaseOrderItem', 'GoodsReceipt', 'SupplierReturn'],
   sales: ['Client', 'ClientAddress', 'Quotation', 'QuotationItem', 'SalesOrder', 'SalesOrderItem', 'Refund', 'ReturnItem', 'StoreCreditEntry'],
-  finance: ['Invoice', 'InvoiceItem', 'Payment', 'PaymentSchedule', 'Expense'],
+  finance: ['Invoice', 'InvoiceItem', 'Payment', 'PaymentSchedule', 'Expense', 'CashClose', 'CashMovement'],
   operations: ['Installation', 'EnergyReading', 'ServiceJob', 'WarrantyClaim', 'MaintenanceContract'],
   workers: ['Worker', 'AttendanceEntry'],
   system: ['Attachment', 'AuditLog', 'Setting'],

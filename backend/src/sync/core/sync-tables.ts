@@ -10,6 +10,8 @@ export const PUSHED_TABLES = [
   'Attachment',
   'AttributeDefinition',
   'AuditLog', // append-only; the record of what happened offline
+  'CashClose',
+  'CashMovement',
   'Category',
   'Client',
   'ClientAddress',

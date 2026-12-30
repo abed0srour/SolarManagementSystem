@@ -11,6 +11,7 @@ import PageHeader from '../../../../components/page-header';
 import StatusChip from '../../../../components/status-chip';
 import EntityLink, { linkTo } from '../../../../components/entity-link';
 import ClientStatementDialog from '../../../../components/client-statement-dialog';
+import AddCreditDialog from '../../../../components/add-credit-dialog';
 import DateRangeFilter, { EMPTY_RANGE, DateRangeValue, isRangeSet, rangeParams } from '../../../../components/date-range-filter';
 import { Badge } from '../../../../components/ui/badge';
 import { Button } from '../../../../components/ui/button';
@@ -37,6 +38,7 @@ export default function ClientDetailPage() {
   const [missing, setMissing] = useState(false);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [statementOpen, setStatementOpen] = useState(false);
+  const [addingCredit, setAddingCredit] = useState(false);
   /*
    * Scopes the history below, never the balance above. A balance that shrank
    * because someone picked last month would read as money collected, so the
@@ -176,6 +178,9 @@ export default function ClientDetailPage() {
         <Card><CardContent className="p-4">
           <div className="text-xs text-muted-foreground">{t('clients.storeCredit')}</div>
           <div className="text-2xl font-bold tabular-nums">{fmtMoney(client.storeCredit ?? 0)}</div>
+          <Button variant="outline" size="sm" className="mt-2" onClick={() => setAddingCredit(true)}>
+            <Plus /> {t('clients.addCredit')}
+          </Button>
         </CardContent></Card>
       </div>
 
@@ -303,6 +308,7 @@ export default function ClientDetailPage() {
         </Card>
       </div>
 
+      <AddCreditDialog open={addingCredit} onClose={() => setAddingCredit(false)} clientId={client.id} onDone={load} />
       <ClientStatementDialog
         open={statementOpen}
         onOpenChange={setStatementOpen}

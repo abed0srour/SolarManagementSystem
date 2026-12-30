@@ -75,6 +75,8 @@ model Tenant {
   productUnitEvents    ProductUnitEvent[]
   stockMovements       StockMovement[]
   storeCreditEntries   StoreCreditEntry[]
+  cashCloses           CashClose[]
+  cashMovements        CashMovement[]
   clients              Client[]
   clientAddresses      ClientAddress[]
   suppliers            Supplier[]
@@ -1780,6 +1782,42 @@ model StoreCreditEntry {
 
   @@index([tenantId])
   @@index([clientId, createdAt])
+}
+
+/// A day's drawer count. The id is made from the store and the day.
+model CashClose {
+  id          String   @id
+  /// Owning tenant. Every read and write is scoped to it.
+  tenantId    String   @default("")
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  day         String
+  openingCash Decimal  @db.Decimal(12, 2)
+  carriedCash Decimal? @db.Decimal(12, 2)
+  cashIn      Decimal  @default(0) @db.Decimal(12, 2)
+  cashOut     Decimal  @default(0) @db.Decimal(12, 2)
+  countedCash Decimal  @db.Decimal(12, 2)
+  note        String?
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
+
+  @@index([tenantId, day])
+}
+
+/// Cash put in (positive) or taken out (negative) that is no sale or expense.
+model CashMovement {
+  id          String    @id @default(uuid())
+  /// Owning tenant. Every read and write is scoped to it.
+  tenantId    String    @default("")
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  amount      Decimal   @db.Decimal(12, 2)
+  note        String?
+  movedAt     DateTime  @default(now())
+  createdById String?
+  createdAt   DateTime  @default(now())
+  deletedAt   DateTime?
+
+  @@index([tenantId, movedAt])
 }
 
 enum StoreCreditSource {

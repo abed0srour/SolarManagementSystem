@@ -40,7 +40,8 @@
     "serials": "Serial Numbers",
     "purchaseReturns": "Supplier Returns",
     "productBuyers": "Who Bought What",
-    "productHistory": "Product History"
+    "productHistory": "Product History",
+    "dayClose": "Day close"
   },
   "subtitles": {
     "dashboard": "Business overview — sales, stock and cash at a glance.",
@@ -66,7 +67,8 @@
     "serials": "Every serial-numbered unit — search, correct and re-assign them.",
     "purchaseReturns": "Goods sent back to suppliers and the money refunded.",
     "productBuyers": "Pick a product and see every customer who bought it.",
-    "productHistory": "Trace a product through its suppliers, and a unit through its life."
+    "productHistory": "Trace a product through its suppliers, and a unit through its life.",
+    "dayClose": "Count the cash drawer. Optional: nothing else depends on it."
   },
   "auth": {
     "accountDeactivated": "This account has been deactivated. Contact your store administrator.",
@@ -506,7 +508,8 @@
     "lastMonth": "Last Month",
     "thisYear": "This Year",
     "allTime": "All Time",
-    "custom": "Custom"
+    "custom": "Custom",
+    "addCredit": "Add credit"
   },
   "suppliers": {
     "title": "Suppliers",
@@ -1682,5 +1685,31 @@
     "pickDates": "Pick dates",
     "inPeriod": "In this period",
     "windowed": "of {available} total — narrow the dates to reach the rest"
+  },
+  "dayClose": {
+    "title": "Day close",
+    "count": "Count the drawer",
+    "date": "Date",
+    "opening": "Opening cash",
+    "carried": "Expected from the last count: {amount}",
+    "sinceLast": "Since the last count",
+    "cashIn": "Cash in",
+    "cashOut": "Cash out",
+    "expected": "Expected",
+    "counted": "Counted",
+    "difference": "Difference",
+    "matches": "Matches",
+    "over": "{amount} over",
+    "short": "{amount} short",
+    "close": "Close day",
+    "update": "Update close",
+    "changedAfter": "Cash moved after this day was closed. Count again if you need to.",
+    "movements": "Cash added or removed",
+    "movementsHint": "Only money that is not a sale, payment, expense or refund. Those are counted already.",
+    "putIn": "Cash put in",
+    "takenOut": "Cash taken out",
+    "reason": "What for (optional)",
+    "addMovement": "Add",
+    "history": "Past closes"
   }
 }

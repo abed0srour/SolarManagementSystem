@@ -52,6 +52,7 @@ const NAV: { group: string; items: { key: string; href: string; icon: React.Elem
       { key: 'salesOrders', href: '/sales-orders', icon: ShoppingCart },
       { key: 'invoices', href: '/invoices', icon: Receipt },
       { key: 'payments', href: '/payments', icon: DollarSign },
+      { key: 'dayClose', href: '/day-close', icon: Calculator },
       { key: 'receipts', href: '/receipts', icon: HandCoins },
       { key: 'refunds', href: '/refunds', icon: RotateCcw },
       { key: 'productBuyers', href: '/product-buyers', icon: UsersRound },

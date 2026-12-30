@@ -26,6 +26,7 @@ import { WarrantyModule } from './warranty/warranty.module';
 import { ServiceJobsModule } from './service-jobs/service-jobs.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { ReportsModule } from './reports/reports.module';
+import { DayCloseModule } from './day-close/day-close.module';
 import { SettingsModule } from './settings/settings.module';
 import { AuditModule } from './audit/audit.module';
 import { InstallationsModule } from './installations/installations.module';
@@ -65,6 +66,7 @@ import { SuperadminModule } from './superadmin/superadmin.module';
     ServiceJobsModule,
     NotificationsModule,
     ReportsModule,
+    DayCloseModule,
     SettingsModule,
     AuditModule,
     InstallationsModule,
