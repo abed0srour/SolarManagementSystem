@@ -5,6 +5,7 @@ import { Public } from '../auth/public.decorator';
 import { BackupService } from '../backup/backup.service';
 import { MaintenanceService } from '../maintenance/maintenance.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { SyncService } from '../sync/sync.service';
 
 /**
  * HTTP entry points for the scheduled work.
@@ -27,6 +28,7 @@ export class CronController {
     private notifications: NotificationsService,
     private maintenance: MaintenanceService,
     private backup: BackupService,
+    private sync: SyncService,
   ) {}
 
   /**
@@ -76,7 +78,12 @@ export class CronController {
       case 'daily': {
         const maintenance = await this.maintenance.dailyChecks();
         const backup = await this.backup.runDueBackups();
-        return { job, ok: true, maintenance, backup, durationMs: Date.now() - started };
+        // Housekeeping only, and last: it must not cost a store its backup.
+        const prunedChanges = await this.sync.cloudPrune().catch((e: Error) => {
+          this.logger.error(`Could not prune the sync history: ${e.message}`);
+          return null;
+        });
+        return { job, ok: true, maintenance, backup, prunedChanges, durationMs: Date.now() - started };
       }
       default:
         throw new ForbiddenException(`Unknown job: ${job}`);

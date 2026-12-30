@@ -61,6 +61,7 @@ export class ReportsService {
       invoices,
       saleItems,
       products,
+      stock,
       clientGroups,
       refundsAgg,
       returnedItems,
@@ -83,24 +84,24 @@ export class ReportsService {
         orderBy: { issueDate: 'asc' },
       }),
       // Top-level lines only, with each bundle's components attached — see
-      // expandRevenueLines for why components are not queried directly.
+      // expandRevenueLines for why components are not queried directly. Only
+      // ids here: a busy year sells the same few products thousands of times,
+      // so their names and categories are fetched once, below.
       this.prisma.invoiceItem.findMany({ relationLoadStrategy: 'join',
         where: { invoice: saleWhere, parentItemId: null },
-        include: {
-          product: { include: { subCategory: { include: { category: true } } } },
-          subItems: {
-            select: {
-              quantity: true,
-              lineTotal: true,
-              product: { include: { subCategory: { include: { category: true } } } },
-            },
-          },
+        select: {
+          productId: true,
+          quantity: true,
+          lineTotal: true,
+          isComposite: true,
+          subItems: { select: { productId: true, quantity: true, lineTotal: true } },
         },
       }),
       this.prisma.product.findMany({
         where: { isActive: true },
-        select: { lowStockThreshold: true, stockLevels: { select: { quantity: true } } },
+        select: { id: true, lowStockThreshold: true },
       }),
+      this.prisma.stockLevel.groupBy({ by: ['productId'], _sum: { quantity: true } }),
       this.prisma.invoice.groupBy({
         by: ['clientId'],
         where: { ...saleWhere, clientId: { not: null } },
@@ -110,7 +111,7 @@ export class ReportsService {
       this.prisma.refund.aggregate({ where: completedRefunds, _sum: { totalAmount: true } }),
       this.prisma.returnItem.findMany({ relationLoadStrategy: 'join',
         where: { condition: 'RESELLABLE', refund: completedRefunds },
-        include: { product: { select: { costPrice: true } } },
+        select: { quantity: true, costPrice: true, product: { select: { costPrice: true } } },
       }),
       this.prisma.client.count({ where: { deletedAt: null, createdAt: period } }),
       this.prisma.invoice.findMany({
@@ -162,12 +163,23 @@ export class ReportsService {
       byDay.set(day, cur);
     }
 
+    const soldIds = new Set<string>();
+    for (const line of saleItems) {
+      for (const l of [line, ...line.subItems]) if (l.productId) soldIds.add(l.productId);
+    }
+    const sold = await this.prisma.product.findMany({
+      where: { id: { in: [...soldIds] } },
+      select: { id: true, sku: true, name: true, subCategory: { select: { category: { select: { name: true } } } } },
+    });
+    const soldById = new Map(sold.map((p) => [p.id, p]));
+    const withProduct = <T extends { productId: string | null }>(line: T) => ({ ...line, product: soldById.get(line.productId ?? '') ?? null });
+
     // Sales by category
     const byCategory = new Map<string, number>();
     const byProduct = new Map<string, { name: string; qty: number; revenue: number }>();
     // A bundle's charged price is split across its components, so category and
     // product revenue add back up to the invoice totals the KPIs report.
-    for (const line of expandRevenueLines(saleItems)) {
+    for (const line of expandRevenueLines(saleItems.map((i) => ({ ...withProduct(i), subItems: i.subItems.map(withProduct) })))) {
       const cat = line.product.subCategory.category.name;
       byCategory.set(cat, round2((byCategory.get(cat) ?? 0) + line.revenue));
       const key = line.product.sku;
@@ -180,7 +192,7 @@ export class ReportsService {
     // that belongs to no SKU. It is in the headline revenue but has no category.
     const unattributed = round2(
       saleItems
-        .filter((i) => !i.product && !i.isComposite)
+        .filter((i) => !i.productId && !i.isComposite)
         .reduce((s, i) => s + Number(i.lineTotal), 0),
     );
     if (unattributed !== 0) byCategory.set('Other', round2((byCategory.get('Other') ?? 0) + unattributed));
@@ -213,9 +225,8 @@ export class ReportsService {
     const grossProfit = round2(orderProfit - refunds + returnedCogs);
 
     // Low stock count
-    const lowStockCount = products.filter(
-      (p) => p.stockLevels.reduce((s, l) => s + Number(l.quantity), 0) <= p.lowStockThreshold,
-    ).length;
+    const onHand = new Map(stock.map((s) => [s.productId, Number(s._sum.quantity ?? 0)]));
+    const lowStockCount = products.filter((p) => (onHand.get(p.id) ?? 0) <= p.lowStockThreshold).length;
 
     // Top clients by billed revenue in the period (all clients with sales, sorted)
     const clientRows = await this.prisma.client.findMany({
@@ -452,7 +463,7 @@ export class ReportsService {
   async receivables() {
     const invoices = await this.prisma.invoice.findMany({ relationLoadStrategy: 'join',
       where: { type: 'SALE', deletedAt: null, status: { notIn: ['CANCELLED', 'PAID'] } },
-      include: { client: { select: { id: true, name: true } } },
+      select: { id: true, number: true, dueDate: true, total: true, paidAmount: true, client: { select: { name: true } } },
       orderBy: { dueDate: 'asc' },
     });
     const now = Date.now();

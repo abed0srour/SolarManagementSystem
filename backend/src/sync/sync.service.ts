@@ -6,11 +6,11 @@ import { applyBatch, appliedBatchIds } from './core/apply';
 import { ConflictService } from './core/conflicts';
 import { CycleDetail, runCycle } from './core/cycle';
 import { CycleReport, SyncScheduler } from './core/scheduler';
-import { readFeed, readRows } from './core/feed';
+import { FeedExpiredError, pruneFeed, readFeed, readRows } from './core/feed';
 import { PullClient } from './core/pull-client';
 import { SnapshotLoader } from './core/snapshot-loader';
 import { SnapshotService } from './core/snapshot';
-import { snapshotComplete } from './core/sync-state';
+import { getState, snapshotComplete, STATE } from './core/sync-state';
 import { schemaFingerprint } from './core/schema-fingerprint';
 import { SyncClient } from './core/sync-client';
 import { ensureOverflowPrefix, grantLease, refillLeases } from './core/lease';
@@ -67,6 +67,11 @@ export class SyncService implements OnModuleDestroy {
     const url = process.env.SYNC_CLOUD_DATABASE_URL ?? process.env.DIRECT_URL;
     if (!url) throw new Error('SYNC_CLOUD_DATABASE_URL is not set');
     return (this.cloudPool ??= this.openPool(url));
+  }
+
+  /** Daily: drop change history past its keeping time. Nothing to do where desktop sync is off. */
+  async cloudPrune(): Promise<number> {
+    return cloudSyncEnabled() ? pruneFeed(this.cloud()) : 0;
   }
 
   cloudSchema() {
@@ -129,6 +134,7 @@ export class SyncService implements OnModuleDestroy {
       });
     const call = async <T>(path: string, init?: RequestInit): Promise<T> => {
       const res = await request(path, init);
+      if (res.status === 410) throw new FeedExpiredError();
       if (!res.ok) throw new Error(`cloud answered ${res.status}`);
       // The API wraps every reply as { success, data } (ResponseInterceptor); unwrap it.
       const body = (await res.json()) as { success?: boolean; data?: T };
@@ -179,6 +185,7 @@ export class SyncService implements OnModuleDestroy {
       conflicts: conflicts.rows[0].n as number,
       fingerprint,
       snapshotComplete: await snapshotComplete(db),
+      expired: (await getState(db, [STATE.snapshotError]))[STATE.snapshotError] === 'EXPIRED',
       deferred: deferred.rows[0].n as number,
       auto: { state: auto.state, lastAt: auto.lastAt, outcome: auto.last?.outcome ?? null, error: auto.last?.error ?? null },
     };

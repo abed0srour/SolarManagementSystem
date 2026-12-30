@@ -9,7 +9,7 @@ import { Button } from './ui/button';
 import { cn } from '../lib/utils';
 
 type Auto = { state: 'idle' | 'waiting' | 'syncing'; lastAt: number | null; outcome: 'OK' | 'OFFLINE' | 'ERROR' | null; error: string | null };
-type Status = { pending: number; parked: number; conflicts: number; snapshotComplete: boolean; deferred: number; auto: Auto };
+type Status = { pending: number; parked: number; conflicts: number; snapshotComplete: boolean; expired?: boolean; deferred: number; auto: Auto };
 type RunResult = { status: string; sent?: number; reason?: string; parked?: number };
 type BootstrapResult = { status: string; rows?: number; error?: string };
 
@@ -128,7 +128,7 @@ export default function SyncBadge() {
   // The browser's "online" flag only says there is a network; a failed sync says the cloud is out of reach.
   const unreachable = !online || status.auto.outcome === 'OFFLINE';
   const syncing = busy || status.auto.state === 'syncing';
-  const view: View = downloading ? 'downloading' : !status.snapshotComplete ? 'empty' : status.conflicts > 0 ? 'conflict' : status.auto.outcome === 'ERROR' ? 'error' : syncing ? 'syncing' : unreachable ? 'offline' : status.pending > 0 ? 'pending' : 'synced';
+  const view: View = downloading ? 'downloading' : status.conflicts > 0 ? 'conflict' : !status.snapshotComplete ? 'empty' : status.auto.outcome === 'ERROR' ? 'error' : syncing ? 'syncing' : unreachable ? 'offline' : status.pending > 0 ? 'pending' : 'synced';
 
   const tone: Record<View, string> = {
     conflict: 'border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-400',
@@ -155,7 +155,7 @@ export default function SyncBadge() {
     error: t('syncError'),
     syncing: t('syncing'),
     downloading: t('downloading'),
-    empty: t('noData'),
+    empty: t(status.expired ? 'outOfDate' : 'noData'),
     offline: t('offline'),
     pending: t('online'),
     synced: t('upToDate'),

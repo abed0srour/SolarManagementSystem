@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg';
+import { FeedExpiredError } from './feed';
 import { installNorm } from './normalize';
 import { schemaFingerprint } from './schema-fingerprint';
 import { foreignKeyEdges } from './snapshot';
@@ -12,6 +13,8 @@ const pushed = new Set<string>(PUSHED_TABLES);
 export type PullResult =
   | { status: 'OK'; pages: number; applied: number; deferred: number; resolved: number }
   | { status: 'NO_SNAPSHOT' }
+  /** The website no longer keeps the changes this PC is missing: a fresh copy has to be loaded. */
+  | { status: 'EXPIRED' }
   | { status: 'SCHEMA_MISMATCH'; cloud: string; client: string }
   | { status: 'OFFLINE'; error: string };
 
@@ -77,6 +80,11 @@ export class PullClient {
       const resolved = await this.resolveDeferred();
       return { status: 'OK', pages, applied, deferred, resolved };
     } catch (err) {
+      if (err instanceof FeedExpiredError) {
+        // Nothing local is touched: the PC only stops counting as up to date, which offers the download again.
+        await setState(this.local, { [STATE.snapshotComplete]: 'false', [STATE.snapshotError]: 'EXPIRED' });
+        return { status: 'EXPIRED' };
+      }
       if (err instanceof Offline) return { status: 'OFFLINE', error: err.message };
       throw err;
     }
@@ -87,6 +95,7 @@ export class PullClient {
     try {
       return await fn();
     } catch (err) {
+      if (err instanceof FeedExpiredError) throw err; // an answer, not a failure to reach the cloud
       throw new Offline((err as Error).message);
     }
   }

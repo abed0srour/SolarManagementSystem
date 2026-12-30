@@ -4,6 +4,50 @@ import { tenantColumn } from './snapshot';
 import { SNAPSHOT_TABLES } from './sync-tables';
 import { FeedChange, FeedRequest, FeedResponse, RowsRequestItem, RowsResponse } from './types';
 
+/** How long the website keeps its change history for PCs to download. */
+export const FEED_KEEP_DAYS = 90;
+/** A row of this "table" holds the newest transaction whose changes were thrown away for that store. */
+const PRUNED = '_pruned';
+
+/** The PC has been away longer than the history is kept: it must load a fresh copy. */
+export class FeedExpiredError extends Error {
+  constructor() {
+    super('The changes since this computer last synced are no longer kept');
+  }
+}
+
+/** Delete history older than `days`, remembering per store how far it now reaches. Returns the rows deleted. */
+export async function pruneFeed(pool: Pool, days = FEED_KEEP_DAYS): Promise<number> {
+  const client = await pool.connect();
+  try {
+    if (!(await client.query(`SELECT to_regclass('"SyncFeed"') AS t`)).rows[0].t) return 0;
+    await client.query('BEGIN');
+    const gone = await client.query(
+      `WITH gone AS (
+         DELETE FROM "SyncFeed" WHERE "table" <> $1 AND "createdAt" < now() - make_interval(days => $2) RETURNING "tenantId", "txid"
+       ), mark AS (
+         INSERT INTO "SyncFeed" ("txid", "table", "op", "rowId", "tenantId")
+         SELECT max("txid"), $1, 'DELETE', $1, "tenantId" FROM gone WHERE "tenantId" IS NOT NULL GROUP BY "tenantId"
+       )
+       SELECT count(*)::int AS n FROM gone`,
+      [PRUNED, days],
+    );
+    // One marker a store is enough: the furthest.
+    await client.query(
+      `DELETE FROM "SyncFeed" a USING "SyncFeed" b
+        WHERE a."table" = $1 AND b."table" = $1 AND a."tenantId" = b."tenantId" AND (a."txid", a."seq") < (b."txid", b."seq")`,
+      [PRUNED],
+    );
+    await client.query('COMMIT');
+    return gone.rows[0].n as number;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 const q = (ident: string) => `"${ident.replace(/"/g, '""')}"`;
 const isNum = (s: unknown): s is string => typeof s === 'string' && /^\d+$/.test(s);
 
@@ -27,6 +71,9 @@ export async function readFeed(pool: Pool, tenantId: string, req: FeedRequest): 
   const client = await pool.connect();
   try {
     await installNorm(client);
+    // The cursor promises "everything older than this is received": thrown-away history at or after it was not.
+    const lost = await client.query(`SELECT 1 FROM "SyncFeed" WHERE "tenantId" = $1 AND "table" = $2 AND "txid" >= $3::bigint LIMIT 1`, [tenantId, PRUNED, req.cursor]);
+    if (lost.rowCount) throw new FeedExpiredError();
     const upper = req.upper ?? ((await client.query(`SELECT pg_snapshot_xmin(pg_current_snapshot())::text AS x`)).rows[0].x as string);
     if (BigInt(upper) <= BigInt(req.cursor)) return { upper: req.cursor, changes: [], done: true };
 
@@ -34,7 +81,7 @@ export async function readFeed(pool: Pool, tenantId: string, req: FeedRequest): 
       `SELECT "seq"::text AS seq, "table", "op", "rowId", "origin",
               pg_temp.sync_encode("newRow", quote_ident("table")) AS row
          FROM "SyncFeed"
-        WHERE "tenantId" = $1 AND "txid" >= $2::bigint AND "txid" < $3::bigint AND "seq" > $4::bigint
+        WHERE "tenantId" = $1 AND "table" <> '${PRUNED}' AND "txid" >= $2::bigint AND "txid" < $3::bigint AND "seq" > $4::bigint
           AND ($5::text IS NULL OR NOT pg_visible_in_snapshot("txid"::text::xid8, $5::pg_snapshot))
         ORDER BY "seq" LIMIT ${limit}`,
       [tenantId, req.cursor, upper, req.afterSeq ?? '0', req.snapshot ?? null],

@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Headers, NotFoundException, Param, Post, Res, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, GoneException, Headers, NotFoundException, Param, Post, Res, ServiceUnavailableException } from '@nestjs/common';
 import { timingSafeEqual } from 'crypto';
 import type { Response } from 'express';
 import { Public } from '../auth/public.decorator';
@@ -6,6 +6,7 @@ import { AuthUser, CurrentUser } from '../auth/user.decorator';
 import { LeaseInputError } from './core/lease';
 import { FeedRequest, LeaseRequest, RowsRequestItem, SyncBatch } from './core/types';
 import { cloudSyncEnabled, desktopMode, SyncService } from './sync.service';
+import { FeedExpiredError } from './core/feed';
 
 @Controller('sync')
 export class SyncController {
@@ -64,6 +65,7 @@ export class SyncController {
     if (!cloudSyncEnabled()) throw new NotFoundException();
     if (!body || typeof body.cursor !== 'string') throw new BadRequestException('cursor is required');
     return this.sync.cloudFeed(this.tenantOf(user), body).catch((e: Error) => {
+      if (e instanceof FeedExpiredError) throw new GoneException(e.message);
       throw new BadRequestException(e.message);
     });
   }

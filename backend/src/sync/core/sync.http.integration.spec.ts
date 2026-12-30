@@ -10,6 +10,7 @@ import { AccountStatusService } from '../../auth/account-status.service';
 import { tenantContextMiddleware } from '../../common/tenant-context.middleware';
 import { ResponseInterceptor } from '../../common/response.interceptor';
 import { useSyncBodyLimit } from '../sync-body-limit';
+import { pruneFeed } from './feed';
 import { SyncController } from '../sync.controller';
 import { SyncService } from '../sync.service';
 import { wireChanges, createAndReceivePo, OTHER_TENANT, pgAvailable, TENANT, TestCluster } from './test-harness';
@@ -201,6 +202,18 @@ d('offline sync over HTTP', () => {
     expect(await count(cloud, `SELECT count(*) n FROM "PurchaseOrder"`)).toBe(1);
     expect(await count(cloud, `SELECT count(*) n FROM "SyncAppliedBatch"`)).toBe(1);
     expect(await count(local, `SELECT count(*) n FROM "SyncChange" WHERE "status" <> 'SENT'`)).toBe(0);
+  });
+
+  it('tells the PC over HTTP that the history it needs is gone, and offers a fresh copy', async () => {
+    expect((await call(desktopUrl, 'POST', 'bootstrap', ADMIN)).json.data.status).toBe('OK');
+    await cloud.query(`UPDATE "Product" SET "name" = 'Missed' WHERE id='p1'`);
+    await cloud.query(`UPDATE "SyncFeed" SET "createdAt" = now() - interval '91 days'`);
+    expect(await pruneFeed(cloud)).toBeGreaterThan(0);
+
+    expect((await call(desktopUrl, 'POST', 'pull', ADMIN)).json.data).toEqual({ status: 'EXPIRED' });
+    expect((await call(desktopUrl, 'GET', 'status', ADMIN)).json.data).toMatchObject({ snapshotComplete: false, expired: true });
+    expect((await call(desktopUrl, 'POST', 'bootstrap', ADMIN)).json.data.status).toBe('OK');
+    expect((await call(desktopUrl, 'GET', 'status', ADMIN)).json.data).toMatchObject({ snapshotComplete: true, expired: false });
   });
 
   it('refuses to push when the schemas differ, and sends nothing', async () => {

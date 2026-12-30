@@ -5,6 +5,8 @@ import { SyncClient } from './sync-client';
 import { refillLeases, RefillResult } from './lease';
 import { LeaseTransport, PullTransport, SyncRunResult, SyncTransport } from './types';
 
+const SENT_KEEP_DAYS = 30;
+
 export interface CycleDetail {
   push: SyncRunResult;
   pull: PullResult | { status: 'SKIPPED'; why: string };
@@ -30,6 +32,8 @@ export async function runCycle(local: Pool, transport: SyncTransport & PullTrans
   const detail: CycleDetail = { push, pull };
   if (pull.status === 'OFFLINE') return { outcome: 'OFFLINE', detail, error: pull.error };
   if (pull.status === 'SCHEMA_MISMATCH') return { outcome: 'ERROR', detail, error: 'SCHEMA_MISMATCH' };
+  // What the cloud already has is only kept here for a while.
+  await local.query(`DELETE FROM "SyncChange" WHERE "status" = 'SENT' AND "createdAt" < now() - make_interval(days => $1)`, [SENT_KEEP_DAYS]);
   // Online and in step with the cloud: the right moment to top up document-number blocks.
   try {
     detail.leases = await refillLeases(local, transport);
