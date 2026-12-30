@@ -55,7 +55,7 @@ Windows only. Steps 1 and 2 above must be done first (Postgres and UI), then, in
 
     SYNC_CLOUD_URL=https://<your-cloud-api> SUPABASE_URL=https://<project>.supabase.co SUPABASE_ANON_KEY=<public anon key> npm run dist:win
 
-(The three values are optional here; see "Settings after install".) The script does three things:
+(All three values are required: the build stops without them.) The script does three things:
 - `npm run build` compiles the shell.
 - `scripts/stage-package.mjs` fills `desktop/stage/`: the backend compiled there (the running dev server's `backend/dist` is not touched), its production-only `node_modules` and a fresh Prisma client, the UI, Postgres, the SQL files and `desktop-config.json`. It fails if any `.env` file ends up in there.
 - `electron-builder` packs that into `desktop/release/SolarStore-Setup-<version>.exe` (NSIS, per-user: no admin rights, installs under the user's own programs folder).

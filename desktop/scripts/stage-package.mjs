@@ -12,7 +12,7 @@
  * Nothing here touches the running dev server: the backend is compiled straight into stage/, not backend/dist.
  * No .env file is ever copied, and the script fails if one ends up in the stage.
  *
- * Optional environment (public values only), written to stage/desktop-config.json:
+ * Required environment (public values only), written to stage/desktop-config.json:
  *   SYNC_CLOUD_URL, SUPABASE_URL, SUPABASE_ANON_KEY
  */
 import { spawnSync } from 'node:child_process';
@@ -44,6 +44,11 @@ function walk(dir, visit) {
     else visit(p, name);
   }
 }
+
+// Without these the installed app cannot check a sign-in or sync, and nothing shows until someone signs in.
+const settings = ['SYNC_CLOUD_URL', 'SUPABASE_URL', 'SUPABASE_ANON_KEY'];
+const unset = settings.filter((k) => !process.env[k]);
+if (unset.length) fail(`Set ${unset.join(', ')} (public values) before packaging.`);
 
 // 1. Inputs that must already exist (they are big or need a network, so this script does not hide them).
 const uiServer = join(desktop, 'app', 'frontend', 'server.js');
@@ -90,7 +95,7 @@ cpSync(join(repo, 'supabase', 'migrations'), join(stage, 'supabase', 'migrations
 // 4. Public defaults. Edited later in %APPDATA%\solar-store-desktop\desktop-config.json (that file wins).
 // Installed copies check GitHub Releases for a newer version and ask before installing it.
 const defaults = { AUTO_UPDATE: '1' };
-for (const k of ['SYNC_CLOUD_URL', 'SUPABASE_URL', 'SUPABASE_ANON_KEY']) if (process.env[k]) defaults[k] = process.env[k];
+for (const k of settings) defaults[k] = process.env[k];
 writeFileSync(join(stage, 'desktop-config.json'), JSON.stringify(defaults, null, 2) + '\n');
 
 // 5. Safety net: no secrets files in the installer.
