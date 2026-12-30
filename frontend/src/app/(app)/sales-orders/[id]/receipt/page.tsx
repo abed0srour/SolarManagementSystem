@@ -31,6 +31,8 @@ export default function ReceiptPage({ params }: { params: Promise<{ id: string }
     api.get(`/sales-orders/${id}`).then((r) => r.data),
   );
   const { data: settings } = useLocalFirstData<any>('settings', () => api.get('/settings').then((r) => r.data));
+  // The store's account name, for a store whose company name is blank.
+  const { data: profile } = useLocalFirstData<any>('auth:profile', () => api.get('/auth/profile').then((r) => r.data));
 
   /*
    * The QR is minted per print, not cached: the token inside it expires after
@@ -82,6 +84,7 @@ export default function ReceiptPage({ params }: { params: Promise<{ id: string }
   if (!order) return <Skeleton className="mx-auto h-96 w-80" />;
 
   const company = settings?.company ?? {};
+  const storeName = company.name?.trim() || profile?.tenant?.name;
   const rule = <div className="my-1.5 border-t border-dashed border-black/50" />;
   const money = (n: any) => Number(n).toFixed(2);
 
@@ -139,7 +142,7 @@ export default function ReceiptPage({ params }: { params: Promise<{ id: string }
           prints on the A4 invoice and receipt PDFs, which go to real printers.
         */}
         <div className="space-y-0.5 text-center">
-          <div className="text-[15px] font-bold uppercase tracking-[0.15em]">{company.name || 'Fagot Systems'}</div>
+          {storeName && <div className="text-[15px] font-bold uppercase tracking-[0.15em]">{storeName}</div>}
           {company.tagline && <div className="text-[10px] text-black/70">{company.tagline}</div>}
           {company.address && <div className="whitespace-pre-wrap text-[10px] leading-snug">{company.address}</div>}
           {company.phone && <div className="text-[10px]" dir="ltr">Tel: {company.phone}</div>}

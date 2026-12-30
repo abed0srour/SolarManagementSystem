@@ -55,7 +55,7 @@ export class BackupController {
   async download(@Res() res: Response) {
     const body = await this.service.downloadBody();
     const companyName = await this.service.getCompanyName();
-    const safeName = (companyName || 'SolarStore').trim().replace(/[\s/\\?%*:|"<>]+/g, '-').replace(/-+/g, '-');
+    const safeName = (companyName || 'Store').trim().replace(/[\s/\\?%*:|"<>]+/g, '-').replace(/-+/g, '-');
     const dateStr = new Date().toISOString().slice(0, 10);
     res.set({
       'Content-Type': 'application/gzip',
@@ -70,7 +70,7 @@ export class BackupController {
   async csv(@Res() res: Response) {
     const body = await this.service.csvExport();
     const companyName = await this.service.getCompanyName();
-    const safeName = (companyName || 'SolarStore').trim().replace(/[\s/\\?%*:|"<>]+/g, '-').replace(/-+/g, '-');
+    const safeName = (companyName || 'Store').trim().replace(/[\s/\\?%*:|"<>]+/g, '-').replace(/-+/g, '-');
     const dateStr = new Date().toISOString().slice(0, 10);
     res.set({
       'Content-Type': 'application/zip',

@@ -154,7 +154,7 @@ export default function SettingsPage() {
 
   const doDownload = async () => {
     try {
-      const storeName = (company.name || 'SolarTech-Solutions-Beirut').trim().replace(/[\s/\\?%*:|"<>]+/g, '-').replace(/-+/g, '-');
+      const storeName = (company.name?.trim() || 'Store').trim().replace(/[\s/\\?%*:|"<>]+/g, '-').replace(/-+/g, '-');
       const dateStr = new Date().toISOString().slice(0, 10);
       await downloadFile('/backup/download', `${storeName}-backup-${dateStr}.json.gz`);
     } catch (e) {
@@ -165,7 +165,7 @@ export default function SettingsPage() {
   const doCsvExport = async () => {
     setCsvBusy(true);
     try {
-      const storeName = (company.name || 'SolarTech-Solutions-Beirut').trim().replace(/[\s/\\?%*:|"<>]+/g, '-').replace(/-+/g, '-');
+      const storeName = (company.name?.trim() || 'Store').trim().replace(/[\s/\\?%*:|"<>]+/g, '-').replace(/-+/g, '-');
       const dateStr = new Date().toISOString().slice(0, 10);
       await downloadFile('/backup/csv', `${storeName}-backup-${dateStr}.zip`);
     } catch (e) {
@@ -312,7 +312,7 @@ export default function SettingsPage() {
             <CardContent className="space-y-4">
               <div className="grid gap-4 md:grid-cols-2">
                 <Field label={t('settings.companyName')}>
-                  <Input required placeholder="e.g. Fagot Systems SAL" value={company.name ?? ''} onChange={(e) => setCompany({ ...company, name: e.target.value })} />
+                  <Input required placeholder="e.g. My Solar Store SAL" value={company.name ?? ''} onChange={(e) => setCompany({ ...company, name: e.target.value })} />
                 </Field>
                 <Field label={t('settings.tagline')}>
                   <Input placeholder="e.g. Clean Energy Solutions" value={company.tagline ?? ''} onChange={(e) => setCompany({ ...company, tagline: e.target.value })} />
