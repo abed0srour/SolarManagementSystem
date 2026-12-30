@@ -1,5 +1,6 @@
 ﻿import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
-import { IsArray, IsEmail, IsIn, IsInt, IsNumber, IsOptional, IsString, MinLength } from 'class-validator';
+import { PartialType } from '@nestjs/swagger';
+import { IsArray, IsEmail, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, MinLength } from 'class-validator';
 import { SuppliersService } from './suppliers.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
 
@@ -75,6 +76,13 @@ class SupplierReturnUpdateDto {
   notes?: string;
 }
 
+/** An edit may send any part of the record, and is checked like a new one. */
+class UpdateSupplierDto extends PartialType(SupplierDto, { skipNullProperties: false }) {
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+}
+
 @Controller('suppliers')
 export class SuppliersController {
   constructor(private service: SuppliersService) {}
@@ -117,7 +125,7 @@ export class SuppliersController {
   }
 
   @Patch(':id')
-  update(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: Partial<SupplierDto & { isActive: boolean }>) {
+  update(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: UpdateSupplierDto) {
     return this.service.update(user.id, id, dto);
   }
 

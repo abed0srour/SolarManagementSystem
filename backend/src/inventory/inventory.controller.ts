@@ -1,4 +1,5 @@
 ﻿import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { PartialType } from '@nestjs/swagger';
 import { ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, MaxLength, Min, MinLength, NotEquals } from 'class-validator';
 import { StockService } from './stock.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
@@ -119,6 +120,13 @@ class SerialContainerAddDto {
   serialNumbers: string[];
 }
 
+/** An edit may send any part of the record, and is checked like a new one. */
+class UpdateWarehouseDto extends PartialType(WarehouseDto, { skipNullProperties: false }) {
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+}
+
 @Controller('inventory')
 export class InventoryController {
   constructor(private stock: StockService) {}
@@ -159,7 +167,7 @@ export class InventoryController {
   }
 
   @Patch('warehouses/:id')
-  updateWarehouse(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: Partial<WarehouseDto & { isActive: boolean }>) {
+  updateWarehouse(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: UpdateWarehouseDto) {
     return this.stock.updateWarehouse(user.id, id, dto);
   }
 

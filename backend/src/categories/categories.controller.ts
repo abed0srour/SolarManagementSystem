@@ -1,4 +1,5 @@
 ﻿import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
+import { PartialType } from '@nestjs/swagger';
 import { IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, MinLength } from 'class-validator';
 import { CategoriesService } from './categories.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
@@ -59,6 +60,13 @@ class AttributeDto {
   sortOrder?: number;
 }
 
+/** An edit may send any part of the record, and is checked like a new one. */
+class UpdateCategoryDto extends PartialType(CategoryDto, { skipNullProperties: false }) {}
+
+class UpdateSubCategoryDto extends PartialType(SubCategoryDto, { skipNullProperties: false }) {}
+
+class UpdateAttributeDto extends PartialType(AttributeDto, { skipNullProperties: false }) {}
+
 @Controller('categories')
 export class CategoriesController {
   constructor(private service: CategoriesService) {}
@@ -74,7 +82,7 @@ export class CategoriesController {
   }
 
   @Patch(':id')
-  update(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: Partial<CategoryDto>) {
+  update(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: UpdateCategoryDto) {
     return this.service.updateCategory(user.id, id, dto);
   }
 
@@ -99,7 +107,7 @@ export class CategoriesController {
   }
 
   @Patch('sub/:id')
-  updateSub(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: Partial<SubCategoryDto>) {
+  updateSub(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: UpdateSubCategoryDto) {
     return this.service.updateSubCategory(user.id, id, { name: dto.name, description: dto.description });
   }
 
@@ -114,7 +122,7 @@ export class CategoriesController {
   }
 
   @Patch('attributes/:id')
-  updateAttr(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: Partial<AttributeDto>) {
+  updateAttr(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: UpdateAttributeDto) {
     const { subCategoryId, ...data } = dto;
     return this.service.updateAttribute(user.id, id, data);
   }

@@ -8,6 +8,7 @@ import compression from 'compression';
 import { join } from 'path';
 import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './common/http-exception.filter';
+import { VALIDATION_OPTIONS } from './common/validation';
 import { ResponseInterceptor } from './common/response.interceptor';
 import { isServerless } from './common/runtime';
 import { corsOrigins } from './common/cors';
@@ -40,13 +41,7 @@ export async function createApp(): Promise<NestExpressApplication> {
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   app.use(compression());
   useSyncBodyLimit(app);
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      transform: true,
-      transformOptions: { enableImplicitConversion: true },
-    }),
-  );
+  app.useGlobalPipes(new ValidationPipe(VALIDATION_OPTIONS));
   app.useGlobalFilters(new HttpExceptionFilter());
   app.useGlobalInterceptors(new ResponseInterceptor());
 

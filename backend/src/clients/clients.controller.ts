@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Header, Param, Patch, Post, Query, Res } from '@nestjs/common';
+import { PartialType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   IsArray,
@@ -81,6 +82,9 @@ class ClientDto {
   addresses?: AddressDto[];
 }
 
+/** An edit may send any part of the record, and is checked like a new one. */
+class UpdateClientDto extends PartialType(ClientDto, { skipNullProperties: false }) {}
+
 @Controller('clients')
 export class ClientsController {
   constructor(private service: ClientsService) {}
@@ -147,7 +151,7 @@ export class ClientsController {
   }
 
   @Patch(':id')
-  update(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: Partial<ClientDto>) {
+  update(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: UpdateClientDto) {
     return this.service.update(user.id, id, dto);
   }
 
