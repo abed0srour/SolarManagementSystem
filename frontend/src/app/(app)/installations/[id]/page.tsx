@@ -102,14 +102,15 @@ export default function InstallationDetailPage() {
       await api.patch(`/installations/${id}`, {
         status: editForm.status,
         systemType: editForm.systemType,
-        siteAddress: editForm.siteAddress || undefined,
-        city: editForm.city || undefined,
+        // Null, not undefined, so an emptied box removes the old value.
+        siteAddress: editForm.siteAddress || null,
+        city: editForm.city || null,
         capacityKw: editForm.capacityKw ? Number(editForm.capacityKw) : undefined,
         panelCount: editForm.panelCount ? Number(editForm.panelCount) : undefined,
         batteryKwh: editForm.batteryKwh ? Number(editForm.batteryKwh) : undefined,
         tariffPerKwh: editForm.tariffPerKwh ? Number(editForm.tariffPerKwh) : undefined,
-        expectedMonthlyKwh: editForm.expectedMonthlyKwh ? Number(editForm.expectedMonthlyKwh) : undefined,
-        notes: editForm.notes || undefined,
+        expectedMonthlyKwh: editForm.expectedMonthlyKwh ? Number(editForm.expectedMonthlyKwh) : null,
+        notes: editForm.notes || null,
       });
       toast.success(t('common.saved'));
       setEditOpen(false);

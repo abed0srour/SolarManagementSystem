@@ -4,6 +4,7 @@
 import { ArgumentsHost } from '@nestjs/common';
 import { Client } from 'pg';
 import { OTHER_TENANT, pgAvailable, TENANT, TestCluster } from '../sync/core/test-harness';
+import { InstallationsService } from '../installations/installations.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { HttpExceptionFilter } from './http-exception.filter';
 import { runAsTenant } from './tenant-context';
@@ -77,6 +78,15 @@ run('links between stores', () => {
       );
       expect(await prisma.serviceJob.count({ where: { clientId: 'their-client' } })).toBe(0);
       expect(await prisma.quotation.count({ where: { id: 'q-bad' } })).toBe(0);
+    }), 60_000);
+
+  it('lets an installation move to another client of the same store', () =>
+    inStore(async () => {
+      await prisma.client.create({ data: { id: 'own-client-2', name: 'Ours too' } });
+      await prisma.installation.create({ data: { id: 'inst-1', number: 'inst-1', clientId: 'own-client', createdById: 'u1' } });
+      const service = new InstallationsService(prisma, { log: jest.fn() } as any, {} as any);
+      await expect(service.update('u1', 'inst-1', { clientId: 'own-client-2' } as any)).resolves.toMatchObject({ clientId: 'own-client-2' });
+      await expect(service.update('u1', 'inst-1', { clientId: 'their-client' } as any)).rejects.toThrow(/cross_store_link/);
     }), 60_000);
 
   it('answers with a message a person can read', () =>

@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
-import { IsIn, IsNumber, IsOptional, IsString } from 'class-validator';
+import { IsIn, IsNumber, IsOptional, IsString, IsUUID } from 'class-validator';
 import { ExpensesService } from './expenses.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
 import { ExpenseCategory, PaymentMethod } from '@prisma/client';
@@ -8,6 +8,11 @@ const CATEGORIES = ['RENT', 'SALARIES', 'UTILITIES', 'TRANSPORT', 'MARKETING', '
 const METHODS = ['CASH', 'WHISH', 'OMT'];
 
 export class ExpenseDto {
+  /** Sent with a new expense and again on a retry, so it is saved once. */
+  @IsOptional()
+  @IsUUID()
+  requestId?: string;
+
   @IsIn(CATEGORIES)
   category: ExpenseCategory;
 

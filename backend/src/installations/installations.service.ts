@@ -105,9 +105,11 @@ export class InstallationsService {
   async update(userId: string, id: string, dto: InstallationUpdateDto) {
     const existing = await this.prisma.installation.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Installation not found');
-    const data: Prisma.InstallationUpdateInput = {
-      client: dto.clientId ? { connect: { id: dto.clientId } } : undefined,
-      salesOrder: dto.salesOrderId ? { connect: { id: dto.salesOrderId } } : undefined,
+    // Plain ids, not `connect`: the store id added to every update does not mix with it.
+    // The database itself refuses a client or order of another store.
+    const data: Prisma.InstallationUncheckedUpdateInput = {
+      clientId: dto.clientId || undefined,
+      salesOrderId: dto.salesOrderId || undefined,
       status: dto.status,
       systemType: dto.systemType,
       siteAddress: dto.siteAddress,

@@ -73,9 +73,15 @@ export class ExpensesService {
   }
 
   async create(userId: string, dto: ExpenseDto) {
+    // Sent again after a lost reply: the first one stands.
+    if (dto.requestId) {
+      const made = await this.prisma.expense.findFirst({ where: { id: dto.requestId } });
+      if (made) return made;
+    }
     const number = await this.numbering.next('EXPENSE');
     const expense = await this.prisma.expense.create({
       data: {
+        id: dto.requestId,
         number,
         category: dto.category ?? 'OTHER',
         description: dto.description,

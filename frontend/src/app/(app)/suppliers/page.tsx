@@ -42,15 +42,17 @@ export default function SuppliersPage() {
 
   const save = async () => {
     try {
+      // An emptied field is sent as null so an edit removes the old value.
+      const empty = editing ? null : undefined;
       const payload = {
         name: form.name,
-        contactName: form.contactName || undefined,
-        email: form.email || undefined,
-        phone: form.phone || undefined,
-        address: form.address || undefined,
-        taxId: form.taxId || undefined,
-        leadTimeDays: form.leadTimeDays === '' ? undefined : Number(form.leadTimeDays),
-        notes: form.notes || undefined,
+        contactName: form.contactName || empty,
+        email: form.email || empty,
+        phone: form.phone || empty,
+        address: form.address || empty,
+        taxId: form.taxId || empty,
+        leadTimeDays: form.leadTimeDays === '' ? empty : Number(form.leadTimeDays),
+        notes: form.notes || empty,
       };
       if (editing) await api.patch(`/suppliers/${editing.id}`, payload);
       else await api.post('/suppliers', payload);

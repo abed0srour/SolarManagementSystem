@@ -22,6 +22,7 @@ import { Textarea } from '../../../components/ui/textarea';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../../components/ui/dialog';
 import LoadError from '../../../components/load-error';
 import { todayIso } from '../../../lib/business-day';
+import { sendOnce } from '../../../lib/pay-once';
 
 const CATEGORIES = ['RENT', 'SALARIES', 'UTILITIES', 'TRANSPORT', 'MARKETING', 'EQUIPMENT', 'MAINTENANCE', 'OTHER'];
 const METHODS = ['CASH', 'WHISH', 'OMT'];
@@ -76,18 +77,20 @@ export default function ExpensesPage() {
 
   const save = async () => {
     try {
+      // An emptied field is sent as null so an edit removes the old value.
+      const empty = editing ? null : undefined;
       const payload = {
         category: form.category,
         description: form.description,
         amount: Number(form.amount),
         expenseDate: form.expenseDate || undefined,
-        vendor: form.vendor || undefined,
+        vendor: form.vendor || empty,
         paymentMethod: form.paymentMethod,
-        reference: form.reference || undefined,
-        notes: form.notes || undefined,
+        reference: form.reference || empty,
+        notes: form.notes || empty,
       };
       if (editing) await api.patch(`/expenses/${editing.id}`, payload);
-      else await api.post('/expenses', payload);
+      else await sendOnce(`expense:${JSON.stringify(payload)}`, (requestId) => api.post('/expenses', { requestId, ...payload }));
       toast.success(t('common.saved'));
       setOpen(false);
       setRefreshKey((k) => k + 1);
