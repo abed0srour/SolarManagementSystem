@@ -53,7 +53,11 @@ export async function createApp(): Promise<NestExpressApplication> {
   // live in blob storage and are fetched from their own absolute URLs, so there
   // is no local directory to expose.
   if (!isServerless()) {
-    app.useStaticAssets(join(process.cwd(), 'uploads'), { prefix: '/api/uploads/' });
+    app.useStaticAssets(join(process.cwd(), 'uploads'), {
+      prefix: '/api/uploads/',
+      // An uploaded file is only ever a picture or a download: nothing in it may run.
+      setHeaders: (res) => res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox"),
+    });
   }
 
   const swaggerConfig = new DocumentBuilder()

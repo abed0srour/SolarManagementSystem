@@ -1,9 +1,8 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { extname } from 'path';
-import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { StorageService } from '../common/storage';
+import { storeImage } from '../common/image-file';
 
 @Injectable()
 export class UploadsService {
@@ -23,18 +22,15 @@ export class UploadsService {
    * after it.
    */
   async register(userId: string, entity: string, entityId: string, file: Express.Multer.File) {
-    // multer's memoryStorage gives no filename, so mint one the same way the
-    // old diskStorage did — timestamped and random, keeping the extension.
-    const filename = `${Date.now()}-${randomBytes(8).toString('hex')}${extname(file.originalname).toLowerCase()}`;
-    const stored = await this.storage.put(`uploads/${filename}`, file.buffer, file.mimetype);
+    const stored = await storeImage(this.storage, file);
 
     const attachment = await this.prisma.attachment.create({
       data: {
         entity,
         entityId,
-        filename,
+        filename: stored.filename,
         originalName: file.originalname,
-        mimeType: file.mimetype,
+        mimeType: stored.mimeType,
         size: file.size,
         path: stored.url,
         uploadedById: userId,

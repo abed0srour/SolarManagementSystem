@@ -10,7 +10,9 @@ import {
 import PageHeader from '../../../components/page-header';
 import { api, errMsg, fmtDateTime, downloadFile } from '../../../lib/api';
 import { getClaims } from '../../../lib/auth';
+import { DESKTOP } from '../../../lib/offline-session';
 import { extractSerial } from '../../../lib/serial';
+import { shrinkImage } from '../../../lib/shrink-image';
 import AccountSettings from '../../../components/account-settings';
 import BarcodeScanner from '../../../components/barcode-scanner';
 import { clearCache, invalidateCache, refreshAllCaches } from '../../../lib/cache';
@@ -208,9 +210,32 @@ export default function SettingsPage() {
 
   const doRestoreUpload = async () => {
     if (!restoreFile) return;
+    // The website takes at most 4.5 MB in one request; the desktop app has no such limit.
+    if (!DESKTOP && restoreFile.size > 4 * 1024 * 1024) {
+      toast.error(t('settings.restoreTooLarge'), { duration: 10000 });
+      return;
+    }
     const fd = new FormData();
     fd.append('file', restoreFile);
     await runRestore(() => api.post('/backup/restore/upload', fd));
+  };
+
+  const uploadLogo = async (file: File) => {
+    setIsUploadingLogo(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', await shrinkImage(file, 800));
+      fd.append('entity', 'Company');
+      fd.append('entityId', 'company');
+      const { data } = await api.post('/uploads', fd);
+      setCompany((c: any) => ({ ...c, logoUrl: data.path }));
+      toast.success(t('settings.logoUploaded'));
+    } catch (err) {
+      toast.error(errMsg(err));
+    } finally {
+      setIsUploadingLogo(false);
+      if (logoInputRef.current) logoInputRef.current.value = '';
+    }
   };
 
   const saveSetting = async (key: string, value: any) => {
@@ -311,7 +336,7 @@ export default function SettingsPage() {
                   <div className="flex items-center gap-2 text-sm font-semibold">
                     <UploadCloud className="h-4 w-4 text-primary" /> {t('settings.logo')}
                   </div>
-                  <span className="text-xs text-muted-foreground">PNG, JPG or WEBP (Max 5MB)</span>
+                  <span className="text-xs text-muted-foreground">PNG, JPG or WEBP</span>
                 </div>
 
                 <input
@@ -319,24 +344,9 @@ export default function SettingsPage() {
                   type="file"
                   accept="image/png,image/jpeg,image/webp"
                   className="hidden"
-                  onChange={async (e) => {
+                  onChange={(e) => {
                     const file = e.target.files?.[0];
-                    if (!file) return;
-                    setIsUploadingLogo(true);
-                    try {
-                      const fd = new FormData();
-                      fd.append('file', file);
-                      fd.append('entity', 'Company');
-                      fd.append('entityId', 'company');
-                      const { data } = await api.post('/uploads', fd);
-                      setCompany({ ...company, logoUrl: data.path });
-                      toast.success(t('settings.logoUploaded'));
-                    } catch (err) {
-                      toast.error(errMsg(err));
-                    } finally {
-                      setIsUploadingLogo(false);
-                      if (logoInputRef.current) logoInputRef.current.value = '';
-                    }
+                    if (file) void uploadLogo(file);
                   }}
                 />
 
@@ -384,24 +394,10 @@ export default function SettingsPage() {
                   <div
                     onClick={() => !isUploadingLogo && logoInputRef.current?.click()}
                     onDragOver={(e) => e.preventDefault()}
-                    onDrop={async (e) => {
+                    onDrop={(e) => {
                       e.preventDefault();
                       const file = e.dataTransfer.files?.[0];
-                      if (!file) return;
-                      setIsUploadingLogo(true);
-                      try {
-                        const fd = new FormData();
-                        fd.append('file', file);
-                        fd.append('entity', 'Company');
-                        fd.append('entityId', 'company');
-                        const { data } = await api.post('/uploads', fd);
-                        setCompany({ ...company, logoUrl: data.path });
-                        toast.success(t('settings.logoUploaded'));
-                      } catch (err) {
-                        toast.error(errMsg(err));
-                      } finally {
-                        setIsUploadingLogo(false);
-                      }
+                      if (file) void uploadLogo(file);
                     }}
                     className="group flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-muted-foreground/25 hover:border-primary/60 bg-muted/10 hover:bg-muted/30 p-6 text-center cursor-pointer transition-all"
                   >
@@ -414,7 +410,7 @@ export default function SettingsPage() {
                       </span>
                       <span className="text-sm text-muted-foreground"> or drag and drop</span>
                     </div>
-                    <p className="text-xs text-muted-foreground">High-resolution PNG, JPG, or WEBP (Max 5MB)</p>
+                    <p className="text-xs text-muted-foreground">High-resolution PNG, JPG, or WEBP</p>
                   </div>
                 )}
               </div>

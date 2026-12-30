@@ -923,7 +923,8 @@
     "backupRows": "Rows",
     "backupSize": "Size",
     "taxNumber": "Tax / VAT number",
-    "everyDay": "Every day"
+    "everyDay": "Every day",
+    "restoreTooLarge": "This backup file is too large to upload through the website. Use \"Restore from local backup\" instead, or restore the file in the desktop app."
   },
   "audit": {
     "title": "Audit Log",

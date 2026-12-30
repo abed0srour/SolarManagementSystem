@@ -1,4 +1,8 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
+import { MAX_UPLOAD_BYTES, storeImage } from '../common/image-file';
+import { StorageService } from '../common/storage';
 import {
   IsArray,
   IsBoolean,
@@ -265,7 +269,14 @@ export class GenerateVariantsDto {
 
 @Controller('products')
 export class ProductsController {
-  constructor(private service: ProductsService) {}
+  constructor(private service: ProductsService, private storage: StorageService) {}
+
+  /** A product's photo. Returns its address, which the product then saves. */
+  @Post('photo')
+  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: MAX_UPLOAD_BYTES } }))
+  async photo(@UploadedFile() file?: Express.Multer.File) {
+    return { url: (await storeImage(this.storage, file)).url };
+  }
 
   @Get()
   findAll(@Query() query: any) {

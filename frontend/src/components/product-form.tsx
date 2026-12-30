@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { Wand2, ArrowLeft, Image as ImageIcon, Upload, Trash2, X } from 'lucide-react';
 import { api, errMsg, isNotFound } from '../lib/api';
 import { invalidateCache } from '../lib/cache';
+import { shrinkImage } from '../lib/shrink-image';
 import { cn } from '../lib/utils';
 import Field, { AlignedFieldGrid } from './form-field';
 import { Button } from './ui/button';
@@ -102,6 +103,7 @@ export default function ProductForm({ productId }: { productId?: string }) {
   const router = useRouter();
   const editing = Boolean(productId);
 
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [form, setForm] = useState<any>({
     sku: '', name: '', brand: '', model: '', subCategoryId: '', costPrice: 0, salePrice: 0,
     imageUrl: '', isService: false, trackSerials: true, requireSerialOnSale: true, lowStockThreshold: 5, warrantyYears: '',
@@ -184,6 +186,20 @@ export default function ProductForm({ productId }: { productId?: string }) {
     }
     if (!form.isService && Number(form.lowStockThreshold) < 0) next.lowStockThreshold = t('validation.positiveNumber');
     return next;
+  };
+
+  const uploadPhoto = async (file: File) => {
+    setUploadingPhoto(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', await shrinkImage(file, 1600));
+      const { data } = await api.post('/products/photo', fd);
+      setForm((prev: any) => ({ ...prev, imageUrl: data.url }));
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setUploadingPhoto(false);
+    }
   };
 
   const save = async () => {
@@ -362,7 +378,8 @@ export default function ProductForm({ productId }: { productId?: string }) {
                 <Field label={t('products.imageUrl') || 'Image URL'}>
                   <div className="flex items-center gap-2">
                     <Input
-                      type="url"
+                      type="text"
+                      inputMode="url"
                       placeholder="https://example.com/image.jpg (or upload below)"
                       value={form.imageUrl ?? ''}
                       onChange={(e) => setForm({ ...form, imageUrl: e.target.value })}
@@ -390,25 +407,15 @@ export default function ProductForm({ productId }: { productId?: string }) {
                       type="file"
                       accept="image/*"
                       className="hidden"
+                      disabled={uploadingPhoto}
                       onChange={(e) => {
                         const file = e.target.files?.[0];
-                        if (!file) return;
-                        if (file.size > 5 * 1024 * 1024) {
-                          toast.error('Image must be under 5MB');
-                          return;
-                        }
-                        const reader = new FileReader();
-                        reader.onload = (ev) => {
-                          const result = ev.target?.result as string;
-                          if (result) {
-                            setForm((prev: any) => ({ ...prev, imageUrl: result }));
-                          }
-                        };
-                        reader.readAsDataURL(file);
+                        e.target.value = '';
+                        if (file) void uploadPhoto(file);
                       }}
                     />
                   </label>
-                  <span className="text-[11px] text-muted-foreground">PNG, JPG, WEBP up to 5MB</span>
+                  <span className="text-[11px] text-muted-foreground">PNG, JPG, WEBP</span>
                 </div>
               </div>
             </div>
@@ -569,7 +576,7 @@ export default function ProductForm({ productId }: { productId?: string }) {
         <Button variant="outline" onClick={() => router.push('/products')} disabled={saving}>
           {t('common.cancel')}
         </Button>
-        <Button onClick={save} disabled={saving}>
+        <Button onClick={save} disabled={saving || uploadingPhoto}>
           {saving ? t('common.loading') : t('common.save')}
         </Button>
       </div>
