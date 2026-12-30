@@ -73,6 +73,11 @@ api.interceptors.response.use(
     return res;
   },
   async (err: AxiosError) => {
+    // A refused download arrives as a file: read it, so the reason reaches the screen.
+    const body = err.response?.data;
+    if (body instanceof Blob && body.type.includes('json')) {
+      err.response!.data = await body.text().then(JSON.parse).catch(() => body);
+    }
     const original = err.config as InternalAxiosRequestConfig & { _retried?: boolean };
     if (typeof window !== 'undefined' && err.response?.status === 401 && original && !original._retried) {
       original._retried = true;

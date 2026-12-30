@@ -510,23 +510,30 @@ export class SalesOrdersService {
     return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
   }
 
+  /** The order's own random pickup code and its client id, which is never printed: no server secret to set up. */
+  private async pickupKey(orderId: string) {
+    return this.prisma.salesOrder.findFirst({ where: { id: orderId }, select: { pickupCode: true, clientId: true } });
+  }
+
   /**
    * Truncated HMAC-SHA256 over the token body. 16 bytes is 128 bits of
    * authentication and keeps the whole token near 50 characters — payload size
    * drives QR module count, so a compact token is what lets the printed code be
    * small enough for a receipt and still scan.
    */
-  private static sign(body: string): string {
-    const secret = process.env.JWT_SECRET ?? '';
-    return createHmac('sha256', secret).update(body).digest().subarray(0, 16).toString('base64url');
+  private static sign(body: string, key: { pickupCode: string | null; clientId: string | null }): string {
+    return createHmac('sha256', `${key.pickupCode}:${key.clientId}`).update(body).digest().subarray(0, 16).toString('base64url');
   }
 
   /** Mint the signed token that goes inside the receipt's QR code. */
   async issuePickupToken(orderId: string): Promise<{ token: string; expiresAt: Date }> {
+    const key = await this.pickupKey(orderId);
+    if (!key) throw new NotFoundException('Sales order not found');
+    if (!key.pickupCode) throw new BadRequestException('This order has no pickup code');
     const expiresAt = new Date(Date.now() + SalesOrdersService.PICKUP_TOKEN_HOURS * 3600 * 1000);
     const expMinutes = Math.floor(expiresAt.getTime() / 60000);
     const body = `${SalesOrdersService.uuidToB64(orderId)}.${expMinutes.toString(36)}`;
-    return { token: `${body}.${SalesOrdersService.sign(body)}`, expiresAt };
+    return { token: `${body}.${SalesOrdersService.sign(body, key)}`, expiresAt };
   }
 
   /**
@@ -543,7 +550,14 @@ export class SalesOrdersService {
     if (parts.length !== 3 || parts[0].length !== 22 || parts[2].length !== 22) return invalid;
 
     const [idPart, expPart, sig] = parts;
-    const expected = SalesOrdersService.sign(`${idPart}.${expPart}`);
+    const orderId = SalesOrdersService.b64ToUuid(idPart);
+    if (!orderId) return invalid;
+    // The key is the order's own, so the order is looked up before the signature can be checked.
+    const gone = { valid: false as const, reason: 'NOT_FOUND', message: 'The order on this QR no longer exists' };
+    const key = await this.pickupKey(orderId);
+    if (!key) return gone;
+    if (!key.pickupCode) return invalid;
+    const expected = SalesOrdersService.sign(`${idPart}.${expPart}`, key);
     // Constant-time: a fast-exit compare leaks how much of a forged signature
     // was right, which is enough to rebuild one byte at a time.
     const a = Buffer.from(sig);
@@ -556,11 +570,8 @@ export class SalesOrdersService {
       return { valid: false as const, reason: 'EXPIRED', message: 'This QR code has expired' };
     }
 
-    const orderId = SalesOrdersService.b64ToUuid(idPart);
-    if (!orderId) return invalid;
-
     const order = await this.findOne(orderId).catch(() => null);
-    if (!order) return { valid: false, reason: 'NOT_FOUND', message: 'The order on this QR no longer exists' };
+    if (!order) return gone;
 
     let blocked: string | null = null;
     if (order.claimedAt) blocked = 'Already collected';
@@ -568,7 +579,7 @@ export class SalesOrdersService {
     else if (order.status === 'PENDING') blocked = 'Order is not confirmed yet';
 
     return {
-      valid: true,
+      valid: true as const,
       issuedFor: order.id,
       expiresAt: new Date(expMinutes * 60000),
       claimable: blocked === null,

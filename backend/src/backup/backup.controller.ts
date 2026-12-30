@@ -1,5 +1,7 @@
 import { BadRequestException, Body, Controller, Get, Post, Put, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { Throttle } from '@nestjs/throttler';
+import { HEAVY_LIMIT } from '../common/throttle';
 import { memoryStorage } from 'multer';
 import type { Response } from 'express';
 import { IsBoolean, IsInt, IsOptional, Max, Min, ValidateIf } from 'class-validator';
@@ -46,11 +48,13 @@ export class BackupController {
     return this.service.setSchedule(user.id, dto);
   }
 
+  @Throttle(HEAVY_LIMIT)
   @Post('run')
   run(@CurrentUser() user: AuthUser) {
     return this.service.run(user.id);
   }
 
+  @Throttle(HEAVY_LIMIT)
   @Get('download')
   async download(@Res() res: Response) {
     const body = await this.service.downloadBody();
@@ -66,6 +70,7 @@ export class BackupController {
   }
 
   /** Every table as CSV in one zip */
+  @Throttle(HEAVY_LIMIT)
   @Get('csv')
   async csv(@Res() res: Response) {
     const body = await this.service.csvExport();
@@ -80,16 +85,19 @@ export class BackupController {
     res.end(body);
   }
 
+  @Throttle(HEAVY_LIMIT)
   @Post('restore/local')
   restoreLocal(@CurrentUser() user: AuthUser) {
     return this.service.restoreFromLocal(user.id);
   }
 
+  @Throttle(HEAVY_LIMIT)
   @Post('restore/undo')
   undoRestore(@CurrentUser() user: AuthUser) {
     return this.service.undoRestore(user.id);
   }
 
+  @Throttle(HEAVY_LIMIT)
   @Post('restore/upload')
   @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 500 * 1024 * 1024 } }))
   restoreUpload(@CurrentUser() user: AuthUser, @UploadedFile() file?: Express.Multer.File) {

@@ -215,7 +215,7 @@ export default function ReceiptPage({ params }: { params: Promise<{ id: string }
           without looking anything up by hand. The short code stays printed
           underneath as the fallback for a dead scanner or a smudged label.
         */}
-        {qr && (
+        {(qr || order.pickupCode) && (
           <div className="receipt-keep mt-3 border-2 border-black">
             <div className="border-b border-dashed border-black/50 bg-black/[0.04] py-1 text-center text-[9px] font-bold uppercase tracking-[0.2em]">
               Collection QR
@@ -236,17 +236,25 @@ export default function ReceiptPage({ params }: { params: Promise<{ id: string }
                 1-bit print head copes worst with.
               */}
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
+              {qr && <img
                 src={qr}
                 alt="Collection QR code"
                 className="mx-auto"
                 style={{ width: '18mm', height: '18mm', imageRendering: 'pixelated' }}
-              />
-              <div className="mt-1 text-[9px] leading-snug text-black/70">
-                Scan at the warehouse to collect your order.
-                <br />
-                Valid until {expiresLabel}.
-              </div>
+              />}
+              {qr && (
+                <div className="mt-1 text-[9px] leading-snug text-black/70">
+                  Scan at the warehouse to collect your order.
+                  <br />
+                  Valid until {expiresLabel}.
+                </div>
+              )}
+              {order.pickupCode && (
+                <div className="mt-1">
+                  <div className="text-[9px] text-black/70">{qr ? 'Or give this code' : 'Give this code at the warehouse'}</div>
+                  <div className="text-[16px] font-bold tracking-[0.25em]">{order.pickupCode}</div>
+                </div>
+              )}
             </div>
           </div>
         )}

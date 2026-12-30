@@ -10,6 +10,7 @@ import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './common/http-exception.filter';
 import { ResponseInterceptor } from './common/response.interceptor';
 import { isServerless } from './common/runtime';
+import { corsOrigins } from './common/cors';
 import { tenantContextMiddleware } from './common/tenant-context.middleware';
 import { useSyncBodyLimit } from './sync/sync-body-limit';
 
@@ -60,28 +61,19 @@ export async function createApp(): Promise<NestExpressApplication> {
     });
   }
 
-  const swaggerConfig = new DocumentBuilder()
-    .setTitle('Fagot Systems API')
-    .setDescription('REST API for the solar equipment retail store management system')
-    .setVersion('1.0')
-    .addBearerAuth()
-    .build();
-  const document = SwaggerModule.createDocument(app, swaggerConfig);
-  SwaggerModule.setup('api/docs', app, document, { swaggerOptions: { persistAuthorization: true } });
+  // The route list is for whoever is developing, not for the public internet.
+  if (!isServerless()) {
+    const swaggerConfig = new DocumentBuilder()
+      .setTitle('Fagot Systems API')
+      .setDescription('REST API for the solar equipment retail store management system')
+      .setVersion('1.0')
+      .addBearerAuth()
+      .build();
+    const document = SwaggerModule.createDocument(app, swaggerConfig);
+    SwaggerModule.setup('api/docs', app, document, { swaggerOptions: { persistAuthorization: true } });
+  }
 
   return app;
-}
-
-/**
- * Allowed browser origins.
- *
- * `origin: true` reflects whatever origin asks, which is convenient locally and
- * too permissive once the API is on the public internet. Set CORS_ORIGINS to a
- * comma-separated list of the deployed frontend URLs to lock it down.
- */
-function corsOrigins(): string[] | boolean {
-  const configured = process.env.CORS_ORIGINS?.split(',').map((s) => s.trim()).filter(Boolean);
-  return configured?.length ? configured : true;
 }
 
 export type { INestApplication };

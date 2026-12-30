@@ -9,6 +9,7 @@ import { AccountStatusService } from './account-status.service';
 import { SupabaseAdminService } from './supabase-admin.service';
 import { OfflineAuthController } from './offline/offline-auth.controller';
 import { OfflineAuthService } from './offline/offline-auth.service';
+import { UserThrottlerGuard } from '../common/throttle';
 
 @Global()
 @Module({
@@ -20,7 +21,8 @@ import { OfflineAuthService } from './offline/offline-auth.service';
     SupabaseAdminService,
     OfflineAuthService,
     { provide: APP_GUARD, useClass: JwtAuthGuard },
-    // Registered after JwtAuthGuard so request.user is populated when it runs.
+    // Both registered after JwtAuthGuard so request.user is populated when they run.
+    { provide: APP_GUARD, useClass: UserThrottlerGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },
   ],
   exports: [SupabaseTokenService, SupabaseAdminService, OfflineAuthService],

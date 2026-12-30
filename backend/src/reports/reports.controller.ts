@@ -1,5 +1,7 @@
 import { Controller, Get, Param, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
+import { Throttle } from '@nestjs/throttler';
+import { EXPORT_LIMIT } from '../common/throttle';
 import { ReportsService } from './reports.service';
 import { ExportService } from './export.service';
 
@@ -10,6 +12,7 @@ export class ReportsController {
     private exporter: ExportService,
   ) {}
 
+  @Throttle(EXPORT_LIMIT)
   @Get(':report/export')
   async export(
     @Param('report') report: string,
