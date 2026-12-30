@@ -25,6 +25,7 @@ let backend: Supervisor;
 let frontend: Supervisor | null = null;
 let win: BrowserWindow | null = null;
 let quitting = false;
+let asking = false; // the unsent-changes warning is on screen
 let controlToken = '';
 
 function log(line: string) {
@@ -213,6 +214,12 @@ async function boot() {
     if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
     return { action: 'deny' };
   });
+  // Ask before the window goes, not after: "Keep working" must still have a window to work in.
+  win.on('close', (e) => {
+    if (quitting) return;
+    e.preventDefault();
+    app.quit();
+  });
   win.on('closed', () => (win = null));
   await win.loadURL(cfg.frontendUrl);
   splash?.close();
@@ -266,6 +273,8 @@ async function pendingCount(): Promise<number> {
 app.on('before-quit', async (e) => {
   if (quitting) return;
   e.preventDefault();
+  if (asking) return;
+  asking = true;
   const pending = backend ? await pendingCount() : 0;
   if (pending > 0) {
     const { response } = await dialog.showMessageBox({
@@ -276,7 +285,10 @@ app.on('before-quit', async (e) => {
       message: `${pending} change${pending === 1 ? '' : 's'} not synced yet`,
       detail: 'They are safe on this computer and will sync next time you are online. Quit anyway?',
     });
-    if (response === 0) return;
+    if (response === 0) {
+      asking = false;
+      return;
+    }
   }
   quitting = true;
   try {

@@ -928,6 +928,7 @@ model SalesOrderItem {
 
   @@index([parentItemId])
   @@index([tenantId])
+  @@index([salesOrderId])
 }
 
 enum PurchaseOrderStatus {
@@ -998,6 +999,7 @@ model PurchaseOrderItem {
   lineTotal       Decimal       @db.Decimal(12, 2)
 
   @@index([tenantId])
+  @@index([purchaseOrderId])
 }
 
 model GoodsReceipt {
@@ -1081,6 +1083,7 @@ model Invoice {
   @@index([clientId])
   @@index([supplierId])
   @@index([tenantId])
+  @@index([salesOrderId])
 }
 
 model InvoiceItem {
@@ -1108,6 +1111,7 @@ model InvoiceItem {
 
   @@index([parentItemId])
   @@index([tenantId])
+  @@index([invoiceId])
 }
 
 enum PaymentDirection {
@@ -1158,6 +1162,7 @@ model Payment {
   @@index([paymentDate])
   @@index([direction])
   @@index([tenantId])
+  @@index([invoiceId])
 }
 
 enum ScheduleStatus {
@@ -1243,6 +1248,7 @@ model Refund {
   @@unique([tenantId, number])
   @@index([status])
   @@index([tenantId])
+  @@index([invoiceId])
 }
 
 enum ItemCondition {
@@ -1270,6 +1276,7 @@ model ReturnItem {
   serialNumbers Json?
 
   @@index([tenantId])
+  @@index([refundId])
 }
 
 enum SupplierReturnStatus {

@@ -198,7 +198,7 @@ describe('migration runner (real Postgres 17)', { skip: available ? false : `no 
     assert.equal(await has('SyncChange'), true);
     assert.equal(await has('SyncFeed'), false, 'the cloud change feed does not exist on a PC');
     const trg = await c.query(`SELECT count(*)::int n FROM pg_trigger WHERE tgname = 'sync_capture_trg'`);
-    assert.equal(trg.rows[0].n, 41, 'capture trigger on every synced table');
+    assert.equal(trg.rows[0].n, 44, 'capture trigger on every synced table');
     const again = await applyMigrations(c, collectMigrations(dirs));
     assert.deepEqual([again.applied, again.reapplied], [[], []]);
     await c.end();

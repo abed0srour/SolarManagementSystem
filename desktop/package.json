@@ -1,6 +1,6 @@
 {
   "name": "solar-store-desktop",
-  "version": "0.0.3",
+  "version": "0.1.0",
   "private": true,
   "description": "Offline-capable desktop shell: bundled Postgres + NestJS backend + Next.js UI (Phase 0 scaffold).",
   "main": "dist/main.js",
@@ -20,8 +20,8 @@
   "devDependencies": {
     "@types/node": "^22.10.0",
     "@types/pg": "^8.23.1",
-    "electron": "^33.2.0",
-    "electron-builder": "^25.1.8",
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
     "typescript": "^5.7.0"
   },
   "build": {

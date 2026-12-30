@@ -73,8 +73,8 @@ Only public values go in either file. The Supabase URL and anon key are also bak
 ### Unsigned installer and Windows SmartScreen
 The installer is **not code-signed**. Windows SmartScreen will say "Windows protected your PC": click **More info**, then **Run anyway**. Expected until a code-signing certificate is bought; it is not a virus warning. Do this only for the installer you built yourself.
 
-### Auto-update (opt-in, off by default)
-- Turn it on per PC in `desktop-config.json`: `{"AUTO_UPDATE": "1"}`. Without it, or in a dev run, the app never contacts an update server.
+### Auto-update (on in installed copies)
+- The installer ships with `{"AUTO_UPDATE": "1"}`; put `{"AUTO_UPDATE": "0"}` in the PC's `desktop-config.json` to turn it off. A dev run never contacts an update server.
 - It checks once, 30 seconds after launch. Nothing downloads or installs by itself: the app asks "Download?" and then "Restart and install?". Offline, a missing release or a bad feed is one line in `desktop.log` (app data folder), never an error screen. Unsigned installers update fine.
 - Feed: GitHub Releases of this repository (written into the installer as `app-update.yml`), or a plain https folder via `UPDATE_FEED_URL` in the config (http is ignored). **A private GitHub repository cannot serve updates to the PC without a token, and a token must not be put on the PC: use a public releases repo or `UPDATE_FEED_URL`.**
 - To ship an update: raise `version` in `desktop/package.json`, run `npm run dist:win` (it never publishes; `--publish never`), then upload `SolarStore-Setup-<version>.exe`, its `.blockmap` and `latest.yml` from `desktop/release/` to a release (or the folder). Installing restarts through the normal quit path (unsent-changes warning included); a pre-update database backup is taken on the next start if the schema changed.
