@@ -228,7 +228,29 @@ export class SalesOrdersService {
     };
   }
 
-  findAll(query: {
+  /**
+   * The orders, among those matching `where`, with money in and money still owed.
+   * A return shrinks the bill but leaves the invoice's saved status behind, so
+   * each order with money in is worked out the way its row is.
+   */
+  private async partlyPaidIds(where: Prisma.SalesOrderWhereInput): Promise<string[]> {
+    const paidInto = await this.prisma.salesOrder.findMany({
+      relationLoadStrategy: 'join',
+      where: { ...where, invoices: { some: { deletedAt: null, status: { not: 'CANCELLED' }, paidAmount: { gt: 0 } } } },
+      select: {
+        id: true,
+        status: true,
+        total: true,
+        invoices: { where: { deletedAt: null }, select: { id: true, status: true, total: true, paidAmount: true } },
+      },
+    });
+    const { refunded } = await this.refundsByOrder(paidInto);
+    return paidInto
+      .filter((o) => this.moneyInfo(o, refunded[o.id] ?? 0).paymentStatus === 'PARTIALLY_PAID')
+      .map((o) => o.id);
+  }
+
+  async findAll(query: {
     search?: string;
     status?: string;
     paymentStatus?: string;
@@ -266,10 +288,6 @@ export class SalesOrdersService {
     // paid nothing — expressible as a relation filter without raw SQL.
     if (query.paymentStatus === 'UNPAID') {
       where.invoices = { every: { OR: [{ deletedAt: { not: null } }, { status: 'CANCELLED' }, { paidAmount: { lte: 0 } }] } };
-    } else if (query.paymentStatus === 'PARTIALLY_PAID') {
-      // Some money in, balance still owed. The invoice carries that state
-      // itself, kept current whenever a payment lands, so this needs no sums.
-      where.invoices = { some: { deletedAt: null, status: 'PARTIALLY_PAID' } };
     }
     if (query.clientId) where.clientId = query.clientId;
     if (query.search) {
@@ -277,6 +295,9 @@ export class SalesOrdersService {
         { number: { contains: query.search, mode: 'insensitive' } },
         { client: { name: { contains: query.search, mode: 'insensitive' } } },
       ];
+    }
+    if (query.paymentStatus === 'PARTIALLY_PAID') {
+      where.id = { in: await this.partlyPaidIds(where) };
     }
     const page = Number(query.page) || 1;
     const pageSize = Math.min(Number(query.pageSize) || 25, 200);

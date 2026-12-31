@@ -115,6 +115,20 @@ run('cancelling an order with refunds', () => {
       expect(await onShelf()).toBe(before);
     }), 60_000);
 
+  it('lists as partly paid only what still owes money after returns', () =>
+    inStore(async () => {
+      const paid = async (invoiceId: string, paidAmount: number) =>
+        prisma.invoice.update({ where: { id: invoiceId }, data: { paidAmount, status: 'PARTIALLY_PAID' } });
+      const settled = await sell('cr-settled');
+      await paid(settled, 50);
+      await finish((await raise(settled)).id);
+      await paid(await sell('cr-owing'), 30);
+
+      const { items, total } = await salesOrders.findAll({ paymentStatus: 'PARTIALLY_PAID' });
+      expect(items.map((o) => o.id)).toEqual(['cr-owing']);
+      expect(total).toBe(1);
+    }), 60_000);
+
   it('does not put back again what a part refund returned', () =>
     inStore(async () => {
       const before = await onShelf();
