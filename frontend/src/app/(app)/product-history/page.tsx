@@ -23,6 +23,8 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { Textarea } from '../../../components/ui/textarea';
 import LoadError from '../../../components/load-error';
 
+import { handStatuses } from '../../../lib/unit-status';
+
 const STATUSES = ['IN_STOCK', 'RESERVED', 'SOLD', 'RETURNED', 'DAMAGED', 'RETURNED_TO_SUPPLIER'];
 
 export default function ProductHistoryPage() {
@@ -557,12 +559,17 @@ function UnitDetail({ unit, onClose, onChanged }: { unit: any; onClose: () => vo
               )}
             </div>
 
+            {handStatuses(unit.status).length === 1 ? (
+              <p className="rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground">
+                {t('productHistory.statusLocked')}
+              </p>
+            ) : (
             <div className="space-y-2 rounded-md border bg-muted/30 p-3">
               <div className="text-sm font-medium">{t('productHistory.changeStatus')}</div>
               <div className="grid gap-2 sm:grid-cols-2">
                 <Select value={status} onChange={(e) => setStatus(e.target.value)}>
                   <option value="">{t('productHistory.pickStatus')}</option>
-                  {STATUSES.filter((s) => s !== unit.status).map((s) => (
+                  {handStatuses(unit.status).filter((s) => s !== unit.status).map((s) => (
                     <option key={s} value={s}>{t(`status.${s}`)}</option>
                   ))}
                 </Select>
@@ -579,6 +586,7 @@ function UnitDetail({ unit, onClose, onChanged }: { unit: any; onClose: () => vo
                 </Button>
               </div>
             </div>
+            )}
           </div>
         )}
         <DialogFooter>

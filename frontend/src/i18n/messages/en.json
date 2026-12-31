@@ -1678,6 +1678,7 @@
     "noEvents": "Nothing recorded yet. Events are written from the moment a unit's status is changed here.",
     "changeStatus": "Change status",
     "pickStatus": "Choose a new status…",
+    "statusLocked": "This status only changes through a sale, a refund or a supplier return.",
     "notePlaceholder": "Why it changed — the part worth as much as the status itself"
   },
   "dateRange": {

@@ -1,7 +1,8 @@
-﻿import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+﻿import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { MovementType, Prisma, UnitStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { editedDate } from '../common/edited-date';
+import { handRefusal } from './hand-status';
 import { AuditService } from '../common/audit.service';
 import { SettingsService } from '../settings/settings.service';
 import { applyWeightedAverageCost } from '../common/costing';
@@ -525,6 +526,61 @@ export class StockService {
     });
   }
 
+  /**
+   * A status or warehouse changed by hand. Only units IN_STOCK are counted, so
+   * the stock count follows the unit off the shelf, back on, or to another one.
+   */
+  async changeByHand(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    unit: { id: string; productId: string; status: UnitStatus; warehouseId: string | null },
+    change: { status?: UnitStatus; warehouseId?: string; note?: string; refType?: string; refId?: string },
+  ) {
+    const status = change.status ?? unit.status;
+    const warehouseId = change.warehouseId || unit.warehouseId;
+    const refusal = status === unit.status ? null : handRefusal(unit.status, status);
+    if (refusal) throw new BadRequestException(refusal);
+    const was = unit.status === 'IN_STOCK';
+    const is = status === 'IN_STOCK';
+    if (is && !warehouseId) throw new BadRequestException('Choose the warehouse this serial is in');
+
+    // Matching on what was read: of two changes arriving together, one finds nothing.
+    const claimed = await tx.productUnit.updateMany({
+      where: { id: unit.id, status: unit.status, warehouseId: unit.warehouseId },
+      data: { status, warehouseId },
+    });
+    if (!claimed.count) throw new ConflictException('This serial was just changed. Reload it.');
+
+    const moved = warehouseId !== unit.warehouseId;
+    const count = (at: string, delta: number) =>
+      this.adjustStock(tx, {
+        productId: unit.productId,
+        warehouseId: at,
+        delta,
+        type: 'ADJUSTMENT',
+        userId,
+        reason: change.note ?? 'Serial changed by hand',
+        refType: 'ProductUnit',
+        refId: unit.id,
+      });
+    if (was && unit.warehouseId && (!is || moved)) await count(unit.warehouseId, -1);
+    if (is && (!was || moved)) await count(warehouseId!, 1);
+
+    if (status !== unit.status) {
+      await tx.productUnitEvent.create({
+        data: {
+          unitId: unit.id,
+          fromStatus: unit.status,
+          toStatus: status,
+          note: change.note ?? null,
+          refType: change.refType ?? null,
+          refId: change.refId ?? null,
+          userId,
+        },
+      });
+    }
+  }
+
   async updateUnit(
     userId: string,
     id: string,
@@ -545,14 +601,12 @@ export class StockService {
       }
     }
 
-    const unit = await this.prisma.productUnit.update({
-      where: { id },
-      data: {
-        serialNumber,
-        status: data.status,
-        warehouseId: data.warehouseId,
-        manufactureDate: editedDate(data.manufactureDate),
-      },
+    const unit = await this.prisma.$transaction(async (tx) => {
+      await this.changeByHand(tx, userId, existing, { status: data.status, warehouseId: data.warehouseId });
+      return tx.productUnit.update({
+        where: { id },
+        data: { serialNumber, manufactureDate: editedDate(data.manufactureDate) },
+      });
     });
     await this.audit.log(userId, 'UPDATE', 'ProductUnit', id, {
       ...data,

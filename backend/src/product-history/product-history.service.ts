@@ -275,26 +275,20 @@ export class ProductHistoryService {
   ) {
     const existing = await this.prisma.productUnit.findFirst({
       where: { id },
-      select: { id: true, status: true, serialNumber: true },
+      select: { id: true, status: true, serialNumber: true, productId: true, warehouseId: true },
     });
     if (!existing) throw new NotFoundException('Serial number not found');
     if (existing.status === dto.status)
       throw new BadRequestException(`Serial "${existing.serialNumber}" is already ${dto.status.toLowerCase().replace(/_/g, ' ')}.`);
 
-    await this.prisma.$transaction(async (tx) => {
-      await tx.productUnit.update({ where: { id }, data: { status: dto.status } });
-      await tx.productUnitEvent.create({
-        data: {
-          unitId: id,
-          fromStatus: existing.status,
-          toStatus: dto.status,
-          note: dto.note?.trim() || null,
-          refType: dto.refType ?? null,
-          refId: dto.refId ?? null,
-          userId,
-        },
-      });
-    });
+    await this.prisma.$transaction((tx) =>
+      this.stock.changeByHand(tx, userId, existing, {
+        status: dto.status,
+        note: dto.note?.trim() || undefined,
+        refType: dto.refType,
+        refId: dto.refId,
+      }),
+    );
 
     await this.audit.log(userId, 'UNIT_STATUS', 'ProductUnit', id, {
       serialNumber: existing.serialNumber,

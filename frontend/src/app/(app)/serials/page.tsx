@@ -20,6 +20,8 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../components/ui/tabs';
 import LoadError from '../../../components/load-error';
 
+import { handStatuses } from '../../../lib/unit-status';
+
 const STATUSES = ['IN_STOCK', 'RESERVED', 'SOLD', 'RETURNED', 'DAMAGED', 'RETURNED_TO_SUPPLIER'];
 
 export default function SerialsPage() {
@@ -276,7 +278,7 @@ export default function SerialsPage() {
               </Field>
               <Field label={t('common.status')}>
                 <Select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-                  {STATUSES.map((s) => (
+                  {handStatuses(editing?.status ?? '').map((s) => (
                     <option key={s} value={s}>
                       {t(`status.${s}`)}
                     </option>
