@@ -6,6 +6,7 @@ import { applyBatch, appliedBatchIds } from './apply';
 import { schemaFingerprint } from './schema-fingerprint';
 import { SnapshotService } from './snapshot';
 import { SnapshotLoader } from './snapshot-loader';
+import { PullClient } from './pull-client';
 import { PullTransport, SyncTransport } from './types';
 import { OTHER_TENANT, pgAvailable, TENANT, TestCluster } from './test-harness';
 
@@ -48,6 +49,21 @@ d('sync history cleanup', () => {
   });
   afterEach(async () => {
     await Promise.allSettled([cloud.end(), local.end()]);
+  });
+
+  // Change numbers gain a digit as they grow: sorted as text, 1000 would come before 999.
+  it('sends changes in number order across pages, so none is skipped or applied out of turn', async () => {
+    await cloud.query(`SELECT setval(pg_get_serial_sequence('"SyncFeed"', 'seq'), 990)`);
+    await rename(cloud, 'First');
+    await cloud.query(
+      `INSERT INTO "Supplier" ("id","name","tenantId") SELECT 'n' || g, 'Supplier ' || g, $1 FROM generate_series(1, 30) g`,
+      [TENANT],
+    );
+    await rename(cloud, 'Last');
+
+    expect(await new PullClient(local, transport(), 7).pull()).toMatchObject({ status: 'OK' });
+    expect(await count(local, `"Supplier" WHERE id LIKE 'n%'`)).toBe(30);
+    expect(await name(local)).toBe('Last');
   });
 
   it('keeps recent history, and a PC that already has the old history carries on', async () => {

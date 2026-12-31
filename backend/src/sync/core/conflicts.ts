@@ -126,7 +126,7 @@ export class ConflictService {
           `SELECT "seq"::text AS seq, "txid"::text AS txid, "table", "op", "rowId", "error", "createdAt",
                   pg_temp.sync_encode("oldRow", quote_ident("table")) AS "oldRow",
                   pg_temp.sync_encode("newRow", quote_ident("table")) AS "newRow"
-             FROM "SyncChange" WHERE "status" = 'PARKED' ORDER BY "seq"`,
+             FROM "SyncChange" WHERE "status" = 'PARKED' ORDER BY "SyncChange"."seq"`,
         )
       ).rows;
     } finally {

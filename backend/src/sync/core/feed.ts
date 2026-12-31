@@ -83,7 +83,7 @@ export async function readFeed(pool: Pool, tenantId: string, req: FeedRequest): 
          FROM "SyncFeed"
         WHERE "tenantId" = $1 AND "table" <> '${PRUNED}' AND "txid" >= $2::bigint AND "txid" < $3::bigint AND "seq" > $4::bigint
           AND ($5::text IS NULL OR NOT pg_visible_in_snapshot("txid"::text::xid8, $5::pg_snapshot))
-        ORDER BY "seq" LIMIT ${limit}`,
+        ORDER BY "SyncFeed"."seq" LIMIT ${limit}`,
       [tenantId, req.cursor, upper, req.afterSeq ?? '0', req.snapshot ?? null],
     );
     const changes: FeedChange[] = res.rows.map((r) => ({ seq: r.seq, table: r.table, op: r.op, rowId: r.rowId, row: r.row, origin: r.origin }));
