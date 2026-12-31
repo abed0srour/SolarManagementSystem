@@ -20,6 +20,8 @@ import { Button } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
 import { Skeleton } from '../../components/ui/skeleton';
 import DailyCsvBackup from '../../components/daily-csv-backup';
+import { mayOpen } from '../../lib/permissions';
+import type { SessionClaims } from '../../lib/claims';
 import SessionGuard from '../../components/session-guard';
 import SyncBadge from '../../components/sync-badge';
 import {
@@ -97,6 +99,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { theme, setTheme } = useTheme();
   const [ready, setReady] = useState(false);
+  const [claims, setClaims] = useState<SessionClaims | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [unread, setUnread] = useState(0);
@@ -139,12 +142,13 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       }
       // Before anything below reads or renders cached data.
       claimUserData(claims);
+      setClaims(claims);
       loadBranding();
       setUserName(claims.fullName || claims.email || '');
       setReady(true);
       // Fetch full profile to display Full Name in top navbar
       api
-        .get('/profile')
+        .get('/auth/profile')
         .then((res) => {
           if (res.data?.fullName) {
             setUserName(res.data.fullName);
@@ -220,7 +224,16 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     });
   }, [activeHref, pathname, router]);
 
-  if (!ready)
+  // Only the pages this role can open, and no empty headings.
+  const nav = NAV.map((s) => ({ ...s, items: s.items.filter((i) => mayOpen(claims, i.href)) })).filter((s) => s.items.length);
+  const home = nav[0]?.items[0]?.href ?? '/profile';
+  const barred = ready && !mayOpen(claims, pathname);
+  useEffect(() => {
+    if (barred) router.replace(home);
+  }, [barred, home, router]);
+  const isAdmin = claims?.appRole === 'ADMIN';
+
+  if (!ready || barred)
     return (
       <div className="flex min-h-screen flex-col gap-4 p-6">
         <Skeleton className="h-10 w-full" />
@@ -247,7 +260,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         </div>
       </div>
       <div className="flex-1 space-y-2 p-3">
-        {NAV.map((section) => {
+        {nav.map((section) => {
           const isCollapsed = Boolean(collapsedSections[section.group]);
           const hasActiveChild = section.items.some((i) => i.href === activeHref);
 
@@ -312,7 +325,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       {/* Renders nothing; signs the user out when the session's two hours are up. */}
       <SessionGuard />
       {/* Renders nothing; pulls a CSV copy of the database once a day. */}
-      <DailyCsvBackup />
+      {isAdmin && claims?.tenantId && <DailyCsvBackup tenantId={claims.tenantId} />}
       {/* Desktop sidebar */}
       <aside className="no-print fixed inset-y-0 start-0 z-30 hidden w-60 md:block">{sidebar}</aside>
       {/* Mobile drawer */}
@@ -437,6 +450,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                         >
                           <Check className="h-3.5 w-3.5" />
                         </button>
+                        {isAdmin && (
                         <button
                           type="button"
                           title={t('common.clear')}
@@ -451,6 +465,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
+                        )}
                       </div>
                     </div>
                   ))
@@ -474,6 +489,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                     <CheckCheck className="h-3.5 w-3.5" />
                     <span>{t('common.seen')}</span>
                   </Button>
+                  {isAdmin && (
                   <Button
                     type="button"
                     variant="outline"
@@ -490,6 +506,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                     <Trash2 className="h-3.5 w-3.5" />
                     <span>{t('common.clear')}</span>
                   </Button>
+                  )}
                 </div>
                 <Button
                   type="button"

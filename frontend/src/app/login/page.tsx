@@ -68,7 +68,10 @@ export default function LoginPage() {
    */
   const destinationFor = (claims: NonNullable<ReturnType<typeof claimsFromToken>>) => {
     const next = new URLSearchParams(window.location.search).get('next');
-    return !isSuperAdmin(claims) && next?.startsWith('/') && !next.startsWith('/superadmin') ? next : homeRouteFor(claims);
+    // Only an address on this site: `//elsewhere.example` also starts with a slash.
+    const to = next ? new URL(next, window.location.origin) : null;
+    const local = to?.origin === window.location.origin && !to.pathname.startsWith('/superadmin');
+    return !isSuperAdmin(claims) && to && local ? `${to.pathname}${to.search}` : homeRouteFor(claims);
   };
 
   const submit = async (e: React.FormEvent) => {
@@ -83,11 +86,11 @@ export default function LoginPage() {
       if (!claims) throw new Error(t('auth.sessionFailed'));
 
       if (!claims.isActive) {
-        await supabaseBrowser().auth.signOut();
+        await supabaseBrowser().auth.signOut({ scope: 'local' });
         throw new Error(t('auth.accountDeactivated'));
       }
       if (!isSuperAdmin(claims) && !['ACTIVE', 'UNKNOWN'].includes(claims.tenantStatus)) {
-        await supabaseBrowser().auth.signOut();
+        await supabaseBrowser().auth.signOut({ scope: 'local' });
         throw new Error(claims.tenantStatus === 'SUSPENDED' ? t('auth.storeSuspended') : t('auth.storeInactive'));
       }
 

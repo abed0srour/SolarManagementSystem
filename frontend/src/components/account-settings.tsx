@@ -63,6 +63,7 @@ export default function AccountSettings({ onProfileSaved }: { onProfileSaved?: (
   const [passwordNotice, setPasswordNotice] = useState<Notice>(null);
 
   const [newEmail, setNewEmail] = useState('');
+  const [emailPassword, setEmailPassword] = useState('');
   const [savingEmail, setSavingEmail] = useState(false);
   const [emailNotice, setEmailNotice] = useState<Notice>(null);
 
@@ -137,7 +138,7 @@ export default function AccountSettings({ onProfileSaved }: { onProfileSaved?: (
       // Other devices keep working on their old tokens otherwise, which is not
       // what someone changing a password expects.
       setTimeout(async () => {
-        await signOut();
+        await signOut('global');
         router.replace('/login');
       }, 2000);
     } catch (err: any) {
@@ -157,6 +158,10 @@ export default function AccountSettings({ onProfileSaved }: { onProfileSaved?: (
     setSavingEmail(true);
     setEmailNotice(null);
     try {
+      // An unlocked screen is not enough to move the account to another address.
+      const { error: reauthError } = await supabaseBrowser().auth.signInWithPassword({ email, password: emailPassword });
+      if (reauthError) throw new Error(t('auth.currentPasswordIncorrect'));
+
       const { error } = await supabaseBrowser().auth.updateUser(
         { email: target },
         // Without this, Supabase falls back to the project's Site URL, which is
@@ -175,8 +180,9 @@ export default function AccountSettings({ onProfileSaved }: { onProfileSaved?: (
        */
       setEmailNotice({ tone: 'info', text: t('auth.emailChangeConfirmSent', { current: email, next: target }) });
       setNewEmail('');
-    } catch (err) {
-      setEmailNotice({ tone: 'error', text: errMsg(err) });
+      setEmailPassword('');
+    } catch (err: any) {
+      setEmailNotice({ tone: 'error', text: err?.message ?? errMsg(err) });
     } finally {
       setSavingEmail(false);
     }
@@ -308,6 +314,10 @@ export default function AccountSettings({ onProfileSaved }: { onProfileSaved?: (
                   onChange={(e) => setNewEmail(e.target.value)}
                   required
                 />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="email-password">{t('auth.currentPassword')}</Label>
+                <Input id="email-password" type="password" autoComplete="current-password" value={emailPassword} onChange={(e) => setEmailPassword(e.target.value)} required />
               </div>
             </div>
             <Button type="submit" disabled={savingEmail}>

@@ -68,7 +68,7 @@ export default function SettingsPage() {
   const [schedule, setSchedule] = useState<any>({ enabled: true, dayOfWeek: null, hour: 18, minute: 0 });
   const [backupBusy, setBackupBusy] = useState(false);
   const [csvBusy, setCsvBusy] = useState(false);
-  const [csvDaily, setCsvDaily] = useState(true);
+  const [csvDaily, setCsvDaily] = useState(false);
   const [restoreLocalOpen, setRestoreLocalOpen] = useState(false);
   const [restoreUploadOpen, setRestoreUploadOpen] = useState(false);
   const [restoreUndoOpen, setRestoreUndoOpen] = useState(false);
@@ -757,17 +757,6 @@ export default function SettingsPage() {
                         <option key={d} value={d}>{t(`settings.weekday.${d}`)}</option>
                       ))}
                     </Select>
-                  </Field>
-                  <Field label={t('settings.backupTime')}>
-                    <Input
-                      type="time"
-                      disabled={!schedule.enabled}
-                      value={`${String(schedule.hour).padStart(2, '0')}:${String(schedule.minute).padStart(2, '0')}`}
-                      onChange={(e) => {
-                        const [h, m] = e.target.value.split(':').map(Number);
-                        setSchedule({ ...schedule, hour: h || 0, minute: m || 0 });
-                      }}
-                    />
                   </Field>
                 </div>
                 <div className="flex justify-end border-t pt-4">

@@ -49,7 +49,7 @@ export default function SessionGuard() {
       forgetUserData();
       clearSessionStart();
       try {
-        await supabaseBrowser().auth.signOut();
+        await supabaseBrowser().auth.signOut({ scope: 'local' });
       } catch {
         /* Already signed out, or offline — the redirect below still applies. */
       }

@@ -47,7 +47,7 @@ export default function UsersManager() {
     setLoading(true);
     setLoadError(null);
     // The catalog too: without it a new user would be created with no permissions.
-    Promise.all([api.get('/users'), api.get('/users/catalog')])
+    Promise.all([api.get('/users', { params: { pageSize: 200 } }), api.get('/users/catalog')])
       .then(([list, options]) => {
         setUsers(list.data.items ?? []);
         setCatalog(options.data);
@@ -75,6 +75,9 @@ export default function UsersManager() {
       // rather than from an empty grid.
       permissions: (u.effectivePermissions ?? []).filter((p: string) => p !== ADMIN_ONLY),
       isActive: u.isActive,
+      // As loaded, so an edit that leaves access alone does not send it back.
+      loaded: (u.effectivePermissions ?? []).filter((p: string) => p !== ADMIN_ONLY).sort().join(),
+      loadedRole: u.role,
       password: '',
       isNew: false,
     });
@@ -108,7 +111,9 @@ export default function UsersManager() {
         await api.patch(`/users/${editing.id}`, {
           name: form.name.trim(),
           role: form.role,
-          permissions: form.permissions,
+          ...(form.role !== form.loadedRole || [...form.permissions].sort().join() !== form.loaded
+            ? { permissions: form.permissions }
+            : {}),
           isActive: form.isActive,
           ...(form.password ? { password: form.password } : {}),
         });
@@ -305,7 +310,7 @@ export default function UsersManager() {
             <Button variant="outline" onClick={() => setEditing(null)}>
               {t('common.cancel')}
             </Button>
-            <Button onClick={save} disabled={busy || !canSave}>
+            <Button onClick={save} disabled={busy || !canSave || !form.permissions?.length}>
               {t('common.save')}
             </Button>
           </DialogFooter>

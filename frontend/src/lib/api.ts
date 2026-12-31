@@ -61,7 +61,7 @@ async function endSession(reason?: string) {
   forgetUserData();
   clearSessionStart();
   clearOfflineSession();
-  await supabaseBrowser().auth.signOut().catch(() => {});
+  await supabaseBrowser().auth.signOut({ scope: 'local' }).catch(() => {});
   window.location.href = reason ? `/login?reason=${reason}` : '/login';
 }
 

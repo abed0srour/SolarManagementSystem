@@ -363,5 +363,11 @@
   "Each product may only appear once on a purchase order": "يمكن أن يظهر كل منتج مرة واحدة فقط في أمر الشراء",
   "\"{0}\" cannot be returned for more than the {1} paid for each": "لا يمكن إرجاع \"{0}\" بأكثر من {1} المدفوع لكل وحدة",
   "Your role does not allow this (finance.write)": "دورك لا يسمح بهذا (finance.write)",
-  "\"{0}\" is still owed money, so they cannot be archived": "ما زال لـ \"{0}\" مبلغ عليك، لذلك لا يمكن أرشفته"
+  "\"{0}\" is still owed money, so they cannot be archived": "ما زال لـ \"{0}\" مبلغ عليك، لذلك لا يمكن أرشفته",
+  "Unknown setting": "إعداد غير معروف",
+  "The next number cannot go below {0}": "لا يمكن أن يكون الرقم التالي أقل من {0}",
+  "Only the store admin can delete notifications": "يمكن لمدير المتجر فقط حذف الإشعارات",
+  "Restore this store first": "استعد هذا المتجر أولاً",
+  "Choose at least one permission": "اختر صلاحية واحدة على الأقل",
+  "The backup file is too large": "ملف النسخة الاحتياطية كبير جداً"
 }

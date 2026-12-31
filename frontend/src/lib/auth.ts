@@ -43,9 +43,10 @@ export async function getClaims(): Promise<SessionClaims | null> {
   return claimsFromToken(await getToken());
 }
 
-export async function signOut(): Promise<void> {
+/** Signs out this device; `global` ends every session, as after a password change. */
+export async function signOut(scope: 'local' | 'global' = 'local'): Promise<void> {
   forgetUserData();
-  await supabaseBrowser().auth.signOut();
+  await supabaseBrowser().auth.signOut({ scope });
   clearOfflineSession();
   // Leaving the start behind would have the next sign-in inherit this
   // session's clock until the middleware noticed the id no longer matches.

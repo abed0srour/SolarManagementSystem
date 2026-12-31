@@ -1664,7 +1664,10 @@
     "totalUsers": "الحسابات",
     "unlimited": "بلا حد",
     "usage": "الاستخدام",
-    "usersCount": "المستخدمون"
+    "usersCount": "المستخدمون",
+    "suspendConfirm": "هل تريد إيقاف {name}؟ سيتم تسجيل خروج مستخدميه حتى تعيد تفعيله.",
+    "deactivateConfirm": "هل تريد تعطيل {email}؟ سيتم تسجيل خروجه ولن يتمكن من الدخول.",
+    "expiresAt": "آخر يوم للوصول"
   },
   "productHistory": {
     "title": "سجل المنتج",

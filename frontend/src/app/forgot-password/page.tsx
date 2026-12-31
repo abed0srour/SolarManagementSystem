@@ -4,7 +4,8 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { ArrowLeft, MailCheck } from 'lucide-react';
 import BrandMark from '../../components/brand-mark';
-import { supabaseBrowser } from '../../lib/supabase/client';
+import { createClient } from '@supabase/supabase-js';
+import { supabaseConfig } from '../../lib/supabase/config';
 import { Button, buttonVariants } from '../../components/ui/button';
 import { cn } from '../../lib/utils';
 import { Input } from '../../components/ui/input';
@@ -22,7 +23,13 @@ export default function ForgotPasswordPage() {
     e.preventDefault();
     setLoading(true);
     setError(null);
-    const { error: err } = await supabaseBrowser().auth.resetPasswordForEmail(email.trim(), {
+    /*
+     * Not the app's own client: that one ties the emailed link to this browser,
+     * and the mail is often opened on another device.
+     */
+    const [url, key] = supabaseConfig();
+    const mailer = createClient(url, key, { auth: { flowType: 'implicit', persistSession: false, detectSessionInUrl: false } });
+    const { error: err } = await mailer.auth.resetPasswordForEmail(email.trim(), {
       redirectTo: `${window.location.origin}/reset-password`,
     });
     setLoading(false);
@@ -37,6 +44,11 @@ export default function ForgotPasswordPage() {
      */
     if (err && /rate limit|too many/i.test(err.message)) {
       setError(t('auth.tooManyRequests'));
+      return;
+    }
+    // Nothing was sent. An unknown address is not an error here, so this gives none away.
+    if (err && (!err.status || err.status >= 500)) {
+      setError(t('common.error'));
       return;
     }
     setSent(true);

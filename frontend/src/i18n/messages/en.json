@@ -1664,7 +1664,10 @@
     "totalUsers": "Accounts",
     "unlimited": "Unlimited",
     "usage": "Usage",
-    "usersCount": "Users"
+    "usersCount": "Users",
+    "suspendConfirm": "Suspend {name}? Its users are signed out until you activate it again.",
+    "deactivateConfirm": "Deactivate {email}? They are signed out and cannot sign in.",
+    "expiresAt": "Last day of access"
   },
   "productHistory": {
     "title": "Product History",

@@ -23,6 +23,7 @@ export default function ResetPasswordPage() {
   const [phase, setPhase] = useState<Phase>('checking');
   /** What Supabase said went wrong, when it said anything at all. */
   const [reason, setReason] = useState<string | null>(null);
+  const [target, setTarget] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [show, setShow] = useState(false);
@@ -57,52 +58,44 @@ export default function ResetPasswordPage() {
   }, []);
 
   useEffect(() => {
+    // Read before the client touches the address bar.
+    const query = new URLSearchParams(window.location.search);
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    // A refused link must not fall back to whoever is already signed in here.
+    if (['error', 'error_code'].some((k) => query.get(k) ?? hash.get(k))) {
+      setPhase('invalid');
+      return;
+    }
+    const accessToken = hash.get('access_token');
+    const refreshToken = hash.get('refresh_token');
+
     const supabase = supabaseBrowser();
     let cancelled = false;
+    const ready = (address?: string) => {
+      setTarget(address ?? '');
+      setPhase('ready');
+    };
 
-    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
-      if (event === 'PASSWORD_RECOVERY' || event === 'SIGNED_IN') setPhase('ready');
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY') ready(session?.user.email);
     });
 
     void (async () => {
-      /**
-       * Exchange the link's tokens for a session explicitly.
-       *
-       * Relying on the client to notice them was the bug: `createBrowserClient`
-       * defaults to the PKCE flow, which looks for a `?code=` alongside a
-       * verifier saved in the browser that began the request. An invite or
-       * recovery mail is generated on the server for someone who has never
-       * visited, so neither exists, and the `#access_token` it does carry was
-       * left unread -- the page then reported a valid link as expired.
-       *
-       * Handing the tokens to `setSession` skips that detection entirely and
-       * works whichever flow the client is configured for.
-       */
-      const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-      const accessToken = hash.get('access_token');
-      const refreshToken = hash.get('refresh_token');
-
+      // The link's tokens are exchanged explicitly: the client's own detection leaves them unread.
       if (accessToken && refreshToken) {
-        const { error } = await supabase.auth.setSession({
-          access_token: accessToken,
-          refresh_token: refreshToken,
-        });
+        const { data, error } = await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
         if (cancelled) return;
         if (!error) {
-          // Strip the tokens from the address bar once spent, so a reload or a
-          // copied URL cannot replay them.
+          // Strip the tokens from the address bar once spent, so a copied URL cannot replay them.
           window.history.replaceState(null, '', window.location.pathname);
-          setPhase('ready');
+          ready(data.session?.user.email);
           return;
         }
         setReason(error.message);
       }
-
-      // No tokens in the URL: either the client already consumed them, or the
-      // visitor arrived here with a session of their own to change.
-      const { data } = await supabase.auth.getSession();
-      if (cancelled) return;
-      setPhase((current) => (current === 'checking' ? (data.session ? 'ready' : 'invalid') : current));
+      // No link, no form: a session alone does not say its owner asked for this.
+      await supabase.auth.getSession();
+      if (!cancelled) setPhase((current) => (current === 'checking' ? 'invalid' : current));
     })();
 
     return () => {
@@ -148,6 +141,7 @@ export default function ResetPasswordPage() {
           </div>
           <CardDescription>
             {phase === 'invalid' ? t('auth.resetLinkInvalidDescription') : t('auth.resetPasswordDescription')}
+            {phase === 'ready' && target && <span dir="ltr" className="mt-1 block font-medium">{target}</span>}
           </CardDescription>
         </CardHeader>
         <CardContent>
