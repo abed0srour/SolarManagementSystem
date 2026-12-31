@@ -159,6 +159,7 @@
   "Each refund line needs a product or a name": "كل سطر استرجاع يحتاج إلى منتج أو اسم",
   "Return quantity for {0} exceeds invoiced quantity ({1}, already returned {2})": "كمية إرجاع {0} أكبر من الكمية في الفاتورة ({1}، والمرتجع سابقًا {2})",
   "Refund price for {0} exceeds the invoiced price ({1})": "سعر استرجاع {0} أعلى من سعر الفاتورة ({1})",
+  "A different refund was already recorded by this request. Check the refunds list.": "سُجّل من هذا الطلب استرجاع مختلف. راجع قائمة المرتجعات.",
   "More serial numbers than the quantity returned for {0}": "عدد الأرقام التسلسلية أكبر من الكمية المرتجعة لـ {0}",
   "Serial number {0} is listed twice": "الرقم التسلسلي {0} مذكور مرتين",
   "Choose how much of the {0} goes to store credit": "حدّد كم يذهب من {0} إلى رصيد المتجر",

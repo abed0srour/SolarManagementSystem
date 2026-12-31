@@ -30,14 +30,17 @@ function refunds() {
     id: 'i1',
     type: 'SALE',
     clientId: 'c1',
-    items: [{ id: 'l1', productId: 'p1', quantity: 2, unitPrice: 100, parentItemId: null }],
+    total: 200,
+    shippingFee: 0,
+    items: [{ id: 'l1', productId: 'p1', quantity: 2, unitPrice: 100, lineTotal: 200, parentItemId: null }],
   };
-  const prisma = {
+  const prisma: any = {
     salesOrder: { findUnique: async () => order },
-    invoice: { findUnique: async () => invoice },
-    returnItem: { aggregate: async () => ({ _sum: { quantity: null } }) },
+    invoice: { findUnique: async () => invoice, updateMany: async () => ({ count: 1 }) },
+    returnItem: { aggregate: async () => ({ _sum: { quantity: null } }), findMany: async () => [] },
     refund: { create: async ({ data }: any) => ({ id: 'r1', status: 'PENDING', ...data }) },
   };
+  prisma.$transaction = async (fn: any) => fn(prisma);
   const svc = new RefundsService(
     prisma as any,
     { log: jest.fn() } as any,

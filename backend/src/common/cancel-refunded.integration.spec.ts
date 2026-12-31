@@ -168,6 +168,58 @@ run('cancelling an order with refunds', () => {
       expect(await onShelf()).toBe(before);
     }), 60_000);
 
+  /** A confirmed order with one line, discounted on the line or on the whole order. */
+  const sellAt = async (id: string, quantity: number, discount: { line?: number; order?: number; shipping?: number }) => {
+    const lineTotal = quantity * 50 - (discount.line ?? 0);
+    const shipping = discount.shipping ?? 0;
+    const total = lineTotal * (1 - (discount.order ?? 0) / 100) + shipping;
+    await prisma.salesOrder.create({
+      data: {
+        id, number: id, clientId: 'cr-client', warehouseId: 'w1', subtotal: lineTotal, total, createdById: 'u1', shippingFee: shipping,
+        ...(discount.order ? { discountType: 'PERCENT', discountValue: discount.order } : {}),
+      },
+    });
+    await prisma.salesOrderItem.create({
+      data: {
+        salesOrderId: id, productId: 'cr-product', quantity, unitPrice: 50, lineTotal,
+        ...(discount.line ? { discountType: 'FIXED', discountValue: discount.line } : {}),
+      },
+    });
+    await salesOrders.confirm('u1', id);
+    return (await prisma.invoice.findFirst({ where: { salesOrderId: id } }))!.id;
+  };
+
+  it('gives back what was paid for an item after an order discount, not its list price', () =>
+    inStore(async () => {
+      const invoiceId = await sellAt('cr-order-off', 2, { order: 10, shipping: 7 });
+      await expect(raise(invoiceId)).rejects.toThrow('exceeds the invoiced price (45)');
+      expect(Number((await raise(invoiceId, { unitPrice: 45 })).totalAmount)).toBe(45);
+      expect(Number((await raise(invoiceId, { unitPrice: 45 })).totalAmount)).toBe(45);
+    }), 60_000);
+
+  it('gives back exactly the discounted line, to the cent, when returned piece by piece', () =>
+    inStore(async () => {
+      const invoiceId = await sellAt('cr-cents', 3, { line: 50 });
+      const amounts: number[] = [];
+      for (let i = 0; i < 3; i++) amounts.push(Number((await raise(invoiceId, { unitPrice: 33.33 })).totalAmount));
+      expect(amounts).toEqual([33.33, 33.33, 33.34]);
+    }), 60_000);
+
+  it('records a repeated request once, and refuses two at once that return too much', () =>
+    inStore(async () => {
+      const invoiceId = await sellAt('cr-twice', 2, {});
+      const ask = (quantity: number, requestId?: string) =>
+        refunds.create('u1', { invoiceId, requestId, items: [{ productId: 'cr-product', quantity, unitPrice: 50 }] });
+      const requestId = '3b9d5f0e-1c7a-4a53-9a5e-2f1f0c6a9d11';
+      const [first, again] = [await ask(1, requestId), await ask(1, requestId)];
+      expect(again.id).toBe(first.id);
+      expect(await prisma.refund.count({ where: { invoiceId } })).toBe(1);
+
+      const both = await Promise.allSettled([ask(1), ask(1)]);
+      expect(both.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      expect(await prisma.refund.count({ where: { invoiceId } })).toBe(2);
+    }), 60_000);
+
   it('will not complete a refund once the order is cancelled', () =>
     inStore(async () => {
       const invoiceId = await sell('cr-late');

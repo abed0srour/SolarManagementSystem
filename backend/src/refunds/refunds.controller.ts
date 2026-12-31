@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, ForbiddenException, Get, Param, Post, Query } from '@nestjs/common';
 import { Type } from 'class-transformer';
-import { IsArray, IsIn, IsInt, IsNumber, IsOptional, IsString, Min, ValidateNested } from 'class-validator';
+import { IsArray, IsIn, IsInt, IsNumber, IsOptional, IsString, Min, ValidateNested, IsUUID } from 'class-validator';
 import { canDecideRefunds, RefundsService } from './refunds.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
 import { ItemCondition, RefundMethod, RefundReason } from '@prisma/client';
@@ -33,6 +33,11 @@ class ReturnItemDto {
 }
 
 export class RefundFromOrderDto {
+  /** Made by the screen, so that a repeated request is recorded once. */
+  @IsOptional()
+  @IsUUID()
+  requestId?: string;
+
   @IsString()
   salesOrderId: string;
 
@@ -61,6 +66,10 @@ export class RefundFromOrderDto {
 }
 
 export class RefundDto {
+  @IsOptional()
+  @IsUUID()
+  requestId?: string;
+
   @IsString()
   invoiceId: string;
 

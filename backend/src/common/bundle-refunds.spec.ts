@@ -8,10 +8,11 @@ function setup({ returnedBefore = 0, units = [] as { productId: string }[] } = {
     clientId: 'c1',
     salesOrderId: 'so1',
     total: 1000,
+    shippingFee: 0,
     refunds: [],
     payments: [],
     items: [
-      { id: 'b', productId: null, description: 'Solar kit', quantity: 2, unitPrice: 500, isComposite: true, parentItemId: null },
+      { id: 'b', productId: null, description: 'Solar kit', quantity: 2, unitPrice: 500, lineTotal: 1000, isComposite: true, parentItemId: null },
       { id: 'b1', productId: 'inverter', description: 'Inverter', quantity: 1, unitPrice: 300, parentItemId: 'b', product: { costPrice: 200 } },
       { id: 'b2', productId: 'panel', description: 'Panel', quantity: 4, unitPrice: 50, parentItemId: 'b', product: { costPrice: 30 } },
     ],
@@ -19,7 +20,7 @@ function setup({ returnedBefore = 0, units = [] as { productId: string }[] } = {
   let saved: any;
   const prisma: any = {
     invoice: { findUnique: async () => invoice, updateMany: async () => ({ count: 1 }) },
-    returnItem: { aggregate: async () => ({ _sum: { quantity: returnedBefore } }) },
+    returnItem: { aggregate: async () => ({ _sum: { quantity: returnedBefore } }), findMany: async () => [] },
     salesOrder: { updateMany: async () => ({ count: 1 }) },
     productUnit: { findMany: async () => units, updateMany: jest.fn(async () => ({ count: units.length })) },
     refund: {

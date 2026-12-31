@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
@@ -10,6 +10,35 @@ import { refundSplit } from '../common/refund-cash';
 import { moveStoreCredit } from '../common/store-credit';
 import { bundleLines, bundleParts, withPieceQuantities } from '../common/composite-items';
 import type { RefundDto, RefundFromOrderDto } from './refunds.controller';
+
+/** What a request asks to return, to tell a repeat from a different request. */
+const asked = (items: { productId?: string | null; description?: string | null; quantity: number }[]) => {
+  const byItem = new Map<string, number>();
+  for (const i of items) {
+    const key = i.productId ?? `custom:${i.description}`;
+    byItem.set(key, (byItem.get(key) ?? 0) + i.quantity);
+  }
+  return JSON.stringify([...byItem].sort());
+};
+
+/**
+ * The part of each line's price that was really paid: an order discount comes off,
+ * shipping does not count, and a deposit invoiced earlier is still money paid.
+ */
+const paidShare = (invoice: {
+  total: unknown;
+  shippingFee: unknown;
+  items: { lineTotal: unknown; parentItemId?: string | null }[];
+}) => {
+  let lines = 0;
+  let deposits = 0;
+  for (const i of invoice.items.filter((x) => !x.parentItemId)) {
+    const value = Number(i.lineTotal);
+    if (value > 0) lines += value;
+    else deposits -= value;
+  }
+  return lines ? Math.max(0, Number(invoice.total) - Number(invoice.shippingFee) + deposits) / lines : 1;
+};
 
 /** Roles that may say yes or no to a refund, or take one off the books. */
 export const canDecideRefunds = (role: string) => role === 'ADMIN' || role === 'MANAGER';
@@ -93,8 +122,9 @@ export class RefundsService {
 
     const invoiceId = so.invoices[0]?.id ?? (await this.salesOrders.ensureInvoice(userId, so.id));
     const refund = await this.create(userId, { ...dto, invoiceId });
-    if (!canDecideRefunds(role)) return refund;
-    await this.approve(userId, refund.id);
+    // A repeated request carries on from wherever the first one stopped.
+    if (!canDecideRefunds(role) || !['PENDING', 'APPROVED'].includes(refund.status)) return refund;
+    if (refund.status === 'PENDING') await this.approve(userId, refund.id);
     return this.complete(userId, refund.id, so.warehouseId);
   }
 
@@ -144,7 +174,27 @@ export class RefundsService {
   }
 
   async create(userId: string, dto: RefundDto) {
-    const invoice = await this.prisma.invoice.findUnique({ relationLoadStrategy: 'join',
+    const { refund, created } = await this.prisma.$transaction((tx) => this.createIn(tx, userId, dto), { timeout: 20_000 });
+    if (created) {
+      await this.audit.log(userId, 'CREATE', 'Refund', refund.id, { number: refund.number, totalAmount: Number(refund.totalAmount) });
+    }
+    return refund;
+  }
+
+  /** Check and save together: another refund on this sale waits until this one is saved. */
+  private async createIn(tx: Prisma.TransactionClient, userId: string, dto: RefundDto) {
+    await tx.invoice.updateMany({ where: { id: dto.invoiceId }, data: { paidAmount: { increment: 0 } } });
+    if (dto.requestId) {
+      const existing = await tx.refund.findUnique({ where: { id: dto.requestId }, include: { items: true } });
+      if (existing) {
+        if (existing.invoiceId !== dto.invoiceId || asked(existing.items) !== asked(dto.items)) {
+          throw new ConflictException('A different refund was already recorded by this request. Check the refunds list.');
+        }
+        return { refund: existing, created: false };
+      }
+    }
+
+    const invoice = await tx.invoice.findUnique({ relationLoadStrategy: 'join',
       where: { id: dto.invoiceId },
       include: {
         items: { include: { product: { select: { isService: true, costPrice: true } } } },
@@ -158,6 +208,9 @@ export class RefundsService {
     // Validate quantities against what was invoiced (minus already returned)
     const inThisRefund = new Map<string, number>();
     const namedSerials = new Set<string>();
+    // What is refunded for each item: never more than was paid for it.
+    const money = new Map<string, { match: Prisma.ReturnItemWhereInput; paid: number; quantity: number; asked: number }>();
+    const share = paidShare(invoice);
     // What one bundle on each bundle line of this refund costs.
     const bundleCosts = new Map<any, number>();
     for (const item of dto.items) {
@@ -169,7 +222,7 @@ export class RefundsService {
       const lines = invoicedLines(invoice.items, item.productId, item.description);
       const isBundle = !item.productId && lines.some((i) => i.isComposite);
       const invoicedQty = lines.reduce((s, i) => s + i.quantity, 0);
-      const previouslyReturned = await this.prisma.returnItem.aggregate({
+      const previouslyReturned = await tx.returnItem.aggregate({
         where: {
           ...match,
           refund: counted(dto.invoiceId),
@@ -186,10 +239,18 @@ export class RefundsService {
           `Return quantity for ${label} exceeds invoiced quantity (${invoicedQty}, already returned ${alreadyReturned})`,
         );
       }
-      const invoicedPrice = Math.max(0, ...lines.map((i) => Number(i.unitPrice)));
+      const invoicedPrice = Math.max(0, ...lines.map((i) => round2((Number(i.lineTotal) / Number(i.quantity)) * share)));
       if (round2(item.unitPrice) > invoicedPrice) {
         throw new BadRequestException(`Refund price for ${label} exceeds the invoiced price (${invoicedPrice})`);
       }
+      const sum = money.get(key) ?? {
+        match,
+        paid: round2(lines.reduce((s, i) => s + Number(i.lineTotal), 0) * share),
+        quantity: invoicedQty - alreadyReturned,
+        asked: 0,
+      };
+      sum.asked += item.quantity * item.unitPrice;
+      money.set(key, sum);
 
       const parts = isBundle
         ? bundleParts(invoice.items, item.description!, requested - item.quantity + alreadyReturned, item.quantity)
@@ -209,7 +270,7 @@ export class RefundsService {
           namedSerials.add(serial);
         }
         if (parts) {
-          const units = await this.prisma.productUnit.findMany({
+          const units = await tx.productUnit.findMany({
             where: soldOnSale(invoice.id, invoice.salesOrderId, { in: [...parts.keys()] }, serials),
             select: { productId: true },
           });
@@ -222,21 +283,32 @@ export class RefundsService {
           continue;
         }
         if (!item.productId) throw new BadRequestException(NOT_SOLD_HERE);
-        const sold = await this.prisma.productUnit.count({
+        const sold = await tx.productUnit.count({
           where: soldOnSale(invoice.id, invoice.salesOrderId, item.productId, serials),
         });
         if (sold !== serials.length) throw new BadRequestException(NOT_SOLD_HERE);
       }
     }
 
-    const totalAmount = round2(dto.items.reduce((s, i) => s + i.quantity * i.unitPrice, 0));
+    let totalAmount = 0;
+    for (const [key, sum] of money) {
+      const before = await tx.returnItem.findMany({
+        where: { ...sum.match, refund: counted(dto.invoiceId) },
+        select: { quantity: true, unitPrice: true },
+      });
+      const left = Math.max(0, round2(sum.paid - before.reduce((s, i) => s + i.quantity * Number(i.unitPrice), 0)));
+      // The return that completes an item takes what rounding left over.
+      const last = inThisRefund.get(key) === sum.quantity && left - sum.asked <= 0.01 * (sum.quantity + 1);
+      totalAmount = round2(totalAmount + (last ? left : Math.min(left, round2(sum.asked))));
+    }
     const split = dto.method === 'SPLIT' ? round2(dto.creditAmount ?? 0) : 0;
     if (dto.method === 'SPLIT' && !(split > 0 && split < totalAmount)) {
       throw new BadRequestException(`Choose how much of the ${totalAmount.toFixed(2)} goes to store credit`);
     }
-    const number = await this.numbering.next('REFUND');
-    const refund = await this.prisma.refund.create({
+    const number = await this.numbering.next('REFUND', tx);
+    const refund = await tx.refund.create({
       data: {
+        id: dto.requestId,
         number,
         invoiceId: dto.invoiceId,
         clientId: invoice.clientId,
@@ -265,8 +337,7 @@ export class RefundsService {
       },
       include: { items: true },
     });
-    await this.audit.log(userId, 'CREATE', 'Refund', refund.id, { number, totalAmount });
-    return refund;
+    return { refund, created: true };
   }
 
   /** The invoice and what has moved on it, as `refundSplit` wants them. */

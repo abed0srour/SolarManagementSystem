@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { Undo2, CheckSquare, ListPlus, Plus, Trash2 } from 'lucide-react';
 import { api, errMsg, fmtMoney } from '../../../../../lib/api';
+import { sendOnce } from '../../../../../lib/pay-once';
 import StatusChip from '../../../../../components/status-chip';
 import SerialPicker from '../../../../../components/serial-picker';
 import Field from '../../../../../components/form-field';
@@ -28,6 +29,13 @@ interface RefundLine {
 /** What a line is matched by: its product, or for a custom item its name. */
 const lineKey = (i: any): string => i.productId ?? `custom:${i.description}`;
 const lineName = (i: any): string => i.product?.name ?? i.description;
+const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+/** The part of each line's price that was really paid, as the server works it out. */
+const paidShare = (order: any) => {
+  const lines = order.items.filter((i: any) => !i.parentItemId).reduce((s: number, i: any) => s + Number(i.lineTotal), 0);
+  return lines ? Math.max(0, Number(order.total) - Number(order.shippingFee)) / lines : 1;
+};
 
 export default function OrderRefundPage() {
   const t = useTranslations();
@@ -39,6 +47,7 @@ export default function OrderRefundPage() {
   const [wholeCond, setWholeCond] = useState<Record<string, string>>({});
   const [soldSerials, setSoldSerials] = useState<Record<string, string[]>>({});
   const [refunded, setRefunded] = useState<Record<string, number>>({});
+  const [refundedValue, setRefundedValue] = useState<Record<string, number>>({});
   const [form, setForm] = useState<any>({ reason: 'OTHER', method: 'CASH', notes: '' });
   const [busy, setBusy] = useState(false);
 
@@ -61,12 +70,17 @@ export default function OrderRefundPage() {
       for (const u of units.data.items ?? []) (grouped[u.productId] ??= []).push(u.serialNumber);
       // Quantities already refunded on this order (any non-rejected refund)
       const done: Record<string, number> = {};
+      const value: Record<string, number> = {};
       for (const ref of rf.data.items ?? []) {
         if (ref.status === 'REJECTED') continue;
-        for (const it of ref.items ?? []) done[lineKey(it)] = (done[lineKey(it)] ?? 0) + it.quantity;
+        for (const it of ref.items ?? []) {
+          done[lineKey(it)] = (done[lineKey(it)] ?? 0) + it.quantity;
+          value[lineKey(it)] = (value[lineKey(it)] ?? 0) + it.quantity * Number(it.unitPrice);
+        }
       }
       setSoldSerials(grouped);
       setRefunded(done);
+      setRefundedValue(value);
       setWholeCond(Object.fromEntries(order.items.map((i: any) => [lineKey(i), 'RESELLABLE'])));
       setSo(order);
     })().catch(setLoadError);
@@ -110,6 +124,10 @@ export default function OrderRefundPage() {
     consumed[lineKey(i)] = (consumed[lineKey(i)] ?? 0) - used;
     return { ...i, left: i.quantity - used };
   });
+  // What one unit cost the client, after the line's and the order's discounts.
+  const share = paidShare(so);
+  const paidPrice = (i: any) => round2((Number(i.lineTotal) / Number(i.quantity)) * share);
+
   // One entry per product, for the picker.
   const products: any[] = so.items.filter((i: any) => itemByProduct(lineKey(i)) === i);
   const refundableQty = (productId: string) =>
@@ -150,7 +168,7 @@ export default function OrderRefundPage() {
           productId: (i.productId ?? undefined) as string | undefined,
           description: (i.productId ? undefined : i.description) as string | undefined,
           quantity,
-          unitPrice: Number(i.unitPrice),
+          unitPrice: paidPrice(i),
           condition,
           serialNumbers: picked.length ? picked : undefined,
         }];
@@ -189,7 +207,23 @@ export default function OrderRefundPage() {
       : lines.flatMap((l) => allocate(l.productId, Number(l.qty) || 0, l.condition, l.serials));
   const buildItems = () => picked.map(({ lineId, ...item }) => item);
 
-  const refundTotal = buildItems().reduce((s: number, i: any) => s + i.quantity * i.unitPrice, 0);
+  /** What these lines give back: the return that completes an item takes what rounding left over. */
+  const valueOf = (items: any[]) =>
+    round2(
+      [...new Set(items.map(lineKey))].reduce((total, key) => {
+        const mine = items.filter((i) => lineKey(i) === key);
+        const asked = mine.reduce((s, i) => s + i.quantity * i.unitPrice, 0);
+        const returned = mine.reduce((s, i) => s + i.quantity, 0);
+        const lineSum = so.items
+          .filter((i: any) => !i.parentItemId && lineKey(i) === key)
+          .reduce((s: number, i: any) => s + Number(i.lineTotal), 0);
+        const left = Math.max(0, round2(round2(lineSum * share) - (refundedValue[key] ?? 0)));
+        const last = returned === refundableQty(key) && left - asked <= 0.01 * (returned + 1);
+        return total + (last ? left : Math.min(left, round2(asked)));
+      }, 0),
+    );
+
+  const refundTotal = valueOf(buildItems());
 
   // The effect above runs before the lines are worked out, so it is told the total here.
   if (previewTotal !== refundTotal) setPreviewTotal(refundTotal);
@@ -199,14 +233,18 @@ export default function OrderRefundPage() {
   const submit = async () => {
     setBusy(true);
     try {
-      const { data } = await api.post('/refunds/from-order', {
-        salesOrderId: so.id,
-        reason: form.reason,
-        method: form.method,
-        creditAmount: form.method === 'SPLIT' ? Number(form.creditAmount) || 0 : undefined,
-        notes: form.notes || undefined,
-        items: buildItems(),
-      });
+      // The same id goes again if the reply was lost, so the refund is recorded once.
+      const { data } = await sendOnce(`refund:${so.id}`, (requestId) =>
+        api.post('/refunds/from-order', {
+          requestId,
+          salesOrderId: so.id,
+          reason: form.reason,
+          method: form.method,
+          creditAmount: form.method === 'SPLIT' ? Number(form.creditAmount) || 0 : undefined,
+          notes: form.notes || undefined,
+          items: buildItems(),
+        }),
+      );
       toast.success(t(data?.status === 'PENDING' ? 'refunds.sentForApproval' : 'common.saved'));
       router.push('/refunds');
     } catch (e) {
@@ -303,7 +341,7 @@ export default function OrderRefundPage() {
                         {qty}
                         {qty < i.quantity && <span className="text-xs text-muted-foreground"> / {i.quantity}</span>}
                       </TableCell>
-                      <TableCell className="text-end tabular-nums">{fmtMoney(i.unitPrice)}</TableCell>
+                      <TableCell className="text-end tabular-nums">{fmtMoney(paidPrice(i))}</TableCell>
                       <TableCell>
                         <Select value={wholeCond[lineKey(i)] ?? 'RESELLABLE'} onChange={(e) => setWholeCond({ ...wholeCond, [lineKey(i)]: e.target.value })}>
                           <option value="RESELLABLE">{t('refunds.RESELLABLE')}</option>
@@ -313,7 +351,7 @@ export default function OrderRefundPage() {
                       <TableCell className="whitespace-normal font-mono text-xs" dir="ltr">
                         {serials?.join(', ') || '—'}
                       </TableCell>
-                      <TableCell className="text-end tabular-nums font-medium">{fmtMoney(qty * Number(i.unitPrice))}</TableCell>
+                      <TableCell className="text-end tabular-nums font-medium">{fmtMoney(valueOf(picked.filter((p) => p.lineId === i.id).map(({ lineId, ...item }) => item)))}</TableCell>
                     </TableRow>
                   );
                 })}
@@ -415,7 +453,7 @@ export default function OrderRefundPage() {
                           )}
                         </TableCell>
                         <TableCell className="text-end tabular-nums font-medium">
-                          {fmtMoney(allocate(l.productId, Number(l.qty) || 0, l.condition, []).reduce((s, p) => s + p.quantity * p.unitPrice, 0))}
+                          {fmtMoney(valueOf(allocate(l.productId, Number(l.qty) || 0, l.condition, [])))}
                         </TableCell>
                         <TableCell>
                           <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive" onClick={() => setLines(lines.filter((_, j) => j !== idx))}>
