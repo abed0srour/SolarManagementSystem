@@ -100,7 +100,7 @@ interface Props {
    * columns already get every row.
    */
   onData?: (rows: any[]) => void;
-  /** Enable or disable batch delete feature. Defaults to true. */
+  /** Offer deleting several rows at once. Only for lists whose records can be deleted or archived. */
   canBatchDelete?: boolean;
   /** Custom batch delete handler */
   onBatchDelete?: (selectedIds: string[], selectedRows: any[]) => Promise<void>;
@@ -108,7 +108,7 @@ interface Props {
 
 export default function DataTable({
   endpoint, columns, searchable = true, extraParams, toolbar, filters, onRowClick, onData, refreshKey, initialSearch,
-  archived = false, onArchivedChange, canBatchDelete = true, onBatchDelete,
+  archived = false, onArchivedChange, canBatchDelete = false, onBatchDelete,
 }: Props) {
   const t = useTranslations();
   /*
@@ -181,6 +181,15 @@ export default function DataTable({
     }
     setPage(1);
   }, [archived]);
+
+  // A new filter can have fewer pages than the one being looked at.
+  const filterKey = JSON.stringify(extraParams);
+  const lastFilter = useRef(filterKey);
+  useEffect(() => {
+    if (lastFilter.current === filterKey) return;
+    lastFilter.current = filterKey;
+    setPage(1);
+  }, [filterKey]);
 
   /** Resource name, e.g. `/purchase-orders` -> `purchase-orders`. */
   const resource = endpoint.replace(/^\/+/, '');

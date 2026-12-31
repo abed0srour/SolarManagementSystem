@@ -1,5 +1,5 @@
 'use client';
-import { ReactNode, createContext, useContext } from 'react';
+import { ReactNode, createContext, useContext, useEffect, useId, useRef } from 'react';
 import { Label } from './ui/label';
 import { cn } from '../lib/utils';
 
@@ -29,6 +29,20 @@ export function AlignedFieldGrid({ className, children }: { className?: string; 
   );
 }
 
+/** Ties the label to the first box under it, whatever component drew that box. */
+function useLinkedLabel() {
+  const box = useRef<HTMLDivElement>(null);
+  const id = useId();
+  useEffect(() => {
+    const label = box.current?.querySelector(':scope > label');
+    const control = box.current?.querySelector('input, select, textarea');
+    if (!label || !control) return;
+    if (!control.id) control.id = id;
+    label.setAttribute('for', control.id);
+  });
+  return box;
+}
+
 /**
  * A labelled form control.
  *
@@ -50,10 +64,11 @@ export default function Field({
   hint?: ReactNode;
 }) {
   const aligned = useContext(AlignedRows);
+  const box = useLinkedLabel();
 
   if (aligned) {
     return (
-      <div className={cn('row-span-3 grid grid-rows-subgrid gap-1.5', className)}>
+      <div ref={box} className={cn('row-span-3 grid grid-rows-subgrid gap-1.5', className)}>
         {/* Anchored to the bottom of their tracks so a short label stays next
             to its control when a neighbour's label wraps, and a short control
             stays on the baseline when a neighbour is a textarea. */}
@@ -65,7 +80,7 @@ export default function Field({
   }
 
   return (
-    <div className={cn('flex flex-col justify-end gap-1.5', className)}>
+    <div ref={box} className={cn('flex flex-col justify-end gap-1.5', className)}>
       <Label className="leading-snug">{label}</Label>
       {children}
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}

@@ -1,4 +1,5 @@
 'use client';
+import { parseBulkPrices } from '../../../lib/bulk-price';
 import { Package as PageIcon, RotateCcw } from 'lucide-react';
 import PageHeader from '../../../components/page-header';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -147,17 +148,12 @@ export default function ProductsPage() {
     }
   };
 
+  // Shown before anything is saved, so a misread price is seen first.
+  const bulkRows = useMemo(() => parseBulkPrices(bulkCsv), [bulkCsv]);
+
   const runBulk = async () => {
     try {
-      const rows = bulkCsv
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .filter(Boolean)
-        .filter((l) => !/^sku[,;]/i.test(l))
-        .map((l) => {
-          const [sku, cost, sale] = l.split(/[,;]/).map((x) => x.trim());
-          return { sku, costPrice: cost ? Number(cost) : undefined, salePrice: sale ? Number(sale) : undefined };
-        });
+      const rows = bulkRows.map(({ sku, costPrice, salePrice }) => ({ sku, costPrice, salePrice }));
       const { data } = await api.post('/products/bulk-price', { rows, reason: 'Bulk price import' });
       const updated = data.results.filter((r: any) => r.status === 'updated').length;
       const unchanged = data.results.filter((r: any) => r.status === 'unchanged').length;
@@ -184,7 +180,7 @@ export default function ProductsPage() {
   // Total stock on hand for selected product
   const selectedTotalStock = useMemo(() => {
     if (!selectedProduct?.stockLevels) return 0;
-    return selectedProduct.stockLevels.reduce((s: number, l: any) => s + (l.quantity ?? 0), 0);
+    return selectedProduct.stockLevels.reduce((s: number, l: any) => s + Number(l.quantity ?? 0), 0);
   }, [selectedProduct]);
 
   /** Warehouses actually holding a unit of the selected product. */
@@ -198,6 +194,7 @@ export default function ProductsPage() {
       <PageHeader icon={PageIcon} title={t('products.title')} subtitle={t('subtitles.products')} />
       <DataTable
         endpoint="/products"
+        canBatchDelete
         archived={archived}
         onArchivedChange={setArchived}
         refreshKey={refreshKey}
@@ -887,9 +884,32 @@ export default function ProductsPage() {
           </DialogHeader>
           <p className="text-sm text-muted-foreground">{t('products.bulkPricesHint')}</p>
           <Textarea rows={8} dir="ltr" placeholder={'PAN-550,95,120\nINV-5K,,780'} value={bulkCsv} onChange={(e) => setBulkCsv(e.target.value)} />
+          {bulkRows.length > 0 && (
+            <div className="max-h-48 overflow-y-auto rounded-md border">
+              <table className="w-full text-xs">
+                <thead className="bg-muted/50 text-muted-foreground">
+                  <tr>
+                    <th className="px-2 py-1 text-start">{t('products.sku')}</th>
+                    <th className="px-2 py-1 text-end">{t('products.costPrice')}</th>
+                    <th className="px-2 py-1 text-end">{t('products.salePrice')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {bulkRows.map((r, i) => (
+                    <tr key={i} className={r.bad ? 'bg-destructive/10 text-destructive' : ''}>
+                      <td className="px-2 py-1 font-mono" dir="ltr">{r.sku}</td>
+                      <td className="px-2 py-1 text-end tabular-nums">{r.costPrice ?? '—'}</td>
+                      <td className="px-2 py-1 text-end tabular-nums">{r.salePrice ?? '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {bulkRows.some((r) => r.bad) && <p className="text-xs text-destructive">{t('products.bulkPricesBad')}</p>}
           <DialogFooter>
             <Button variant="outline" onClick={() => setBulkOpen(false)}>{t('common.cancel')}</Button>
-            <Button onClick={runBulk} disabled={!bulkCsv.trim()}>{t('products.apply')}</Button>
+            <Button onClick={runBulk} disabled={!bulkRows.length || bulkRows.some((r) => r.bad)}>{t('products.apply')}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -90,7 +90,7 @@ export function EntityPicker({ endpoint, value, onChange, getLabel, getSub, plac
 }
 
 const productStock = (p: any) =>
-  Array.isArray(p.stockLevels) ? p.stockLevels.reduce((s: number, l: any) => s + (l.quantity ?? 0), 0) : null;
+  Array.isArray(p.stockLevels) ? p.stockLevels.reduce((s: number, l: any) => s + Number(l.quantity ?? 0), 0) : null;
 
 export const ClientPicker = (p: Omit<Props, 'endpoint' | 'getLabel'>) => (
   <EntityPicker endpoint="/clients" getLabel={(c) => c.name} getSub={(c) => c.phone ?? c.email ?? null} {...p} />

@@ -351,5 +351,17 @@
   "A refund has already given this money back, so the payment cannot be deleted": "أُعيد هذا المبلغ في عملية استرداد، لذلك لا يمكن حذف الدفعة",
   "A product that is kept in stock is sold with a sales order, not a manual invoice": "المنتج المخزني يُباع بطلب بيع وليس بفاتورة يدوية",
   "This order has no invoice yet": "لا توجد فاتورة لهذا الطلب بعد",
-  "The customer has already paid {0} on this order, so its total cannot go below that": "دفع العميل {0} على هذا الطلب، فلا يمكن أن يقل مجموعه عن ذلك"
+  "The customer has already paid {0} on this order, so its total cannot go below that": "دفع العميل {0} على هذا الطلب، فلا يمكن أن يقل مجموعه عن ذلك",
+  "\"{0}\" still owes money, so they cannot be archived": "\"{0}\" ما زال عليه مبلغ، لذلك لا يمكن أرشفته",
+  "\"{0}\" still has store credit, so they cannot be archived": "\"{0}\" ما زال له رصيد في المتجر، لذلك لا يمكن أرشفته",
+  "These units have serial numbers. Use write-off and select them": "هذه الوحدات لها أرقام تسلسلية. استخدم الشطب واخترها",
+  "Some serial numbers are not in stock in that warehouse": "بعض الأرقام التسلسلية غير موجودة في ذلك المستودع",
+  "Select one serial number for each unit moved": "اختر رقماً تسلسلياً لكل وحدة منقولة",
+  "This variant still has stock, so it cannot be removed": "ما زال لهذا النوع مخزون، لذلك لا يمكن إزالته",
+  "\"{0}\" still has stock, so it cannot be archived": "\"{0}\" ما زال له مخزون، لذلك لا يمكن أرشفته",
+  "Purchase orders are in USD only": "أوامر الشراء بالدولار الأمريكي فقط",
+  "Each product may only appear once on a purchase order": "يمكن أن يظهر كل منتج مرة واحدة فقط في أمر الشراء",
+  "\"{0}\" cannot be returned for more than the {1} paid for each": "لا يمكن إرجاع \"{0}\" بأكثر من {1} المدفوع لكل وحدة",
+  "Your role does not allow this (finance.write)": "دورك لا يسمح بهذا (finance.write)",
+  "\"{0}\" is still owed money, so they cannot be archived": "ما زال لـ \"{0}\" مبلغ عليك، لذلك لا يمكن أرشفته"
 }

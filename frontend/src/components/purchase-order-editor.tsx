@@ -97,6 +97,11 @@ export default function PurchaseOrderEditor({ editing }: { editing: any | null }
       return false;
     }
     const activeLines = lines.filter((l) => l.product);
+    const twice = activeLines.find((l, i) => activeLines.findIndex((o) => o.product.id === l.product.id) !== i);
+    if (twice) {
+      toast.error(t('orders.productTwice', { product: twice.product.name }));
+      return false;
+    }
     if (activeLines.length === 0) {
       toast.error(t('orders.addAtLeastOneProduct'));
       return false;
@@ -125,8 +130,6 @@ export default function PurchaseOrderEditor({ editing }: { editing: any | null }
         supplierId: form.supplier?.id,
         warehouseId: effectiveWarehouse?.id,
         expectedDelivery: form.expectedDelivery || empty,
-        currency: form.currency || 'USD',
-        exchangeRate: form.exchangeRate === '' ? 1 : Number(form.exchangeRate) || 1,
         notes: form.notes || empty,
         hasDeliveryCost: form.hasDeliveryCost,
         deliveryCost: form.hasDeliveryCost ? Number(form.deliveryCost) || 0 : 0,
@@ -193,12 +196,6 @@ export default function PurchaseOrderEditor({ editing }: { editing: any | null }
           </Field>
           <Field label={t('orders.expectedDelivery')}>
             <Input type="date" disabled={!editable} value={form.expectedDelivery ?? ''} onChange={(e) => setForm({ ...form, expectedDelivery: e.target.value })} />
-          </Field>
-          <Field label={t('common.currency')}>
-            <Input disabled={!editable} placeholder="USD" value={form.currency ?? 'USD'} onChange={(e) => setForm({ ...form, currency: e.target.value })} />
-          </Field>
-          <Field label={t('orders.exchangeRate')}>
-            <Input type="number" min={0} step="0.000001" placeholder="1.00" disabled={!editable} value={form.exchangeRate ?? ''} onChange={(e) => setForm({ ...form, exchangeRate: e.target.value })} />
           </Field>
           <Field label={t('common.notes')}>
             <Input disabled={!editable} placeholder={t('quotations.notesPlaceholder')} value={form.notes ?? ''} onChange={(e) => setForm({ ...form, notes: e.target.value })} />

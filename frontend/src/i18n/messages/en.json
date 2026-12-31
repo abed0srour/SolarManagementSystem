@@ -173,7 +173,11 @@
       "HAS_SUBCATEGORIES": "This category still has sub-categories. Delete or move them first.",
       "HAS_PRODUCTS": "This sub-category still has products. Move them to another sub-category first.",
       "HAS_SALES_ORDER": "This quotation was converted into a sales order, so it must stay.",
-      "NOT_CANCELLED": "Only a cancelled order can be deleted. Cancel it first — that is what puts the stock back."
+      "NOT_CANCELLED": "Only a cancelled order can be deleted. Cancel it first — that is what puts the stock back.",
+      "HAS_STOCK": "It still has stock. Sell, return or write off the stock first.",
+      "HAS_DEBT": "This client still owes money. Collect it first.",
+      "HAS_CREDIT": "This client still has store credit. Use or pay it out first.",
+      "HAS_BALANCE": "You still owe this supplier money. Pay it first."
     },
     "cancel": "Cancel",
     "clear": "Clear",
@@ -452,7 +456,9 @@
     "viewDetails": "View Details",
     "sectionImage": "Product Image",
     "variants": "Variants",
-    "manageVariants": "Manage Variants"
+    "manageVariants": "Manage Variants",
+    "bulkPricesBad": "Fix the highlighted lines. Prices must be zero or more, like 1200 or 12.50.",
+    "removeVariantConfirm": "Remove this variant from the product?"
   },
   "clients": {
     "creditHistory": "Store credit history",
@@ -693,7 +699,8 @@
     "addToTab": "Add to tab",
     "closeAndBill": "Close and bill",
     "stopOpenInvoice": "Stop keeping open",
-    "runningTotal": "{count} item{count, plural, one {} other {s}} so far"
+    "runningTotal": "{count} item{count, plural, one {} other {s}} so far",
+    "productTwice": "{product} is on two lines. Keep one."
   },
   "invoices": {
     "title": "Invoices",

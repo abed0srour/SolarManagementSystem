@@ -87,6 +87,7 @@ export default function QuotationsPage() {
       <PageHeader icon={PageIcon} title={t('quotations.title')} subtitle={t('subtitles.quotations')} />
       <DataTable
         endpoint="/quotations"
+        canBatchDelete
         refreshKey={refreshKey}
         archived={archived}
         onArchivedChange={setArchived}

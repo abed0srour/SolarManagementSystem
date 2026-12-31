@@ -119,6 +119,7 @@ export default function ClientsPage() {
       <PageHeader icon={PageIcon} title={t('clients.title')} subtitle={t('subtitles.clients')} />
       <DataTable
         endpoint="/clients"
+        canBatchDelete
         onRowClick={(r) => router.push(`/clients/${r.id}`)}
         archived={archived}
         onArchivedChange={setArchived}

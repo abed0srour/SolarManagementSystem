@@ -48,7 +48,12 @@ export default function PurchaseOrderReturnPage() {
     setLoadError(null);
     api
       .get(`/purchase-returns/returnable/${params.id}`)
-      .then((r) => setPo(r.data))
+      .then((r) => {
+        setPo(r.data);
+        // Money comes back by default only from an order that was paid in full.
+        const owed = Number(r.data.total) - Number(r.data.returnedAmount ?? 0) - Number(r.data.paidAmount ?? 0);
+        if (owed > 0.01) setForm((f: any) => ({ ...f, refundMethod: 'CREDIT_NOTE' }));
+      })
       .catch((e) => {
         setLoadError(e);
         toast.error(errMsg(e));

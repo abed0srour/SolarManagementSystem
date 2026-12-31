@@ -57,6 +57,8 @@ export default function SerialsPage() {
     });
   };
 
+  const [tab, setTab] = useState('units');
+
   const save = async () => {
     setBusy(true);
     try {
@@ -82,7 +84,7 @@ export default function SerialsPage() {
   return (
     <div className="space-y-4">
       <PageHeader icon={PageIcon} title={t('serials.title')} subtitle={t('subtitles.serials')} />
-      <Tabs defaultValue="units">
+      <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="w-full sm:w-auto flex flex-wrap h-auto p-1 gap-1">
           <TabsTrigger value="units">{t('serials.allUnits')}</TabsTrigger>
           <TabsTrigger value="containers">{t('serials.containers')}</TabsTrigger>
@@ -107,6 +109,7 @@ export default function SerialsPage() {
             refreshKey={refreshKey}
             onPick={(row) => {
               setContainerProduct({ id: row.productId, name: row.productName, sku: row.sku });
+              setTab('containers');
             }}
           />
         </TabsContent>

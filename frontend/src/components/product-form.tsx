@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
@@ -104,6 +104,7 @@ export default function ProductForm({ productId }: { productId?: string }) {
   const editing = Boolean(productId);
 
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const loadedPrices = useRef<{ costPrice: number; salePrice: number }>();
   const [form, setForm] = useState<any>({
     sku: '', name: '', brand: '', model: '', subCategoryId: '', costPrice: 0, salePrice: 0,
     imageUrl: '', isService: false, trackSerials: true, requireSerialOnSale: true, lowStockThreshold: 5, warrantyYears: '',
@@ -140,6 +141,7 @@ export default function ProductForm({ productId }: { productId?: string }) {
           shelfLifeMonths: p.shelfLifeMonths ?? '', barcode: p.barcode ?? '', notes: p.notes ?? '',
           isActive: p.isActive, priceChangeReason: '',
         });
+        loadedPrices.current = { costPrice: Number(p.costPrice), salePrice: Number(p.salePrice) };
         setAttrs(p.attributes ?? {});
       })
       .catch((e) => !cancelled && (isNotFound(e) ? setNotFound(true) : setLoadError(e)))
@@ -230,6 +232,10 @@ export default function ProductForm({ productId }: { productId?: string }) {
         subCategoryId: form.subCategoryId || undefined,
         attributes: attrs,
       };
+      // A goods receipt may have changed the cost since this form opened.
+      for (const key of ['costPrice', 'salePrice'] as const) {
+        if (editing && payload[key] === loadedPrices.current?.[key]) delete payload[key];
+      }
       if (editing) await api.patch(`/products/${productId}`, payload);
       else await api.post('/products', payload);
       invalidateCache('products');

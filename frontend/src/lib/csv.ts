@@ -9,7 +9,7 @@
  */
 
 /** Split one delimited line, honouring quoted sections. */
-function splitLine(line: string, delimiter: string): string[] {
+export function splitLine(line: string, delimiter: string): string[] {
   const out: string[] = [];
   let field = '';
   let quoted = false;

@@ -8,6 +8,7 @@ import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Textarea } from './ui/textarea';
 import LoadError from './load-error';
+import { extractSerial } from '../lib/serial';
 
 /**
  * How many empty slots are drawn before the rest are summarised.
@@ -104,7 +105,7 @@ export default function SerialContainer({ productId, onChanged }: { productId: s
     // person typing: newlines, commas, tabs and semicolons all mean "next one".
     const serialNumbers = draft
       .split(/[\n,;\t]+/)
-      .map((s) => s.trim())
+      .map((s) => extractSerial(s))
       .filter(Boolean);
     if (!serialNumbers.length) return;
     const ok = await apply(() => api.post(`/inventory/products/${productId}/serials`, { warehouseId, serialNumbers }));
@@ -116,7 +117,7 @@ export default function SerialContainer({ productId, onChanged }: { productId: s
   };
 
   const submitEdit = async (id: string, original: string) => {
-    const serialNumber = editValue.trim();
+    const serialNumber = extractSerial(editValue);
     if (!serialNumber || serialNumber === original) {
       setEditingId(null);
       return;
@@ -235,7 +236,6 @@ export default function SerialContainer({ productId, onChanged }: { productId: s
                       <Input
                         dir="ltr"
                         autoFocus
-                        maxLength={18}
                         className="h-8 flex-1 font-mono text-xs"
                         value={editValue}
                         onChange={(e) => setEditValue(e.target.value)}

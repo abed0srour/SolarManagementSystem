@@ -31,6 +31,8 @@ export interface AttributeItem {
 }
 
 export interface GeneratedVariant {
+  /** Prices as they were when loaded. */
+  loaded?: { salePrice: number; costPrice: number };
   id?: string;
   sku: string;
   name: string;
@@ -92,11 +94,12 @@ export default function ProductVariantManager({
         name: v.name,
         salePrice: Number(v.salePrice),
         costPrice: v.costPrice !== undefined ? Number(v.costPrice) : undefined,
+        loaded: { salePrice: Number(v.salePrice), costPrice: Number(v.costPrice) },
         barcode: v.barcode || '',
         imageUrl: v.imageUrl || '',
         variantAttributes: typeof v.variantAttributes === 'object' && v.variantAttributes !== null ? v.variantAttributes : {},
         enabled: true,
-        stock: v.stockLevels ? v.stockLevels.reduce((acc: number, sl: any) => acc + (sl.quantity || 0), 0) : 0,
+        stock: v.stockLevels ? v.stockLevels.reduce((acc: number, sl: any) => acc + Number(sl.quantity || 0), 0) : 0,
       }));
     }
     return [];
@@ -137,11 +140,12 @@ export default function ProductVariantManager({
                 name: v.name,
                 salePrice: Number(v.salePrice),
                 costPrice: v.costPrice !== undefined ? Number(v.costPrice) : undefined,
+                loaded: { salePrice: Number(v.salePrice), costPrice: Number(v.costPrice) },
                 barcode: v.barcode || '',
                 imageUrl: v.imageUrl || '',
                 variantAttributes: typeof v.variantAttributes === 'object' && v.variantAttributes !== null ? v.variantAttributes : {},
                 enabled: true,
-                stock: v.stockLevels ? v.stockLevels.reduce((acc: number, sl: any) => acc + (sl.quantity || 0), 0) : 0,
+                stock: v.stockLevels ? v.stockLevels.reduce((acc: number, sl: any) => acc + Number(sl.quantity || 0), 0) : 0,
               })),
             );
           }
@@ -302,8 +306,20 @@ export default function ProductVariantManager({
     setVariants(next);
   };
 
-  const removeVariant = (index: number) => {
-    setVariants(variants.filter((_, i) => i !== index));
+  // A saved variant is removed on the server, not only from this list.
+  const removeVariant = async (index: number) => {
+    const { id } = variants[index];
+    if (id && productId) {
+      if (!confirm(t('products.removeVariantConfirm'))) return;
+      try {
+        await api.delete(`/products/${productId}/variants/${id}`);
+        invalidateCache('products');
+      } catch (e) {
+        toast.error(errMsg(e));
+        return;
+      }
+    }
+    setVariants((current) => current.filter((_, i) => i !== index));
   };
 
   // Save All Attributes and Generated Variants to Server
@@ -333,6 +349,9 @@ export default function ProductVariantManager({
       skus.add(v.sku.trim().toUpperCase());
     }
 
+    const unticked = variants.filter((v) => v.id && !v.enabled);
+    if (unticked.length && !confirm(t('products.removeVariantConfirm'))) return;
+
     setSaving(true);
     try {
       const payload = {
@@ -349,8 +368,10 @@ export default function ProductVariantManager({
         variants: enabledVariants.map((v) => ({
           sku: v.sku.trim(),
           name: v.name.trim(),
-          salePrice: Number(v.salePrice) || 0,
-          costPrice: v.costPrice !== undefined ? Number(v.costPrice) : undefined,
+          // Only a price changed here is sent, so a newer average cost is not undone.
+          salePrice: v.loaded && Number(v.salePrice) === v.loaded.salePrice ? undefined : Number(v.salePrice) || 0,
+          costPrice:
+            v.costPrice === undefined || (v.loaded && Number(v.costPrice) === v.loaded.costPrice) ? undefined : Number(v.costPrice),
           barcode: v.barcode?.trim() || undefined,
           imageUrl: v.imageUrl?.trim() || undefined,
           variantAttributes: v.variantAttributes,
@@ -358,6 +379,8 @@ export default function ProductVariantManager({
       };
 
       const res = await api.post(`/products/${productId}/generate-variants`, payload);
+      for (const v of unticked) await api.delete(`/products/${productId}/variants/${v.id}`);
+      if (unticked.length) setVariants((current) => current.filter((v) => !unticked.some((u) => u.id === v.id)));
       invalidateCache('products');
       toast.success(t('ui.successfullySavedProductVariants', { v0: enabledVariants.length }));
       if (onVariantsUpdated && res.data?.variants) {

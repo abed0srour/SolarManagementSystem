@@ -79,6 +79,10 @@ export default function Combobox(props: Props) {
     setActive(0);
   }, [options.length, input]);
 
+  useEffect(() => {
+    if (open) document.querySelector('[data-active-option]')?.scrollIntoView({ block: 'nearest' });
+  }, [open, active]);
+
   const openPanel = () => {
     if (disabled || full) return;
     setOpen(true);
@@ -133,6 +137,9 @@ export default function Combobox(props: Props) {
           <button
             key={o.value}
             type="button"
+            role="option"
+            aria-selected={i === active}
+            data-active-option={i === active ? '' : undefined}
             dir={o.mono ? 'ltr' : undefined}
             // mousedown, not click: it fires before the input blurs and before a
             // dialog's outside-interaction handler can swallow the selection.

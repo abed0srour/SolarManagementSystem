@@ -170,6 +170,7 @@ export default function ExpensesPage() {
 
       <DataTable
         endpoint="/expenses"
+        canBatchDelete
         refreshKey={refreshKey}
         archived={archived}
         onArchivedChange={setArchived}

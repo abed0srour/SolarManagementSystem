@@ -190,7 +190,7 @@ export default function PurchaseOrdersPage() {
             <div className="flex justify-between rounded-md bg-muted p-3 text-sm">
               <span>{t('common.total')}: <b className="tabular-nums">{fmtMoney(payFor?.total ?? 0, payFor?.currency)}</b></span>
               <span>{t('orders.paid')}: <b className="tabular-nums">{fmtMoney(payFor?.paidAmount ?? 0, payFor?.currency)}</b></span>
-              <span>{t('orders.remaining')}: <b className="tabular-nums">{fmtMoney(Math.max(0, Number(payFor?.total ?? 0) - Number(payFor?.paidAmount ?? 0)), payFor?.currency)}</b></span>
+              <span>{t('orders.remaining')}: <b className="tabular-nums">{fmtMoney(payFor ? remainingOf(payFor) : 0, payFor?.currency)}</b></span>
             </div>
             <Field label={t('common.amount')}>
               <FormattedNumberInput placeholder="0.00" value={payForm.amount ?? ''} onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })} />

@@ -81,6 +81,7 @@ export default function SuppliersPage() {
       <PageHeader icon={PageIcon} title={t('suppliers.title')} subtitle={t('subtitles.suppliers')} />
       <DataTable
         endpoint="/suppliers"
+        canBatchDelete
         archived={archived}
         onArchivedChange={setArchived}
         refreshKey={refreshKey}
