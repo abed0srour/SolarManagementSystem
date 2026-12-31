@@ -5,6 +5,7 @@
   "A serial returned to a supplier only changes through a supplier return": "لا يتغير الرقم التسلسلي المُعاد إلى المورد إلا عبر مرتجع للمورد",
   "Choose the warehouse this serial is in": "اختر المستودع الموجود فيه هذا الرقم التسلسلي",
   "This serial was just changed. Reload it.": "تغيّر هذا الرقم التسلسلي للتو. أعد تحميل الصفحة.",
+  "The store's data is being downloaded. Try again in a moment.": "يجري تنزيل بيانات المتجر. حاول مرة أخرى بعد قليل.",
   "Missing access token": "لم يتم تسجيل الدخول. سجّل الدخول من جديد",
   "This account no longer exists": "هذا الحساب لم يعد موجودًا",
   "Profile not found": "الملف الشخصي غير موجود",

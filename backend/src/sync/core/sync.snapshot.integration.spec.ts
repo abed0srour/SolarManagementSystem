@@ -159,15 +159,16 @@ d('offline sync: snapshot and pull', () => {
     expect(await state(STATE.snapshotComplete)).toBe('true');
   });
 
-  it('when every attempt fails the desktop is left empty and incomplete, not half-filled', async () => {
+  it('when every attempt fails the desktop is left as it was and incomplete, not half-filled', async () => {
     await populateCloud();
+    const before = await totalLocalRows();
     const broken = tampered(direct({ chunkSize: 2 }), async function* (lines) {
       for (let i = 0; i < Math.floor(lines.length / 2); i++) yield lines[i];
       throw new Error('connection reset');
     });
     const res = await new SnapshotLoader(local, broken).bootstrap(2);
     expect(res).toMatchObject({ status: 'FAILED', attempts: 2 });
-    expect(await totalLocalRows()).toBe(0);
+    expect(await totalLocalRows()).toBe(before);
     expect(await state(STATE.snapshotComplete)).toBe('false');
     expect(await state(STATE.snapshotState)).toBe('FAILED');
     expect(await state(STATE.snapshotError)).toContain('connection reset');
@@ -199,11 +200,12 @@ d('offline sync: snapshot and pull', () => {
         yield* l.slice(0, i); yield JSON.stringify(rec); yield* l.slice(i + 1);
       }, /hash mismatch/],
     ];
+    const before = await totalLocalRows();
     for (const [label, fn, expected] of cases) {
       const res = await new SnapshotLoader(local, tampered(direct({ chunkSize: 2 }), fn)).bootstrap(1);
       expect({ label, status: res.status }).toEqual({ label, status: 'FAILED' });
       expect({ label, error: (res as { error: string }).error }).toEqual({ label, error: expect.stringMatching(expected) });
-      expect(await totalLocalRows()).toBe(0);
+      expect(await totalLocalRows()).toBe(before);
       expect(await state(STATE.snapshotComplete)).toBe('false');
     }
   });

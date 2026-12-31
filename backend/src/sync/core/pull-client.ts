@@ -1,11 +1,11 @@
 import type { Pool, PoolClient } from 'pg';
-import { FeedExpiredError } from './feed';
+import { FeedExpiredError, ROWS_AT_ONCE } from './feed';
 import { installNorm } from './normalize';
 import { schemaFingerprint } from './schema-fingerprint';
 import { foreignKeyEdges } from './snapshot';
 import { getState, setState, STATE } from './sync-state';
 import { dependencyOrder, PUSHED_TABLES, SNAPSHOT_TABLES } from './sync-tables';
-import { FeedChange, PullTransport, WireRow } from './types';
+import { FeedChange, PullTransport, RowsRequestItem, RowsResponse, WireRow } from './types';
 
 const q = (ident: string) => `"${ident.replace(/"/g, '""')}"`;
 const pushed = new Set<string>(PUSHED_TABLES);
@@ -19,6 +19,18 @@ export type PullResult =
   | { status: 'OFFLINE'; error: string };
 
 class Offline extends Error {}
+
+/** The cloud's current rows, asked for in groups it will answer in full. */
+export async function cloudRows(transport: Pick<PullTransport, 'rows'>, items: RowsRequestItem[]): Promise<RowsResponse> {
+  const out: RowsResponse = {};
+  for (const { table, ids } of items) {
+    for (let at = 0; at < ids.length; at += ROWS_AT_ONCE) {
+      const part = await transport.rows([{ table, ids: ids.slice(at, at + ROWS_AT_ONCE) }]);
+      out[table] = { ...out[table], ...part[table] };
+    }
+  }
+  return out;
+}
 
 /**
  * Desktop side of "what changed in the cloud".
@@ -225,7 +237,7 @@ export class PullClient {
     for (const i of items) if (!(SNAPSHOT_TABLES as readonly string[]).includes(i.table)) throw new Error(`${i.table} is not a synced table`);
     const byTable = new Map<string, string[]>();
     for (const r of items) byTable.set(r.table, [...(byTable.get(r.table) ?? []), r.rowId]);
-    const current = await this.net(() => this.transport.rows([...byTable].map(([table, ids]) => ({ table, ids }))));
+    const current = await this.net(() => cloudRows(this.transport, [...byTable].map(([table, ids]) => ({ table, ids }))));
 
     // Parents before children for rows that exist; children before parents for deletions.
     const order = dependencyOrder(await foreignKeyEdges(this.local), SNAPSHOT_TABLES);

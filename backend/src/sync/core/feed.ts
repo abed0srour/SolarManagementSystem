@@ -9,6 +9,9 @@ export const FEED_KEEP_DAYS = 90;
 /** A row of this "table" holds the newest transaction whose changes were thrown away for that store. */
 const PRUNED = '_pruned';
 
+/** The most rows one request may ask for. A reply that left some out would read as "deleted". */
+export const ROWS_AT_ONCE = 1000;
+
 /** The PC has been away longer than the history is kept: it must load a fresh copy. */
 export class FeedExpiredError extends Error {
   constructor() {
@@ -101,7 +104,8 @@ export async function readRows(pool: Pool, tenantId: string, items: RowsRequestI
     await installNorm(client);
     for (const item of items) {
       if (!(SNAPSHOT_TABLES as readonly string[]).includes(item.table)) throw new Error(`table not synced: ${item.table}`);
-      const ids = item.ids.slice(0, 1000);
+      const ids = item.ids;
+      if (ids.length > ROWS_AT_ONCE) throw new Error(`no more than ${ROWS_AT_ONCE} rows of a table may be asked for at once`);
       const T = q(item.table);
       const res = await client.query(
         `SELECT t."id" AS id, pg_temp.sync_encode(to_jsonb(t), $3) AS row FROM ${T} t WHERE t.${q(tenantColumn(item.table))} = $1 AND t."id" = ANY($2::text[])`,

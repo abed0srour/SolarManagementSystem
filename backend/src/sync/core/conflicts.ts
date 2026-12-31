@@ -1,6 +1,6 @@
 import type { Pool } from 'pg';
 import { installNorm } from './normalize';
-import { PullClient } from './pull-client';
+import { PullClient, cloudRows } from './pull-client';
 import { Op, PullTransport, WireRow } from './types';
 
 /**
@@ -139,7 +139,7 @@ export class ConflictService {
     for (const r of rows) (wanted.get(r.table) ?? wanted.set(r.table, new Set()).get(r.table)!).add(r.rowId);
     let cloud: Record<string, Record<string, WireRow>> | undefined;
     try {
-      cloud = await this.transport.rows([...wanted].map(([table, ids]) => ({ table, ids: [...ids] })));
+      cloud = await cloudRows(this.transport, [...wanted].map(([table, ids]) => ({ table, ids: [...ids] })));
     } catch {
       cloud = undefined;
     }

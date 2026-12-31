@@ -13,6 +13,7 @@ import { SnapshotService } from './core/snapshot';
 import { getState, snapshotComplete, STATE } from './core/sync-state';
 import { schemaFingerprint } from './core/schema-fingerprint';
 import { SyncClient } from './core/sync-client';
+import { setDownloading } from './loading-guard';
 import { ensureOverflowPrefix, grantLease, refillLeases } from './core/lease';
 import { onLeaseLow } from './core/lease-signal';
 import { LeaseRequest, LeaseResponse, LeaseTransport, FeedRequest, FeedResponse, PullTransport, PushResult, RowsRequestItem, RowsResponse, SyncBatch, SyncRunResult, SyncTransport } from './core/types';
@@ -35,6 +36,7 @@ export class SyncService implements OnModuleDestroy {
   private cloudPool?: Pool;
   private localPool?: Pool;
   private scheduler?: SyncScheduler;
+  private downloading?: Promise<Awaited<ReturnType<SyncService["download"]>>>;
   /** A numbering block running low asks for a cycle (which tops the blocks up when online). */
   private stopLeaseWatch = onLeaseLow(() => {
     if (desktopMode()) this.autoSync().trigger();
@@ -225,7 +227,21 @@ export class SyncService implements OnModuleDestroy {
   }
 
   /** First-time copy of this store from the cloud (see core/snapshot-loader.ts). Refuses while changes are unsent. */
-  async bootstrap(authorization: string | undefined) {
+  bootstrap(authorization: string | undefined) {
+    // A second click or window joins the download that is already running.
+    return (this.downloading ??= this.autoSync()
+      .exclusive(async () => {
+        setDownloading(true);
+        try {
+          return await this.download(authorization);
+        } finally {
+          setDownloading(false);
+        }
+      })
+      .finally(() => (this.downloading = undefined)));
+  }
+
+  private async download(authorization: string | undefined) {
     const transport = this.http(authorization);
     const result = await new SnapshotLoader(this.local(), transport).bootstrap();
     if (result.status !== 'OK') return result;

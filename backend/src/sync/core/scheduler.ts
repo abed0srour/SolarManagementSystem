@@ -86,6 +86,29 @@ export class SyncScheduler<Auth = string | undefined> {
     return this.start();
   }
 
+  /** Runs `job` with no cycle beside it. Anything asked for meanwhile runs afterwards. */
+  async exclusive<T>(job: () => Promise<T>): Promise<T> {
+    while (this.running) await this.running.catch(() => undefined);
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+    let done!: (report: CycleReport) => void;
+    this.running = new Promise<CycleReport>((resolve) => (done = resolve));
+    this.busy = true;
+    try {
+      return await job();
+    } finally {
+      this.busy = false;
+      this.running = undefined;
+      done({ outcome: 'OK' });
+      if (this.again) {
+        this.again = false;
+        this.trigger();
+      }
+    }
+  }
+
   /** Resolves when nothing is running or waiting. For tests and shutdown. */
   async idle(): Promise<void> {
     while (this.running || this.timer) {
