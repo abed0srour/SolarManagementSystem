@@ -1,6 +1,6 @@
 ﻿import { Body, Controller, Delete, Get, Header, Param, Post, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
-import { IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Min } from 'class-validator';
+import { IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Min, IsPositive } from 'class-validator';
 import { PaymentsService } from './payments.service';
 import { InvoicePdfService } from '../invoices/invoice-pdf.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
@@ -61,6 +61,7 @@ export class PaymentDto {
 
   @IsOptional()
   @IsNumber()
+  @IsPositive()
   exchangeRate?: number;
 
   @IsOptional()

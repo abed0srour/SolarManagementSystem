@@ -82,12 +82,12 @@ export class QuotationsController {
 
   @Post()
   create(@CurrentUser() user: AuthUser, @Body() dto: QuotationDto) {
-    return this.service.create(user.id, dto);
+    return this.service.create(user.id, dto, user.role);
   }
 
   @Patch(':id')
   update(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: UpdateQuotationDto) {
-    return this.service.update(user.id, id, dto);
+    return this.service.update(user.id, id, dto, user.role);
   }
 
   @Post(':id/convert')

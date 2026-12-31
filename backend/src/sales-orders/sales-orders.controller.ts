@@ -297,7 +297,7 @@ export class SalesOrdersController {
   @Get(':id/invoice-pdf')
   @Header('Content-Type', 'application/pdf')
   async invoicePdf(@CurrentUser() user: AuthUser, @Param('id') id: string, @Res() res: Response) {
-    const invoiceId = await this.service.ensureInvoice(user.id, id);
+    const invoiceId = await this.service.invoiceToPrint(user.id, id, user.permissions?.includes('sales.write') ?? false);
     const bytes = await this.pdfService.generate(invoiceId);
     res.setHeader('Content-Disposition', `inline; filename=invoice-${id}.pdf`);
     res.send(Buffer.from(bytes));

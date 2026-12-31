@@ -229,6 +229,10 @@ export class PaymentsService {
       }
     }
 
+    if ((dto.currency ?? 'USD') === 'USD' && Number(dto.exchangeRate ?? 1) !== 1) {
+      throw new BadRequestException('The exchange rate for USD is 1');
+    }
+
     let invoice = null as any;
     if (dto.invoiceId) {
       invoice = await tx.invoice.findUnique({ where: { id: dto.invoiceId } });
@@ -352,25 +356,6 @@ export class PaymentsService {
 
     if (dto.invoiceId) {
       await this.invoices.refreshPaymentStatus(tx, dto.invoiceId);
-      // Mark schedule installments as paid in order
-      const schedules = await tx.paymentSchedule.findMany({
-        where: { invoiceId: dto.invoiceId },
-        orderBy: { installmentNo: 'asc' },
-      });
-      if (schedules.length) {
-        const inv = await tx.invoice.findUnique({ where: { id: dto.invoiceId } });
-        let paid = Number(inv!.paidAmount);
-        for (const s of schedules) {
-          if (s.status === 'PAID') {
-            paid -= Number(s.amount);
-            continue;
-          }
-          if (paid >= Number(s.amount) - 0.01) {
-            await tx.paymentSchedule.update({ where: { id: s.id }, data: { status: 'PAID', paidAt: new Date() } });
-            paid -= Number(s.amount);
-          }
-        }
-      }
     }
     return p;
   }
@@ -407,14 +392,24 @@ export class PaymentsService {
       }
       if (p.invoiceId) {
         await this.invoices.refreshPaymentStatus(tx, p.invoiceId);
-        await tx.paymentSchedule.updateMany({
-          where: { invoiceId: p.invoiceId, status: 'PAID' },
-          data: { status: 'PENDING', paidAt: null },
-        });
+        if (p.direction === 'INCOMING') await this.assertRefundsStillCovered(tx, p.invoiceId);
       }
     });
     await this.audit.log(userId, 'DELETE', 'Payment', id, { number: p.number, amount: p.amount });
     return { success: true };
+  }
+
+  /** A refund that handed money back needs the payment it came out of to stay recorded. */
+  private async assertRefundsStillCovered(tx: Prisma.TransactionClient, invoiceId: string) {
+    const invoice = await tx.invoice.findUnique({ where: { id: invoiceId }, select: { paidAmount: true } });
+    const refunds = await tx.refund.findMany({
+      where: { invoiceId, deletedAt: null, status: 'COMPLETED' },
+      select: { cashAmount: true, creditAmount: true },
+    });
+    const handedBack = round2(refunds.reduce((s, r) => s + Number(r.cashAmount ?? 0) + Number(r.creditAmount ?? 0), 0));
+    if (Number(invoice!.paidAmount) < handedBack - 0.01) {
+      throw new BadRequestException('A refund has already given this money back, so the payment cannot be deleted');
+    }
   }
 
   /** Upcoming and overdue installments for the payments dashboard. */
@@ -422,7 +417,7 @@ export class PaymentsService {
     const now = new Date();
     const in14days = new Date(now.getTime() + 14 * 24 * 3600 * 1000);
     const schedules = await this.prisma.paymentSchedule.findMany({ relationLoadStrategy: 'join',
-      where: { status: { not: 'PAID' }, dueDate: { lte: in14days }, invoice: { deletedAt: null } },
+      where: { status: { not: 'PAID' }, dueDate: { lte: in14days }, invoice: { deletedAt: null, status: { not: 'CANCELLED' } } },
       include: { invoice: { include: { client: { select: { name: true } } } } },
       orderBy: { dueDate: 'asc' },
     });

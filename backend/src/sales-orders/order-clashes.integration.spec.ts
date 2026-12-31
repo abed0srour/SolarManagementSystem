@@ -81,10 +81,10 @@ run('two people on one order', () => {
       await open('oc-race');
       const before = await onShelf();
       // The edit lands after confirm has read the order and before it moves stock.
-      const aggregate = prisma.invoice.aggregate.bind(prisma.invoice);
-      const spy = jest.spyOn(prisma.invoice, 'aggregate').mockImplementationOnce((async (args: never) => {
+      const findMany = prisma.invoice.findMany.bind(prisma.invoice);
+      const spy = jest.spyOn(prisma.invoice, 'findMany').mockImplementationOnce((async (args: never) => {
         await edit('oc-race', 5);
-        return aggregate(args);
+        return findMany(args);
       }) as never);
       await expect(orders.confirm('u1', 'oc-race')).rejects.toThrow('changed by someone else');
       spy.mockRestore();

@@ -606,6 +606,7 @@ export class InvoicePdfService {
       relationLoadStrategy: 'join',
       where: { id: invoiceId },
       include: {
+        refunds: { where: { deletedAt: null, status: 'COMPLETED' }, select: { totalAmount: true } },
         client: { include: { addresses: true } },
         supplier: true,
         salesOrder: { select: { number: true } },
@@ -743,9 +744,12 @@ export class InvoicePdfService {
     }
     if (Number(inv.shippingFee) > 0) totalRow('Shipping & Delivery', money(inv.shippingFee));
     totalRow('Total Amount', money(inv.total), true, 12, true);
-    if (Number(inv.paidAmount) > 0) {
+    // What was returned is no longer owed.
+    const returned = (inv.refunds ?? []).reduce((sum, r) => sum + Number(r.totalAmount), 0);
+    if (returned > 0) totalRow('Returned', `-${money(returned)}`);
+    if (Number(inv.paidAmount) > 0 || returned > 0) {
       totalRow('Amount Paid', money(inv.paidAmount));
-      totalRow('Balance Due', money(Number(inv.total) - Number(inv.paidAmount)), true, 11);
+      totalRow('Balance Due', money(Math.max(0, Number(inv.total) - returned - Number(inv.paidAmount))), true, 11);
     }
 
     this.footer(

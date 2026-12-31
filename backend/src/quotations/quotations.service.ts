@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { editedDate } from '../common/edited-date';
@@ -8,6 +8,7 @@ import { calcDocTotals, calcLine } from '../common/calc';
 import { BuiltLine, buildCompositeItems, writeSubItems } from '../common/composite-items';
 import { generatePickupCode } from '../common/pickup-code';
 import { SafeDeleteResult, UsageReport, isUnused, usedBy } from '../common/safe-delete';
+import { isCustomLine } from '../sales-orders/custom-items';
 import type { QuotationDto, UpdateQuotationDto } from './quotations.controller';
 
 @Injectable()
@@ -78,7 +79,17 @@ export class QuotationsService {
     return buildCompositeItems(this.prisma, items);
   }
 
-  async create(userId: string, dto: QuotationDto) {
+  /** The same rule as on orders: only an admin or manager adds an item with no product behind it. */
+  private assertCustomAllowed(items: QuotationDto['items'], role: string, existing: { productId: string | null; isComposite: boolean; description: string | null }[] = []) {
+    if (['ADMIN', 'MANAGER'].includes(role)) return;
+    const kept = new Set(existing.filter(isCustomLine).map((i) => i.description?.trim()));
+    if (items.filter(isCustomLine).some((i) => !kept.has(i.description?.trim()))) {
+      throw new ForbiddenException('Only an admin or manager can add or change a custom item');
+    }
+  }
+
+  async create(userId: string, dto: QuotationDto, role: string) {
+    this.assertCustomAllowed(dto.items, role);
     const built = await this.buildItems(dto.items);
     const totals = calcDocTotals(
       built.map((b) => b._totals),
@@ -106,7 +117,7 @@ export class QuotationsService {
     return q;
   }
 
-  async update(userId: string, id: string, dto: UpdateQuotationDto) {
+  async update(userId: string, id: string, dto: UpdateQuotationDto, role: string) {
     const existing = await this.prisma.quotation.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Quotation not found');
     if (existing.status === 'ACCEPTED') throw new BadRequestException('Accepted quotations cannot be edited');
@@ -118,6 +129,8 @@ export class QuotationsService {
     const discountValue = discountType ? (dto.discountValue ?? Number(existing.discountValue)) : 0;
     let built: BuiltLine[] = [];
     if (dto.items) {
+      const current = await this.prisma.quotationItem.findMany({ where: { quotationId: id, parentItemId: null } });
+      this.assertCustomAllowed(dto.items, role, current);
       built = await this.buildItems(dto.items);
       totals = calcDocTotals(
         built.map((b) => b._totals),

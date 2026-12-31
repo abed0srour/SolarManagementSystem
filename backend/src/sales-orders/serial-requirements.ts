@@ -72,6 +72,22 @@ export function serialMismatches(
   return mismatches;
 }
 
+/** Serial numbers given for something the order does not sell, or more of them than it sells. */
+export function straySerials(items: SerialRequirementItem[], assignments: SerialAssignment[] = []): string | null {
+  const sold = new Map<string, number>();
+  for (const item of withPieceQuantities(items)) {
+    if (!item.productId || item.isComposite) continue;
+    sold.set(item.productId, (sold.get(item.productId) ?? 0) + item.quantity);
+  }
+  const given = new Map<string, number>();
+  for (const a of assignments) given.set(a.productId, (given.get(a.productId) ?? 0) + a.serialNumbers.length);
+  for (const [productId, count] of given) {
+    if (count && !sold.has(productId)) return 'Serial numbers were given for a product that is not on this order';
+    if (count > (sold.get(productId) ?? 0)) return 'More serial numbers were given than the order sells';
+  }
+  return null;
+}
+
 /** One sentence a person can act on, naming every product that is short. */
 export function describeSerialMismatches(mismatches: SerialMismatch[]): string {
   const parts = mismatches.map(

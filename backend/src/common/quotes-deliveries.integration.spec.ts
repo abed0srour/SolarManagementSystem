@@ -117,9 +117,9 @@ run('quotations and deliveries', () => {
       const emptied = { discountType: null, notes: null, items };
 
       await quotation('qd-3', discounted);
-      const kept = await quotations.update('u1', 'qd-3', { items } as any);
+      const kept = await quotations.update('u1', 'qd-3', { items } as any, 'ADMIN');
       expect([kept.discountType, Number(kept.total), kept.notes]).toEqual(['FIXED', 80, 'old']);
-      const quoted = await quotations.update('u1', 'qd-3', { ...emptied, validUntil: null } as any);
+      const quoted = await quotations.update('u1', 'qd-3', { ...emptied, validUntil: null } as any, 'ADMIN');
       expect([quoted.discountType, Number(quoted.discountValue), Number(quoted.total)]).toEqual([null, 0, 100]);
       expect([quoted.notes, quoted.validUntil]).toEqual([null, null]);
 

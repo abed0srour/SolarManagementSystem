@@ -13,7 +13,7 @@ import { buildCompositeItems, withPieceQuantities, writeSubItems, bundleParts } 
 import { generatePickupCode } from '../common/pickup-code';
 import { calcOrderProfit } from '../common/order-profit';
 import { assertCustomLines, isCustomLine } from './custom-items';
-import { describeSerialMismatches, serialMismatches } from './serial-requirements';
+import { describeSerialMismatches, serialMismatches, straySerials } from './serial-requirements';
 import { netStockOut } from './stock-out';
 import { ORDER_CHANGED, orderVersion } from './order-version';
 import { SafeDeleteResult, UsageReport, isUnused, usedBy } from '../common/safe-delete';
@@ -598,10 +598,8 @@ export class SalesOrdersService {
     const order = await this.findOne(orderId).catch(() => null);
     if (!order) return gone;
 
-    let blocked: string | null = null;
-    if (order.claimedAt) blocked = 'Already collected';
-    else if (order.status === 'CANCELLED') blocked = 'Order was cancelled';
-    else if (order.status === 'PENDING') blocked = 'Order is not confirmed yet';
+    const { refunded } = await this.refundsByOrder([order]);
+    const blocked = this.pickupBlock(order, refunded[order.id] ?? 0);
 
     return {
       valid: true as const,
@@ -611,6 +609,16 @@ export class SalesOrdersService {
       reason: blocked,
       order,
     };
+  }
+
+  /** Why goods cannot be handed over against this order, or null when they can. */
+  private pickupBlock(order: { claimedAt: Date | null; status: string; total: any }, refundedTotal: number): string | null {
+    if (order.claimedAt) return 'Already collected';
+    if (order.status === 'CANCELLED') return 'Order was cancelled';
+    if (order.status === 'PENDING') return 'Order is not confirmed yet';
+    if (order.status === 'DELIVERED') return 'Order was already delivered';
+    if (this.refundInfo(order.total, refundedTotal).fullyRefunded) return 'Order was refunded';
+    return null;
   }
 
   /** Release goods against a scanned QR rather than a typed code. */
@@ -633,6 +641,7 @@ export class SalesOrdersService {
         client: { select: { id: true, name: true, phone: true } },
         warehouse: { select: { name: true } },
         claimedBy: { select: { name: true } },
+        invoices: { where: { deletedAt: null } },
         items: {
           where: { parentItemId: null },
           include: {
@@ -644,18 +653,11 @@ export class SalesOrdersService {
     });
     if (!order) throw new NotFoundException('No order matches this code');
 
-    const paid = await this.prisma.invoice.aggregate({
-      where: { salesOrderId: order.id, deletedAt: null, status: { not: 'CANCELLED' } },
-      _sum: { total: true, paidAmount: true },
-    });
-    const outstanding = round2(Number(paid._sum.total ?? 0) - Number(paid._sum.paidAmount ?? 0));
+    const { refunded } = await this.refundsByOrder([order]);
+    const money = this.moneyInfo(order, refunded[order.id] ?? 0);
+    const reason = this.pickupBlock(order, refunded[order.id] ?? 0);
 
-    let reason: string | null = null;
-    if (order.claimedAt) reason = 'Already collected';
-    else if (order.status === 'CANCELLED') reason = 'Order was cancelled';
-    else if (order.status === 'PENDING') reason = 'Order is not confirmed yet';
-
-    return { ...order, outstanding, claimable: reason === null, reason };
+    return { ...order, ...money, claimable: reason === null, reason };
   }
 
   /**
@@ -665,22 +667,25 @@ export class SalesOrdersService {
    */
   async claim(userId: string, code: string, notes?: string) {
     const normalised = code.trim().toUpperCase();
-    return this.prisma.$transaction(async (tx) => {
-      const order = await tx.salesOrder.findFirst({ where: { pickupCode: normalised } });
+    const done = await this.prisma.$transaction(async (tx) => {
+      const order = await tx.salesOrder.findFirst({ where: { pickupCode: normalised }, include: { invoices: true } });
       if (!order) throw new NotFoundException('No order matches this code');
       if (order.claimedAt) throw new BadRequestException('This receipt was already collected');
-      if (order.status === 'CANCELLED') throw new BadRequestException('Order was cancelled');
-      if (order.status === 'PENDING') throw new BadRequestException('Order is not confirmed yet');
+      const { refunded } = await this.refundsByOrder([order], tx);
+      const blocked = this.pickupBlock(order, refunded[order.id] ?? 0);
+      if (blocked) throw new BadRequestException(blocked);
 
       const claimedAt = new Date();
       const claimed = await tx.salesOrder.updateMany({
-        where: { id: order.id, claimedAt: null, status: { notIn: ['CANCELLED', 'PENDING'] } },
+        where: { id: order.id, claimedAt: null, status: { notIn: ['CANCELLED', 'PENDING', 'DELIVERED'] } },
         data: { claimedAt, claimedById: userId, claimNotes: notes },
       });
       if (!claimed.count) throw new BadRequestException('This receipt was already collected');
-      await this.audit.log(userId, 'CLAIM', 'SalesOrder', order.id, { number: order.number, pickupCode: normalised });
-      return { success: true, number: order.number, claimedAt };
+      return { id: order.id, number: order.number, claimedAt };
     });
+    // After the transaction: written inside it, the record waited for the only connection and was lost.
+    await this.audit.log(userId, 'CLAIM', 'SalesOrder', done.id, { number: done.number, pickupCode: normalised });
+    return { success: true, number: done.number, claimedAt: done.claimedAt };
   }
 
 
@@ -776,6 +781,19 @@ export class SalesOrdersService {
           discountValue,
           dto.shippingFee ?? Number(now.shippingFee),
         );
+      }
+      const newTotal = (totals as { total?: number }).total;
+      if (newTotal !== undefined) {
+        const paid = await tx.invoice.aggregate({
+          where: { salesOrderId: id, deletedAt: null, status: { not: 'CANCELLED' } },
+          _sum: { paidAmount: true },
+        });
+        const received = round2(Number(paid._sum.paidAmount ?? 0));
+        if (newTotal < received - 0.01) {
+          throw new BadRequestException(
+            `The customer has already paid ${received.toFixed(2)} on this order, so its total cannot go below that`,
+          );
+        }
       }
       const updated = await tx.salesOrder.update({
         where: { id },
@@ -947,16 +965,22 @@ export class SalesOrdersService {
     // not serials were supplied, so an order waved through here leaves the
     // shelf count disagreeing with the units recorded against it, and nobody
     // able to say afterwards which unit the customer actually received.
+    const stray = straySerials(so.items, serialAssignments);
+    if (stray) throw new BadRequestException(stray);
     const mismatches = serialMismatches(so.items, serialAssignments);
     if (mismatches.length) throw new BadRequestException(describeSerialMismatches(mismatches));
 
     // Credit limit check (warning enforced server-side)
     if (Number(so.client.creditLimit) > 0) {
-      const outstanding = await this.prisma.invoice.aggregate({
+      const open = await this.prisma.invoice.findMany({
         where: { clientId: so.clientId, type: 'SALE', deletedAt: null, status: { notIn: ['CANCELLED', 'PAID'] } },
-        _sum: { total: true, paidAmount: true },
+        select: { id: true, total: true, paidAmount: true },
       });
-      const balance = Number(outstanding._sum.total ?? 0) - Number(outstanding._sum.paidAmount ?? 0);
+      // What a completed refund took back is no longer owed.
+      const returned = await completedRefunds(this.prisma, open.map((i) => i.id));
+      const balance = round2(
+        open.reduce((sum, i) => sum + Math.max(0, Number(i.total) - (returned.get(i.id) ?? 0) - Number(i.paidAmount)), 0),
+      );
       if (balance + Number(so.total) > Number(so.client.creditLimit)) {
         throw new BadRequestException(
           `Credit limit exceeded: outstanding ${balance.toFixed(2)} + order ${Number(so.total).toFixed(2)} > limit ${Number(so.client.creditLimit).toFixed(2)}`,
@@ -1237,6 +1261,24 @@ export class SalesOrdersService {
   }
 
   /**
+   * The invoice to print. Printing is reading, so one is raised here only for
+   * someone who may bill, on an order that has been confirmed.
+   */
+  async invoiceToPrint(userId: string, id: string, mayBill: boolean): Promise<string> {
+    const so = await this.prisma.salesOrder.findFirst({
+      where: { id },
+      select: {
+        status: true,
+        invoices: { where: { deletedAt: null, status: { not: 'CANCELLED' } }, orderBy: { createdAt: 'asc' }, take: 1, select: { id: true } },
+      },
+    });
+    if (!so) throw new NotFoundException('Sales order not found');
+    if (so.invoices[0]) return so.invoices[0].id;
+    if (!mayBill || so.status === 'PENDING') throw new BadRequestException('This order has no invoice yet');
+    return this.ensureInvoice(userId, id);
+  }
+
+  /**
    * Close the order out when refunds have given back the last of it.
    *
    * Called once a refund completes. A fully refunded order is finished — the
@@ -1302,9 +1344,15 @@ export class SalesOrdersService {
       if (!claimed.count) throw new BadRequestException('Order changed while being cancelled — reload and try again');
       // Looked at again now the order is ours: a refund may just have been raised.
       if ((await this.refundsByOrder([so], tx)).waiting.has(so.id)) throw new BadRequestException(refundWaiting);
-      // Unpaid invoices are cancelled along with the order
-      for (const inv of activeInvoices) {
-        await tx.invoice.update({ where: { id: inv.id }, data: { status: 'CANCELLED' } });
+      // Unpaid invoices are cancelled along with the order. Read again: a payment may have raised one just now.
+      const current = await tx.invoice.findMany({ where: { salesOrderId: id, deletedAt: null, status: { not: 'CANCELLED' } } });
+      for (const inv of current) {
+        const cancelled = await tx.invoice.updateMany({
+          // Refused if money arrived since the check above.
+          where: { id: inv.id, ...(fullyRefunded ? {} : { paidAmount: { lte: 0 } }) },
+          data: { status: 'CANCELLED' },
+        });
+        if (!cancelled.count) throw new BadRequestException('Order has paid invoices — refund the payments first');
         if (fullyRefunded) continue;
         await tx.productUnit.updateMany({
           // A unit a refund wrote off as damaged stays written off.

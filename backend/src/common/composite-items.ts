@@ -142,12 +142,16 @@ export async function writeSubItems(
   if (!built.some((b) => b._subItems?.length)) return;
   const parents = await table.findMany({
     where: { [ownerField]: ownerId, isComposite: true, parentItemId: null },
-    select: { id: true, description: true },
+    select: { id: true, description: true, quantity: true, unitPrice: true, lineTotal: true },
   });
   for (const b of built) {
     if (!b._subItems?.length) continue;
-    const parent = parents.find((p: any) => p.description === b.description);
+    // Two bundles may share a name, so the figures tell them apart, and each row takes parts only once.
+    const named = parents.filter((p: any) => p.description === b.description);
+    const same = (p: any) => (['quantity', 'unitPrice', 'lineTotal'] as const).every((k) => Number(p[k]) === Number((b as any)[k]));
+    const parent = named.find(same) ?? named[0];
     if (!parent) continue;
+    parents.splice(parents.indexOf(parent), 1);
     await table.createMany({
       data: b._subItems.map((s) => ({ ...s, ...extra, [ownerField]: ownerId, parentItemId: parent.id })),
     });

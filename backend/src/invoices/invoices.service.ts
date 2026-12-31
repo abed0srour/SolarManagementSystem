@@ -111,9 +111,21 @@ export class InvoicesService {
    * per item link units and start their warranty clock.
    */
   async create(userId: string, dto: InvoiceDto) {
+    await this.assertNoStockGoods(dto);
     const invoice = await this.prisma.$transaction((tx) => this.createIn(tx, userId, dto));
     await this.logCreated(userId, invoice);
     return this.findOne(invoice.id);
+  }
+
+  /** Goods leave stock through a sales order; an invoice typed by hand would bill them and move nothing. */
+  private async assertNoStockGoods(dto: InvoiceDto) {
+    if ((dto.type ?? 'SALE') !== 'SALE' || dto.salesOrderId) return;
+    const lines = dto.items.flatMap((i: any) => [i, ...(i.subItems ?? [])]);
+    const ids = lines.map((i: any) => i.productId).filter(Boolean) as string[];
+    if (!ids.length) return;
+    if (await this.prisma.product.count({ where: { id: { in: ids }, isService: false } })) {
+      throw new BadRequestException('A product that is kept in stock is sold with a sales order, not a manual invoice');
+    }
   }
 
   /** The audit entry for an invoice; written once its transaction has committed. */
@@ -191,6 +203,9 @@ export class InvoicesService {
       });
       if (units.length !== b._serialNumbers.length)
         throw new BadRequestException(`Unknown serial numbers for product #${b.productId}`);
+      // A unit already sold belongs to the sale it went out on.
+      if (units.some((u) => u.status !== 'IN_STOCK'))
+        throw new BadRequestException(`Some serial numbers for product #${b.productId} are not in stock`);
       const warrantyEnd = product?.warrantyMonths
         ? new Date(new Date(issueDate).setMonth(issueDate.getMonth() + product.warrantyMonths))
         : null;
@@ -467,6 +482,7 @@ export class InvoicesService {
           amount: i.amount,
         })),
       });
+      await this.markInstallments(tx, invoiceId, Number(inv.paidAmount));
     });
     await this.audit.log(userId, 'SET_SCHEDULE', 'Invoice', invoiceId, { installments: installments.length });
     return this.findOne(invoiceId);
@@ -512,6 +528,22 @@ export class InvoicesService {
       else status = 'UNPAID';
     }
     await tx.invoice.update({ where: { id: invoiceId }, data: { paidAmount: paid, status } });
+    await this.markInstallments(tx, invoiceId, paid);
+  }
+
+  /** Installments are covered in order by what has been paid, whatever changed it. */
+  private async markInstallments(tx: Prisma.TransactionClient, invoiceId: string, paid: number) {
+    const schedules = await tx.paymentSchedule.findMany({ where: { invoiceId }, orderBy: { installmentNo: 'asc' } });
+    let left = paid;
+    for (const s of schedules) {
+      const covered = left >= Number(s.amount) - 0.01;
+      left = covered ? left - Number(s.amount) : 0;
+      if (covered && s.status !== 'PAID') {
+        await tx.paymentSchedule.update({ where: { id: s.id }, data: { status: 'PAID', paidAt: new Date() } });
+      } else if (!covered && s.status === 'PAID') {
+        await tx.paymentSchedule.update({ where: { id: s.id }, data: { status: 'PENDING', paidAt: null } });
+      }
+    }
   }
 
   async remove(userId: string, id: string) {
