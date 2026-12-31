@@ -2,6 +2,7 @@ import { Injectable, Logger, NotFoundException, OnModuleDestroy, Optional } from
 import { OfflineAuthService } from '../auth/offline/offline-auth.service';
 import { Pool } from 'pg';
 import { randomUUID } from 'crypto';
+import { gzipSync } from 'zlib';
 import { applyBatch, appliedBatchIds } from './core/apply';
 import { ConflictService } from './core/conflicts';
 import { CycleDetail, runCycle } from './core/cycle';
@@ -16,7 +17,10 @@ import { SyncClient } from './core/sync-client';
 import { setDownloading } from './loading-guard';
 import { ensureOverflowPrefix, grantLease, refillLeases } from './core/lease';
 import { onLeaseLow } from './core/lease-signal';
-import { LeaseRequest, LeaseResponse, LeaseTransport, FeedRequest, FeedResponse, PullTransport, PushResult, RowsRequestItem, RowsResponse, SyncBatch, SyncRunResult, SyncTransport } from './core/types';
+import { CloudError, LeaseRequest, LeaseResponse, LeaseTransport, FeedRequest, FeedResponse, PullTransport, PushResult, RowsRequestItem, RowsResponse, SyncBatch, SyncRunResult, SyncTransport } from './core/types';
+
+/** Batches bigger than this many characters are sent compressed. */
+const COMPRESS_OVER = 100_000;
 
 /** Cloud endpoints exist only where SYNC_CLOUD_ENABLED=1 (never set on the production website yet). */
 export const cloudSyncEnabled = () => process.env.SYNC_CLOUD_ENABLED === '1';
@@ -128,16 +132,16 @@ export class SyncService implements OnModuleDestroy {
   private http(authorization: string | undefined): SyncTransport & PullTransport & LeaseTransport {
     const base = process.env.SYNC_CLOUD_URL;
     if (!base) throw new Error('SYNC_CLOUD_URL is not set');
-    const request = (path: string, init?: RequestInit, timeoutMs = 30_000) =>
+    const request = (path: string, init?: RequestInit, timeoutMs = 30_000, extra?: Record<string, string>) =>
       fetch(`${base.replace(/\/$/, '')}/api/sync/${path}`, {
         ...init,
-        headers: { 'content-type': 'application/json', ...(authorization ? { authorization } : {}) },
+        headers: { 'content-type': 'application/json', ...(authorization ? { authorization } : {}), ...extra },
         signal: AbortSignal.timeout(timeoutMs),
       });
-    const call = async <T>(path: string, init?: RequestInit): Promise<T> => {
-      const res = await request(path, init);
+    const call = async <T>(path: string, init?: RequestInit, extra?: Record<string, string>): Promise<T> => {
+      const res = await request(path, init, undefined, extra);
       if (res.status === 410) throw new FeedExpiredError();
-      if (!res.ok) throw new Error(`cloud answered ${res.status}`);
+      if (!res.ok) throw new CloudError(res.status);
       // The API wraps every reply as { success, data } (ResponseInterceptor); unwrap it.
       const body = (await res.json()) as { success?: boolean; data?: T };
       if (body && body.success === true && 'data' in body) return body.data as T;
@@ -147,14 +151,22 @@ export class SyncService implements OnModuleDestroy {
     return {
       schema: async () => (await call<{ fingerprint: string }>('schema')).fingerprint,
       applied: async (ids) => (await call<{ applied: string[] }>('applied', { method: 'POST', body: JSON.stringify({ ids }) })).applied,
-      push: (batch) => call<PushResult>('push', { method: 'POST', body: JSON.stringify(batch) }),
+      // A large receiving is one batch that cannot be split: compressed, it fits in one request.
+      push: (batch) => {
+        const body = JSON.stringify(batch);
+        return call<PushResult>(
+          'push',
+          { method: 'POST', body: body.length > COMPRESS_OVER ? gzipSync(body) : body },
+          body.length > COMPRESS_OVER ? { 'content-encoding': 'gzip' } : undefined,
+        );
+      },
       feed: (req) => post<FeedResponse>('feed', req),
       rows: async (items) => (await post<{ rows: RowsResponse }>('rows', { items })).rows,
       lease: (req) => post<LeaseResponse>('lease', req),
       // The snapshot is a raw NDJSON stream (not wrapped), read line by line as it arrives.
       snapshot: async function* () {
         const res = await request('snapshot', undefined, 30 * 60_000);
-        if (!res.ok || !res.body) throw new Error(`cloud answered ${res.status}`);
+        if (!res.ok || !res.body) throw new CloudError(res.status);
         const decoder = new TextDecoder();
         let rest = '';
         for await (const part of res.body as unknown as AsyncIterable<Uint8Array>) {

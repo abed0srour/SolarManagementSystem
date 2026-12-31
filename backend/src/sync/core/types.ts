@@ -34,8 +34,27 @@ export interface SyncTransport {
   push(batch: SyncBatch): Promise<PushResult>;
 }
 
+/** The cloud answered, and the answer was no. Not the same as getting no answer. */
+export class CloudError extends Error {
+  constructor(readonly status: number) {
+    super(`cloud answered ${status}`);
+  }
+}
+
+export type RefusalCode = 'SIGN_IN' | 'NOT_ALLOWED' | 'TOO_LARGE' | 'SERVER_ERROR' | 'REFUSED';
+
+/** Why the cloud said no, or null when there was no real answer and trying later is all that is needed. */
+export function refusal(err: unknown): RefusalCode | null {
+  if (!(err instanceof CloudError) || [408, 429, 502, 503, 504].includes(err.status)) return null;
+  if (err.status === 401) return 'SIGN_IN';
+  if (err.status === 403) return 'NOT_ALLOWED';
+  if (err.status === 413) return 'TOO_LARGE';
+  return err.status >= 500 ? 'SERVER_ERROR' : 'REFUSED';
+}
+
 export type SyncRunResult =
   | { status: 'OK'; sent: number; batches: number }
+  | { status: 'REFUSED'; code: RefusalCode; error: string }
   | { status: 'NOTHING' }
   | { status: 'OFFLINE'; error: string }
   | { status: 'SCHEMA_MISMATCH'; cloud: string; client: string }

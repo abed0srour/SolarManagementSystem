@@ -3,6 +3,8 @@
  * once, and its copy or unsent work when a download fails or work arrives midway.
  */
 import type { Pool } from 'pg';
+import { applyBatch, appliedBatchIds } from './apply';
+import { runCycle } from './cycle';
 import { readFeed, readRows } from './feed';
 import { PullClient } from './pull-client';
 import { schemaFingerprint } from './schema-fingerprint';
@@ -10,7 +12,7 @@ import { SnapshotService } from './snapshot';
 import { SnapshotLoader } from './snapshot-loader';
 import { getState, STATE } from './sync-state';
 import { pgAvailable, TENANT, TestCluster } from './test-harness';
-import type { PullTransport } from './types';
+import { CloudError, PullTransport, SyncTransport } from './types';
 
 const d = pgAvailable ? describe : describe.skip;
 jest.setTimeout(240_000);
@@ -85,5 +87,29 @@ d('offline sync: nothing is lost', () => {
     expect(await new SnapshotLoader(local, busy).bootstrap()).toMatchObject({ status: 'UNSENT_CHANGES' });
     expect(await count(local, `"Category" WHERE "id" = 'midway'`)).toBe(1);
     expect(await count(local, `"SyncChange" WHERE "status" <> 'SENT'`)).toBe(1);
+  });
+
+  it('says why the cloud refused, still brings its changes down, and keeps the work to send', async () => {
+    await new SnapshotLoader(local, direct()).bootstrap();
+    await local.query(`INSERT INTO "Category" ("id","name","tenantId") VALUES ('queued','Queued','${TENANT}')`);
+    const failing = (status: number): SyncTransport & PullTransport => ({
+      ...direct(),
+      applied: (ids) => appliedBatchIds(cloud, TENANT, ids),
+      push: async () => {
+        throw new CloudError(status);
+      },
+    });
+
+    await cloud.query(`INSERT INTO "Category" ("id","name","tenantId") VALUES ('fromweb','From the website','${TENANT}')`);
+    expect(await runCycle(local, failing(500), 'pc1')).toMatchObject({ outcome: 'ERROR', error: 'SERVER_ERROR' });
+    expect(await count(local, `"Category" WHERE "id" = 'fromweb'`)).toBe(1);
+    expect(await runCycle(local, failing(401), 'pc1')).toMatchObject({ outcome: 'ERROR', error: 'SIGN_IN' });
+    expect(await runCycle(local, failing(503), 'pc1')).toMatchObject({ outcome: 'OFFLINE' });
+    expect(await count(local, `"SyncChange" WHERE "status" = 'PENDING'`)).toBe(1);
+
+    // Once it answers again the same work goes up.
+    const working: SyncTransport & PullTransport = { ...failing(500), push: (b) => applyBatch(cloud, TENANT, b) };
+    expect(await runCycle(local, working, 'pc1')).toMatchObject({ outcome: 'OK' });
+    expect(await count(cloud, `"Category" WHERE "id" = 'queued'`)).toBe(1);
   });
 });

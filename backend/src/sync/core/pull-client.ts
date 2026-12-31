@@ -5,7 +5,7 @@ import { schemaFingerprint } from './schema-fingerprint';
 import { foreignKeyEdges } from './snapshot';
 import { getState, setState, STATE } from './sync-state';
 import { dependencyOrder, PUSHED_TABLES, SNAPSHOT_TABLES } from './sync-tables';
-import { FeedChange, PullTransport, RowsRequestItem, RowsResponse, WireRow } from './types';
+import { FeedChange, PullTransport, refusal, RefusalCode, RowsRequestItem, RowsResponse, WireRow } from './types';
 
 const q = (ident: string) => `"${ident.replace(/"/g, '""')}"`;
 const pushed = new Set<string>(PUSHED_TABLES);
@@ -16,6 +16,7 @@ export type PullResult =
   /** The website no longer keeps the changes this PC is missing: a fresh copy has to be loaded. */
   | { status: 'EXPIRED' }
   | { status: 'SCHEMA_MISMATCH'; cloud: string; client: string }
+  | { status: 'REFUSED'; code: RefusalCode; error: string }
   | { status: 'OFFLINE'; error: string };
 
 class Offline extends Error {}
@@ -97,6 +98,8 @@ export class PullClient {
         await setState(this.local, { [STATE.snapshotComplete]: 'false', [STATE.snapshotError]: 'EXPIRED' });
         return { status: 'EXPIRED' };
       }
+      const code = refusal(err);
+      if (code) return { status: 'REFUSED', code, error: (err as Error).message };
       if (err instanceof Offline) return { status: 'OFFLINE', error: err.message };
       throw err;
     }
@@ -107,7 +110,7 @@ export class PullClient {
     try {
       return await fn();
     } catch (err) {
-      if (err instanceof FeedExpiredError) throw err; // an answer, not a failure to reach the cloud
+      if (err instanceof FeedExpiredError || refusal(err)) throw err; // an answer, not a failure to reach the cloud
       throw new Offline((err as Error).message);
     }
   }

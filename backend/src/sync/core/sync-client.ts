@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 import { installNorm } from './normalize';
 import { schemaFingerprint } from './schema-fingerprint';
-import { SyncBatch, SyncChangeRow, SyncRunResult, SyncTransport } from './types';
+import { SyncBatch, SyncChangeRow, SyncRunResult, SyncTransport, refusal } from './types';
 
 interface Group {
   batchId: string;
@@ -82,7 +82,9 @@ export class SyncClient {
       }
       return { status: 'OK', sent, batches };
     } catch (err) {
-      // No answer is not a refusal: everything not yet acknowledged stays PENDING.
+      // Either way everything not yet acknowledged stays PENDING.
+      const code = refusal(err);
+      if (code) return { status: 'REFUSED', code, error: (err as Error).message };
       return { status: 'OFFLINE', error: (err as Error).message };
     }
   }

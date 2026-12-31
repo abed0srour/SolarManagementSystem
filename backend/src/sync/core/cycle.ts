@@ -30,6 +30,9 @@ export async function runCycle(local: Pool, transport: SyncTransport & PullTrans
 
   const pull = await new PullClient(local, transport).pull();
   const detail: CycleDetail = { push, pull };
+  // A refused upload does not stop what the website changed from arriving.
+  if (push.status === 'REFUSED') return { outcome: 'ERROR', detail, error: push.code };
+  if (pull.status === 'REFUSED') return { outcome: 'ERROR', detail, error: pull.code };
   if (pull.status === 'OFFLINE') return { outcome: 'OFFLINE', detail, error: pull.error };
   if (pull.status === 'SCHEMA_MISMATCH') return { outcome: 'ERROR', detail, error: 'SCHEMA_MISMATCH' };
   // What the cloud already has is only kept here for a while.
