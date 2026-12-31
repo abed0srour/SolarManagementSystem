@@ -105,10 +105,11 @@ export default function InstallationDetailPage() {
         // Null, not undefined, so an emptied box removes the old value.
         siteAddress: editForm.siteAddress || null,
         city: editForm.city || null,
-        capacityKw: editForm.capacityKw ? Number(editForm.capacityKw) : undefined,
-        panelCount: editForm.panelCount ? Number(editForm.panelCount) : undefined,
-        batteryKwh: editForm.batteryKwh ? Number(editForm.batteryKwh) : undefined,
-        tariffPerKwh: editForm.tariffPerKwh ? Number(editForm.tariffPerKwh) : undefined,
+        // An emptied size means none; an emptied tariff goes back to a new installation's 0.20.
+        capacityKw: Number(editForm.capacityKw) || 0,
+        panelCount: Number(editForm.panelCount) || 0,
+        batteryKwh: Number(editForm.batteryKwh) || 0,
+        tariffPerKwh: editForm.tariffPerKwh === '' ? 0.2 : Number(editForm.tariffPerKwh),
         expectedMonthlyKwh: editForm.expectedMonthlyKwh ? Number(editForm.expectedMonthlyKwh) : null,
         notes: editForm.notes || null,
       });

@@ -254,16 +254,14 @@ export class ClientsService {
 
   async update(userId: string, id: string, data: UpdateClientDto) {
     const { addresses, ...clientData } = data;
-    const client = await this.prisma.client.update({
-      where: { id },
-      data: clientData,
-    });
-    if (addresses) {
-      await this.prisma.clientAddress.deleteMany({ where: { clientId: id } });
-      if (addresses.length) {
-        await this.prisma.clientAddress.createMany({ data: addresses.map((a: any) => ({ ...a, clientId: id })) });
+    // Together: a failure part way must not leave the client with its addresses gone.
+    await this.prisma.$transaction(async (tx) => {
+      await tx.client.update({ where: { id }, data: clientData });
+      if (addresses) {
+        await tx.clientAddress.deleteMany({ where: { clientId: id } });
+        if (addresses.length) await tx.clientAddress.createMany({ data: addresses.map((a: any) => ({ ...a, clientId: id })) });
       }
-    }
+    });
     await this.audit.log(userId, 'UPDATE', 'Client', id);
     return this.prisma.client.findUnique({ relationLoadStrategy: 'join', where: { id }, include: { addresses: true } });
   }

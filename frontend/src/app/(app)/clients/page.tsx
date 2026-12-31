@@ -27,6 +27,19 @@ const SORTS: Record<string, { sortBy: string; sortDir: string }> = {
   nameAz: { sortBy: 'name', sortDir: 'asc' },
 };
 
+/**
+ * The form shows one address: the first. Returns undefined when it was not touched, so the server leaves every
+ * address alone, and otherwise the whole list with only that one changed (or removed).
+ */
+function editedAddresses(saved: any[], typed: string, label: string) {
+  const [first, ...others] = saved;
+  const line1 = typed.trim();
+  if (line1 === (first?.line1 ?? '').trim()) return undefined;
+  const keep = (a: any) => ({ label: a.label, line1: a.line1, city: a.city, isBilling: a.isBilling, isInstallation: a.isInstallation });
+  const shown = first ? keep({ ...first, line1 }) : { label, line1, isBilling: true, isInstallation: true };
+  return [...(line1 ? [shown] : []), ...others.map(keep)];
+}
+
 export default function ClientsPage() {
   const t = useTranslations();
   const router = useRouter();
@@ -74,7 +87,7 @@ export default function ClientsPage() {
         email: clearable(form.email),
         phone: clearable(form.phone),
         notes: clearable(form.notes),
-        addresses: address?.trim() ? [{ label: t('ui.main'), line1: address.trim(), isBilling: true, isInstallation: true }] : [],
+        addresses: editedAddresses(editing?.addresses ?? [], address ?? '', t('ui.main')),
       };
       if (editing) await api.patch(`/clients/${editing.id}`, payload);
       else await api.post('/clients', payload);
