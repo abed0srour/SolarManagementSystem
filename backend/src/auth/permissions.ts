@@ -115,6 +115,10 @@ export function requiredPermission(method: string, path: string): RequiredPermis
   const module = ROUTE_MODULE[resource];
   if (!module) return undefined;
 
+  // The store's name and contact details are printed on every receipt, so whoever signs in may read them.
+  const rest = segments.slice(segments[0] === 'api' ? 2 : 1).filter(Boolean).join('/');
+  if (method === 'GET' && resource === 'settings' && rest === 'company') return null;
+
   const write = method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS';
   return { module, permission: `${module}.${write ? 'write' : 'read'}` as Permission };
 }

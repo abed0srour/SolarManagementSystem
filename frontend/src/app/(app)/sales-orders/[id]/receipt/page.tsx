@@ -31,7 +31,7 @@ export default function ReceiptPage({ params }: { params: Promise<{ id: string }
   const { data: order, error, savedAt, refresh } = useLocalFirstData<any>(`sales-orders:receipt:${id}`, () =>
     api.get(`/sales-orders/${id}`).then((r) => r.data),
   );
-  const { data: settings } = useLocalFirstData<any>('settings', () => api.get('/settings').then((r) => r.data));
+  const { data: settings } = useLocalFirstData<any>('settings', () => api.get('/settings/company').then((r) => r.data));
   // The store's account name, for a store whose company name is blank.
   const { data: profile } = useLocalFirstData<any>('auth:profile', () => api.get('/auth/profile').then((r) => r.data));
 

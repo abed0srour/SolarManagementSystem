@@ -42,7 +42,7 @@ export default function ProfilePage() {
       .then((r) => setProfile(r.data))
       .catch((e) => setError(errMsg(e)));
     api
-      .get('/settings')
+      .get('/settings/company')
       .then((r) => {
         if (r.data?.company?.name) setCompanyName(r.data.company.name);
       })

@@ -4,6 +4,9 @@ import { AuditService } from '../common/audit.service';
 import { requireTenantId } from '../common/tenant-context';
 import { SerialFormatRule } from '../inventory/serial-container';
 
+/** What a receipt and the header show; everything else in settings is the admin's. */
+const STORE_DETAILS = ['name', 'tagline', 'address', 'phone', 'email', 'taxNumber', 'logoUrl'];
+
 @Injectable()
 export class SettingsService {
   constructor(
@@ -14,6 +17,11 @@ export class SettingsService {
   async getAll() {
     const settings = await this.prisma.setting.findMany();
     return Object.fromEntries(settings.map((s) => [s.key, s.value]));
+  }
+
+  async company() {
+    const saved = ((await this.getAll()).company ?? {}) as Record<string, unknown>;
+    return { company: Object.fromEntries(STORE_DETAILS.filter((k) => k in saved).map((k) => [k, saved[k]])) };
   }
 
   /**

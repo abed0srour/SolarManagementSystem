@@ -28,6 +28,12 @@ export class SettingsController {
     return this.service.getAll();
   }
 
+  /** Open to every signed-in user; see `requiredPermission`. */
+  @Get('company')
+  company() {
+    return this.service.company();
+  }
+
   @Get('sequences')
   sequences() {
     return this.service.sequences();

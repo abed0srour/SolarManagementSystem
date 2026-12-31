@@ -163,7 +163,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       const cachedSettings = readCache<any>('settings');
       if (cachedSettings) setCompany(cachedSettings.data?.company ?? {});
       api
-        .get('/settings')
+        .get('/settings/company')
         .then((r) => {
           writeCache('settings', r.data);
           setCompany(r.data.company ?? {});

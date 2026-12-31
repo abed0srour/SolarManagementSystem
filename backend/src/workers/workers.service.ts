@@ -7,10 +7,12 @@ import { round2 } from '../common/calc';
 import { isUnused, SafeDeleteResult, UsageReport, usedBy } from '../common/safe-delete';
 import type { AttendanceDto, UpdateWorkerDto, WorkerDto } from './workers.controller';
 
-/** Midnight local, so a date compares cleanly against a `@db.Date` column. */
+/**
+ * The day as typed, at midnight UTC, which is what a `@db.Date` column keeps.
+ * Local midnight is the day before on a PC whose clock is ahead of UTC.
+ */
 function dayOnly(value: string | Date): Date {
-  const d = new Date(value);
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  return new Date(new Date(value).toISOString().slice(0, 10));
 }
 
 @Injectable()
