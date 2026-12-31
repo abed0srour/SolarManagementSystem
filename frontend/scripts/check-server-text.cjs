@@ -21,7 +21,7 @@ const loaded = { exports: {} };
 new Function('require', 'module', 'exports', code)(() => ({ default: words, __esModule: true }), loaded, loaded.exports);
 
 for (const [english, arabic] of Object.entries(words)) {
-  const sample = (s) => s.replace(/\{(\d+)\}/g, (_, n) => `X${n}`);
+  const sample = (s) => s.replace(/\{(\d+)\}/g, (_, n) => `X${n}`).replace(/\{n\}/g, '7');
   const got = loaded.exports.toArabic(sample(english));
   if (got !== sample(arabic)) problems.push(`comes out wrong: ${english}\n    ${got}`);
 }
