@@ -1,6 +1,6 @@
 /*
  * Reads every message the server can refuse a request with, out of the backend code.
- * A name or an amount inside a message is written as {0}, {1}, ...
+ * A name or an amount inside a message is written as {0}, {1}, ..., and a count in a list as {n}.
  */
 const ts = require('typescript');
 const fs = require('fs');
@@ -55,6 +55,17 @@ function collect() {
               if (text === '{}') unread.push(`${where} ${node.arguments[0].getText().replace(/\s+/g, ' ').slice(0, 90)}`);
               else if (/[A-Za-z]{3}/.test(text.replace(/\{\}/g, '')) && !SETUP.test(text)) found.set(numbered(text), where);
             }
+          }
+          // The items a refused delete lists: parts.push(`${n} invoice(s)`), and the words used when none apply.
+          const item =
+            ts.isCallExpression(node) && node.expression.getText() === 'parts.push'
+              ? node.arguments[0]
+              : ts.isVariableDeclaration(node) && node.name.getText() === 'details' && node.initializer && ts.isConditionalExpression(node.initializer)
+                ? node.initializer.whenFalse
+                : undefined;
+          if (item) {
+            const where = `${rel.replace(/\\/g, '/')}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
+            for (const text of texts(item)) found.set(text.replace(/^\{\}/, '{n}'), where);
           }
           ts.forEachChild(node, visit);
         })(source);
