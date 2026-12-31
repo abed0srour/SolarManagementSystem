@@ -56,6 +56,20 @@ describe('auto-update', () => {
     h.stop();
   });
 
+  it('closes the app before starting the installer, and starts nothing if the person keeps working', async () => {
+    const { u, calls } = fake();
+    let allow = false;
+    const h = setupUpdater(base(u, { beforeInstall: async () => (calls.push('close'), allow) }));
+    u.emit('update-downloaded', { version: '1.2.0' });
+    await new Promise((r) => setTimeout(r, 10));
+    assert.deepEqual(calls, ['close']);
+    allow = true;
+    h.install();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.deepEqual(calls, ['close', 'close', 'install']);
+    h.stop();
+  });
+
   it('"Not now" and "Later" change nothing', async () => {
     const { u, calls } = fake();
     const h = setupUpdater(base(u, { ask: async () => false }));

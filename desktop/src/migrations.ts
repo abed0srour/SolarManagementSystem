@@ -96,6 +96,8 @@ export async function applyMigrations(
     for (const f of toRun) {
       await db.query('BEGIN');
       try {
+        // Rows an update rewrites are the system's doing, not the user's: they must not be queued for upload.
+        await db.query(`SELECT set_config('sync.applying', 'on', true)`);
         await db.query(f.sql);
         await db.query(
           `INSERT INTO desktop_migrations (name, checksum) VALUES ($1, $2)

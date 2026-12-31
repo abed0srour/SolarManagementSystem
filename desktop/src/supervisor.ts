@@ -8,7 +8,7 @@ export type SupervisorOptions = {
   /** Starts the process. Called again after every crash. */
   start: () => ChildProcess;
   /** Resolves when the process is ready to serve. Rejecting counts as a failed start. */
-  ready: () => Promise<void>;
+  ready: (child: ChildProcess) => Promise<void>;
   /** Pause before restart n (1, 2, ...). Default: 1 s doubling to 30 s. */
   backoffMs?: (n: number) => number;
   /** A run this long counts as healthy and resets the crash count. Default 60 s. */
@@ -95,7 +95,7 @@ export class Supervisor {
     child.once('exit', (code, signal) => this.onExit(gen, child, `code ${code ?? 'none'}${signal ? `, signal ${signal}` : ''}`));
     child.once('error', (e) => this.onExit(gen, child, `error: ${e.message}`));
     try {
-      await this.o.ready();
+      await this.o.ready(child);
     } catch (e) {
       if (gen !== this.generation) return; // stopped or replaced meanwhile
       await killTree(child);
@@ -133,6 +133,30 @@ export class Supervisor {
       if (this.wantRunning) void this.launch(false);
     }, wait);
   }
+}
+
+/**
+ * Resolves when the child says over its private channel that it is listening. Asking the port instead
+ * would accept an answer from any other program that holds it, and that program would then be shown in
+ * the app window, or be sent passwords.
+ */
+export function listening(child: ChildProcess, what: string, timeoutMs: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const done = (error?: Error) => {
+      clearTimeout(timer);
+      child.off('message', onMessage);
+      child.off('exit', onExit);
+      if (error) reject(error);
+      else resolve();
+    };
+    const onMessage = (m: unknown) => {
+      if ((m as { listening?: boolean } | null)?.listening === true) done();
+    };
+    const onExit = () => done(new Error(`${what} stopped while starting`));
+    const timer = setTimeout(() => done(new Error(`${what} did not start`)), timeoutMs);
+    child.on('message', onMessage);
+    child.on('exit', onExit);
+  });
 }
 
 /** Ends a process and everything it started. Windows has no process groups, so `taskkill /T` does it. */

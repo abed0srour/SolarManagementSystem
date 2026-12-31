@@ -17,6 +17,20 @@ const tryPort = (port: number) =>
     });
   });
 
+/** True when some program already listens on this port of this PC, over either kind of "localhost". */
+export async function portTaken(port: number): Promise<boolean> {
+  for (const host of ['127.0.0.1', '::1']) {
+    const taken = await new Promise<boolean>((resolve) => {
+      const server = createServer();
+      // A PC without IPv6 answers with another error: nobody can be listening there.
+      server.once('error', (e: NodeJS.ErrnoException) => resolve(e.code === 'EADDRINUSE' || e.code === 'EACCES'));
+      server.listen(port, host, () => server.close(() => resolve(false)));
+    });
+    if (taken) return true;
+  }
+  return false;
+}
+
 /**
  * The preferred port, or another one Windows says is free. Windows reserves whole ranges of high ports for itself
  * (Hyper-V, WSL), and which ones changes between restarts, so no fixed port is safe to insist on.

@@ -4,8 +4,8 @@ import { appendFileSync, closeSync, existsSync, mkdirSync, openSync } from 'fs';
 import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } from 'electron';
 import { join } from 'path';
 import { DesktopConfig, loadConfig } from './config';
-import { PostgresManager } from './postgres-manager';
-import { Supervisor, SupervisorStatus } from './supervisor';
+import { portTaken, PostgresManager } from './postgres-manager';
+import { listening, Supervisor, SupervisorStatus } from './supervisor';
 import { loadOrCreateVaultKey } from './vault-key';
 import { setupUpdater, UpdaterHandle, UpdaterLike } from './updater';
 
@@ -27,6 +27,7 @@ let win: BrowserWindow | null = null;
 let updates: UpdaterHandle | null = null;
 let quitting = false;
 let asking = false; // the unsent-changes warning is on screen
+let closedForInstall = false;
 let controlToken = '';
 
 function log(line: string) {
@@ -69,18 +70,16 @@ function showSplash() {
   splash.on('closed', () => (splash = null));
 }
 
-/** Any HTTP answer (even 404 or 401) means the backend is up and listening. */
-async function backendReady(port: number, timeoutMs = 90_000) {
+/**
+ * The UI is built to call a fixed port, so another program on it cannot be worked around: say so. A copy
+ * that was just closed can still be letting go of the port, so give it a moment.
+ */
+async function requireFreePort(port: number, timeoutMs = 8000) {
   const until = Date.now() + timeoutMs;
-  while (Date.now() < until) {
-    try {
-      await fetch(`http://127.0.0.1:${port}/api/sync/pending`, { signal: AbortSignal.timeout(2000) });
-      return;
-    } catch {
-      await new Promise((r) => setTimeout(r, 400));
-    }
+  while (await portTaken(port)) {
+    if (Date.now() > until) throw new Error(`Port ${port} is being used by another program. Close that program, then open Solar Store again.`);
+    await new Promise((r) => setTimeout(r, 500));
   }
-  throw new Error('The local server did not start');
 }
 
 function startBackend(vaultKey: string) {
@@ -135,20 +134,6 @@ function startFrontend() {
   }
 }
 
-/** Any HTTP answer (a redirect to sign-in counts) means the UI server is up. */
-async function frontendReady(port: number, timeoutMs = 60_000) {
-  const until = Date.now() + timeoutMs;
-  while (Date.now() < until) {
-    try {
-      await fetch(`http://127.0.0.1:${port}/`, { redirect: 'manual', signal: AbortSignal.timeout(3000) });
-      return;
-    } catch {
-      await new Promise((r) => setTimeout(r, 400));
-    }
-  }
-  throw new Error('The app screen did not start');
-}
-
 function pushStatus(s: SupervisorStatus) {
   win?.webContents.send('desktop:backend-status', s);
 }
@@ -168,10 +153,13 @@ async function boot() {
   await pg.start(log);
   await pg.migrate({ desktopSql: join(ROOT, 'desktop', 'sql'), supabaseMigrations: join(ROOT, 'supabase', 'migrations') }, log);
 
+  await requireFreePort(cfg.backendPort);
+  if (cfg.serveFrontend) await requireFreePort(cfg.frontendPort);
+
   backend = new Supervisor({
     name: 'backend',
     start: () => startBackend(vault.key),
-    ready: () => backendReady(cfg.backendPort),
+    ready: (child) => listening(child, 'The local server', 90_000),
     onStatus: (s) => {
       pushStatus(s);
       if (s.state === 'failed' && !quitting) void offerRestart('local server', backend, s);
@@ -184,7 +172,7 @@ async function boot() {
     frontend = new Supervisor({
       name: 'frontend',
       start: startFrontend,
-      ready: () => frontendReady(cfg.frontendPort),
+      ready: (child) => listening(child, 'The app screen', 60_000),
       onStatus: (s) => {
         if (s.state === 'failed' && !quitting) void offerRestart('app screen server', frontend!, s);
       },
@@ -242,7 +230,16 @@ async function boot() {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { autoUpdater } = require('electron-updater') as { autoUpdater: UpdaterLike };
     updates = setupUpdater({
-      onState: (s) => win?.webContents.send('desktop:update-state', { current: app.getVersion(), ...s }),
+      onState: (s) => {
+        // The installer could not be started after everything was closed for it: open the app again.
+        if (s.status === 'error' && closedForInstall) {
+          app.relaunch();
+          app.quit();
+          return;
+        }
+        win?.webContents.send('desktop:update-state', { current: app.getVersion(), ...s });
+      },
+      beforeInstall: closeForInstall,
       updater: autoUpdater,
       isPackaged: app.isPackaged,
       enabled: cfg.autoUpdate,
@@ -284,36 +281,61 @@ async function pendingCount(): Promise<number> {
   }
 }
 
+/** Resolves true when it is fine to close: nothing is unsent, or the person chose to close anyway. */
+async function confirmUnsent(): Promise<boolean> {
+  const pending = backend ? await pendingCount() : 0;
+  if (pending === 0) return true;
+  const { response } = await dialog.showMessageBox({
+    type: 'warning',
+    buttons: ['Keep working', 'Quit anyway'],
+    defaultId: 0,
+    cancelId: 0,
+    message: `${pending} change${pending === 1 ? '' : 's'} not synced yet`,
+    detail: 'They are safe on this computer and will sync next time you are online. Quit anyway?',
+  });
+  return response === 1;
+}
+
+async function stopServers() {
+  try {
+    await frontend?.stop(); // screen server first, then the backend, so nothing is mid-write when the database goes
+    await backend?.stop();
+  } finally {
+    pg?.stop();
+  }
+}
+
+/**
+ * Before an update is installed. The installer replaces the database program's files, so everything has
+ * to be stopped BEFORE it starts, and "Keep working" has to mean that it never starts.
+ */
+async function closeForInstall(): Promise<boolean> {
+  if (asking || quitting) return false;
+  asking = true;
+  if (!(await confirmUnsent())) {
+    asking = false;
+    return false;
+  }
+  quitting = true;
+  closedForInstall = true;
+  await stopServers().catch((e: Error) => log(`could not stop cleanly before the update: ${e.message}`));
+  return true;
+}
+
 app.on('before-quit', async (e) => {
   if (quitting) return;
   e.preventDefault();
   if (asking) return;
   asking = true;
-  const pending = backend ? await pendingCount() : 0;
-  if (pending > 0) {
-    const { response } = await dialog.showMessageBox({
-      type: 'warning',
-      buttons: ['Keep working', 'Quit anyway'],
-      defaultId: 0,
-      cancelId: 0,
-      message: `${pending} change${pending === 1 ? '' : 's'} not synced yet`,
-      detail: 'They are safe on this computer and will sync next time you are online. Quit anyway?',
-    });
-    if (response === 0) {
-      asking = false;
-      return;
-    }
+  if (!(await confirmUnsent())) {
+    asking = false;
+    return;
   }
   quitting = true;
   try {
-    await frontend?.stop(); // screen server first, then the backend, so nothing is mid-write when the database goes
-    await backend?.stop();
+    await stopServers();
   } finally {
-    try {
-      pg?.stop();
-    } finally {
-      app.quit();
-    }
+    app.quit();
   }
 });
 

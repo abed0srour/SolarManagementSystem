@@ -31,6 +31,8 @@ export type UpdaterDeps = {
   /** Ask the person. Resolves true for the first button. */
   ask: (message: string, detail: string, yes: string, no: string) => Promise<boolean>;
   log: (line: string) => void;
+  /** Close the app's own processes first. Resolves false when the person chose to keep working. */
+  beforeInstall?: () => Promise<boolean>;
   delayMs?: number;
   /** How often an app left open looks again. */
   everyMs?: number;
@@ -91,6 +93,11 @@ export function setupUpdater(d: UpdaterDeps): UpdaterHandle {
     await safe('download', () => u.downloadUpdate());
   };
 
+  const install = async () => {
+    if (d.beforeInstall && !(await d.beforeInstall())) return;
+    u.quitAndInstall();
+  };
+
   u.on('error', (e: Error) => failed(`auto-update: ${e?.message ?? e}`));
   u.on('update-not-available', () => {
     d.log('auto-update: up to date');
@@ -119,7 +126,7 @@ export function setupUpdater(d: UpdaterDeps): UpdaterHandle {
     if (manual) return;
     void safe('install prompt', async () => {
       const yes = await d.ask(`Version ${version} is ready`, 'Restart now to install it? Any unsent changes stay safe and sync later.', 'Restart and install', 'Later');
-      if (yes) u.quitAndInstall();
+      if (yes) await install();
     });
   });
 
@@ -144,7 +151,7 @@ export function setupUpdater(d: UpdaterDeps): UpdaterHandle {
       return download();
     },
     install: () => {
-      if (state.status === 'ready') u.quitAndInstall();
+      if (state.status === 'ready') void safe('install', install);
     },
     stop: () => {
       clearTimeout(timer);

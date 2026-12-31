@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'fs';
+import { createServer } from 'net';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { describe, it } from 'node:test';
 import { loadConfig } from './config';
-import { Supervisor } from './supervisor';
+import { portTaken } from './postgres-manager';
+import { listening, Supervisor } from './supervisor';
 import { Cipher, loadOrCreateVaultKey } from './vault-key';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'desktop-test-'));
@@ -106,6 +108,37 @@ const child = (script: string) => () => spawn(process.execPath, ['-e', script], 
 const POLITE = `process.on('disconnect',()=>process.exit(0)); setInterval(()=>{},1000)`;
 /** Ignores the polite request, so only a kill ends it. */
 const STUBBORN = `process.on('disconnect',()=>{}); setInterval(()=>{},1000)`;
+
+describe('trusting the local servers', () => {
+  const run = (script: string) => spawn(process.execPath, ['-e', script], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+
+  it('is ready only when our own child says it is listening', async () => {
+    const good = run(`setTimeout(()=>process.send({listening:true}),50); process.on('disconnect',()=>process.exit(0))`);
+    await listening(good, 'The server', 5000);
+    good.disconnect();
+    await assert.rejects(listening(run('process.exit(1)'), 'The server', 5000), /stopped while starting/);
+    const silent = run(`process.on('disconnect',()=>process.exit(0)); setInterval(()=>{},1000)`);
+    await assert.rejects(listening(silent, 'The server', 100), /did not start/);
+    silent.disconnect();
+  });
+
+  it('the screen server reports when it is really listening', async () => {
+    const server = join(tmp(), 'server.js');
+    writeFileSync(server, `require('http').createServer(()=>{}).listen(0, '127.0.0.1')`);
+    const c = spawn(process.execPath, [join(__dirname, 'serve-frontend.js')], { env: { ...process.env, DESKTOP_FRONTEND_SERVER: server }, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+    await listening(c, 'The app screen', 5000);
+    c.disconnect();
+  });
+
+  it('notices a port another program holds', async () => {
+    const held = createServer();
+    await new Promise<void>((r) => held.listen(0, '127.0.0.1', () => r()));
+    const port = (held.address() as { port: number }).port;
+    assert.equal(await portTaken(port), true);
+    await new Promise((r) => held.close(r));
+    assert.equal(await portTaken(port), false);
+  });
+});
 
 describe('supervisor', () => {
   it('restarts a crashed process, then gives up after too many crashes in a row', async () => {

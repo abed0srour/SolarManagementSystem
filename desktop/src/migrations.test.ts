@@ -91,6 +91,15 @@ describe('migration runner (real Postgres 17)', { skip: available ? false : `no 
     rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   });
 
+  it('marks an update as a system change, so rows it rewrites are not queued for upload', async () => {
+    const p = fakeProject({ ...base, schema: { '20260101_a.sql': `CREATE TABLE seen AS SELECT current_setting('sync.applying', true) AS v;` } });
+    const c = await freshDb();
+    await applyMigrations(c, collectMigrations(p));
+    assert.equal((await c.query('SELECT v FROM seen')).rows[0].v, 'on');
+    assert.notEqual((await c.query(`SELECT current_setting('sync.applying', true) AS v`)).rows[0].v, 'on', 'only for the update itself');
+    await c.end();
+  });
+
   it('applies desktop files in order, skips cloud-only files, and a second start does nothing', async () => {
     const p = fakeProject(base);
     const c = await freshDb();
