@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Post, Query } from '@nestjs/common';
 import { Type } from 'class-transformer';
-import { IsArray, IsIn, IsInt, IsNumber, IsOptional, IsString, Min, ValidateNested } from 'class-validator';
+import { IsArray, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Min, ValidateNested } from 'class-validator';
 import { PurchaseReturnsService } from './purchase-returns.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
 
@@ -29,6 +29,11 @@ class ReturnLineDto {
 }
 
 class CreatePurchaseReturnDto {
+  /** Made by the screen, so that a repeated request is recorded once. */
+  @IsOptional()
+  @IsUUID()
+  requestId?: string;
+
   @IsString()
   purchaseOrderId: string;
 

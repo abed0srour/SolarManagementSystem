@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { Undo2, CheckSquare, ListPlus, Plus, Trash2 } from 'lucide-react';
 import { api, errMsg, fmtMoney } from '../../../../../lib/api';
 import { invalidateCache } from '../../../../../lib/cache';
+import { sendOnce } from '../../../../../lib/pay-once';
 import StatusChip from '../../../../../components/status-chip';
 import SerialPicker from '../../../../../components/serial-picker';
 import Field from '../../../../../components/form-field';
@@ -118,14 +119,18 @@ export default function PurchaseOrderReturnPage() {
   const submit = async () => {
     setBusy(true);
     try {
-      await api.post('/purchase-returns', {
-        purchaseOrderId: po.id,
-        items,
-        refundMethod: form.refundMethod,
-        creditNoteRef: form.creditNoteRef || undefined,
-        notes: form.notes || undefined,
-        refundDate: form.refundDate || undefined,
-      });
+      // The same id goes again if the reply was lost, so the return is recorded once.
+      await sendOnce(`return:${po.id}`, (requestId) =>
+        api.post('/purchase-returns', {
+          requestId,
+          purchaseOrderId: po.id,
+          items,
+          refundMethod: form.refundMethod,
+          creditNoteRef: form.creditNoteRef || undefined,
+          notes: form.notes || undefined,
+          refundDate: form.refundDate || undefined,
+        }),
+      );
       // Stock, the PO's returnedQty/paidAmount, and the returns list all
       // changed server-side — without this, the Inventory and Purchase
       // Orders pages keep showing pre-return figures from their cache.

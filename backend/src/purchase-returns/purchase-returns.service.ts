@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
@@ -15,6 +15,7 @@ interface ReturnLine {
 }
 
 interface CreateReturnDto {
+  requestId?: string;
   purchaseOrderId: string;
   items: ReturnLine[];
   refundMethod?: 'CASH' | 'WHISH' | 'OMT' | 'CREDIT_NOTE';
@@ -22,6 +23,9 @@ interface CreateReturnDto {
   notes?: string;
   refundDate?: string;
 }
+
+/** What a request sends back, to tell a repeat from a different request. */
+const sentBack = (lines: ReturnLine[]) => JSON.stringify(lines.map((l) => `${l.productId}x${l.quantity}`).sort());
 
 /**
  * Returning goods to the supplier — the mirror image of a goods receipt.
@@ -155,7 +159,26 @@ export class PurchaseReturnsService {
    * untouched, so no re-costing is needed here.
    */
   async create(userId: string, dto: CreateReturnDto) {
-    const po = await this.prisma.purchaseOrder.findUnique({
+    const done = await this.prisma.$transaction((tx) => this.createIn(tx, userId, dto), { timeout: 20_000 });
+    if (done.log) await this.audit.log(userId, 'RETURN', 'PurchaseOrder', dto.purchaseOrderId, done.log);
+    return this.findOne(done.returnId);
+  }
+
+  /** Check and save together: another return on this purchase order waits until this one is saved. */
+  private async createIn(tx: Prisma.TransactionClient, userId: string, dto: CreateReturnDto) {
+    await tx.purchaseOrder.updateMany({ where: { id: dto.purchaseOrderId }, data: { total: { increment: 0 } } });
+    if (dto.requestId) {
+      const existing = await tx.supplierReturn.findUnique({ where: { id: dto.requestId } });
+      if (existing) {
+        const recorded = (existing.items as unknown as ReturnLine[]) ?? [];
+        if (existing.purchaseOrderId !== dto.purchaseOrderId || sentBack(recorded) !== sentBack(dto.items)) {
+          throw new ConflictException('A different return was already recorded by this request. Check the supplier returns list.');
+        }
+        return { returnId: existing.id, log: null };
+      }
+    }
+
+    const po = await tx.purchaseOrder.findUnique({
       relationLoadStrategy: 'join',
       where: { id: dto.purchaseOrderId },
       include: { items: { include: { product: { select: { name: true, trackSerials: true, isService: true } } } } },
@@ -171,7 +194,7 @@ export class PurchaseReturnsService {
     // matching units out leaves the serial container holding hardware that has
     // already gone back to the supplier — drift someone else has to find and
     // clear by hand later.
-    const stillInStock = await this.prisma.productUnit.groupBy({
+    const stillInStock = await tx.productUnit.groupBy({
       by: ['productId'],
       where: { purchaseOrderId: po.id, status: 'IN_STOCK' },
       _count: { _all: true },
@@ -227,117 +250,107 @@ export class PurchaseReturnsService {
     // it received, and the rest is simply an unpaid balance that disappears.
     const cashRefund = method === 'CREDIT_NOTE' ? 0 : Math.min(totalAmount, round2(Number(po.paidAmount)));
 
-    const number = await this.numbering.next('SUPPLIER_RETURN');
-    const paymentNumber = cashRefund > 0 ? await this.numbering.next('PAYMENT') : null;
+    const number = await this.numbering.next('SUPPLIER_RETURN', tx);
+    const paymentNumber = cashRefund > 0 ? await this.numbering.next('PAYMENT', tx) : null;
 
-    const returnId = await this.prisma.$transaction(async (tx) => {
-      // Created first so the stock movements can point at a real return id.
-      const ret = await tx.supplierReturn.create({
-        data: {
-          number,
-          supplierId: po.supplierId,
-          purchaseOrderId: po.id,
+    // Created first so the stock movements can point at a real return id.
+    const ret = await tx.supplierReturn.create({
+      data: {
+        id: dto.requestId,
+        number,
+        supplierId: po.supplierId,
+        purchaseOrderId: po.id,
+        warehouseId: po.warehouseId,
+        status: method === 'CREDIT_NOTE' ? 'CREDITED' : 'SENT',
+        refundMethod: method,
+        totalAmount,
+        creditNoteRef: dto.creditNoteRef,
+        notes: dto.notes,
+        createdById: userId,
+        items: lines.map(({ line, serials, unitCost, lineTotal }) => ({
+          productId: line.productId,
+          quantity: line.quantity,
+          unitCost,
+          lineTotal,
+          serialNumbers: serials.length ? serials : undefined,
+          reason: line.reason,
+        })) as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    for (const { line, item, serials } of lines) {
+      // Services were never stocked, so there is nothing to take out.
+      if (!item.product.isService) {
+        await this.stock.adjustStock(tx, {
+          productId: line.productId,
           warehouseId: po.warehouseId,
-          status: method === 'CREDIT_NOTE' ? 'CREDITED' : 'SENT',
-          refundMethod: method,
-          totalAmount,
-          creditNoteRef: dto.creditNoteRef,
-          notes: dto.notes,
-          createdById: userId,
-          items: lines.map(({ line, serials, unitCost, lineTotal }) => ({
-            productId: line.productId,
-            quantity: line.quantity,
-            unitCost,
-            lineTotal,
-            serialNumbers: serials.length ? serials : undefined,
-            reason: line.reason,
-          })) as unknown as Prisma.InputJsonValue,
-        },
+          delta: -line.quantity,
+          type: 'RETURN_OUT',
+          userId,
+          reason: `Returned to supplier on ${number} (${po.number})`,
+          refType: 'SupplierReturn',
+          refId: ret.id,
+        });
+      }
+
+      if (serials.length) {
+        // Only units still sitting in stock from this PO can go back — a unit
+        // already sold or returned once must not be shipped out twice.
+        const eligible = await tx.productUnit.findMany({
+          where: { serialNumber: { in: serials }, productId: line.productId, purchaseOrderId: po.id, status: 'IN_STOCK' },
+          select: { serialNumber: true },
+        });
+        if (eligible.length !== serials.length) {
+          const ok = new Set(eligible.map((u) => u.serialNumber));
+          throw new BadRequestException(
+            `These serials are not in stock on ${po.number} and cannot be returned: ` +
+              serials.filter((s) => !ok.has(s)).join(', '),
+          );
+        }
+        await tx.productUnit.updateMany({
+          where: { serialNumber: { in: serials } },
+          data: { status: 'RETURNED_TO_SUPPLIER', warehouseId: null },
+        });
+      }
+
+      await tx.purchaseOrderItem.update({
+        where: { id: item.id },
+        data: { returnedQty: { increment: line.quantity } },
       });
+    }
 
-      for (const { line, item, serials } of lines) {
-        // Services were never stocked, so there is nothing to take out.
-        if (!item.product.isService) {
-          await this.stock.adjustStock(tx, {
-            productId: line.productId,
-            warehouseId: po.warehouseId,
-            delta: -line.quantity,
-            type: 'RETURN_OUT',
-            userId,
-            reason: `Returned to supplier on ${number} (${po.number})`,
-            refType: 'SupplierReturn',
-            refId: ret.id,
-          });
-        }
-
-        if (serials.length) {
-          // Only units still sitting in stock from this PO can go back — a unit
-          // already sold or returned once must not be shipped out twice.
-          const eligible = await tx.productUnit.findMany({
-            where: { serialNumber: { in: serials }, productId: line.productId, purchaseOrderId: po.id, status: 'IN_STOCK' },
-            select: { serialNumber: true },
-          });
-          if (eligible.length !== serials.length) {
-            const ok = new Set(eligible.map((u) => u.serialNumber));
-            throw new BadRequestException(
-              `These serials are not in stock on ${po.number} and cannot be returned: ` +
-                serials.filter((s) => !ok.has(s)).join(', '),
-            );
-          }
-          await tx.productUnit.updateMany({
-            where: { serialNumber: { in: serials } },
-            data: { status: 'RETURNED_TO_SUPPLIER', warehouseId: null },
-          });
-        }
-
-        await tx.purchaseOrderItem.update({
-          where: { id: item.id },
-          data: { returnedQty: { increment: line.quantity } },
-        });
-      }
-
-      if (paymentNumber && cashRefund > 0) {
-        // Money coming back in, so INCOMING — it shows on the Payments page
-        // next to the outgoing payment it reverses.
-        await tx.payment.create({
-          data: {
-            number: paymentNumber,
-            direction: 'INCOMING',
-            purchaseOrderId: po.id,
-            supplierId: po.supplierId,
-            method: method as any,
-            amount: cashRefund,
-            currency: po.currency,
-            exchangeRate: po.exchangeRate,
-            paymentDate: dto.refundDate ? new Date(dto.refundDate) : new Date(),
-            reference: dto.creditNoteRef,
-            notes: `Refund from supplier on ${number} (${po.number})`,
-            createdById: userId,
-          },
-        });
-      }
-
-      await tx.purchaseOrder.update({
-        where: { id: po.id },
+    if (paymentNumber && cashRefund > 0) {
+      // Money coming back in, so INCOMING — it shows on the Payments page
+      // next to the outgoing payment it reverses.
+      await tx.payment.create({
         data: {
-          returnedAmount: { increment: totalAmount },
-          // Cash back reduces what we have paid; the credit-note case leaves
-          // paidAmount alone and shrinks the bill instead.
-          ...(cashRefund > 0 ? { paidAmount: { decrement: cashRefund } } : {}),
+          number: paymentNumber,
+          direction: 'INCOMING',
+          purchaseOrderId: po.id,
+          supplierId: po.supplierId,
+          method: method as any,
+          amount: cashRefund,
+          currency: po.currency,
+          exchangeRate: po.exchangeRate,
+          paymentDate: dto.refundDate ? new Date(dto.refundDate) : new Date(),
+          reference: dto.creditNoteRef,
+          notes: `Refund from supplier on ${number} (${po.number})`,
+          createdById: userId,
         },
       });
+    }
 
-      return ret.id;
+    await tx.purchaseOrder.update({
+      where: { id: po.id },
+      data: {
+        returnedAmount: { increment: totalAmount },
+        // Cash back reduces what we have paid; the credit-note case leaves
+        // paidAmount alone and shrinks the bill instead.
+        ...(cashRefund > 0 ? { paidAmount: { decrement: cashRefund } } : {}),
+      },
     });
 
-    await this.audit.log(userId, 'RETURN', 'PurchaseOrder', po.id, {
-      number,
-      purchaseOrder: po.number,
-      totalAmount,
-      cashRefund,
-      method,
-    });
-    return this.findOne(returnId);
+    return { returnId: ret.id, log: { number, purchaseOrder: po.number, totalAmount, cashRefund, method } };
   }
 
   /** Move a return along its lifecycle (SENT -> CREDITED/REPLACED/CLOSED). */

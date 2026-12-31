@@ -1,5 +1,6 @@
 {
   "This order was changed by someone else. Reload it.": "عدّل شخص آخر هذا الطلب. أعد تحميل الصفحة.",
+  "A different return was already recorded by this request. Check the supplier returns list.": "سُجّل من هذا الطلب مرتجع مختلف. راجع قائمة مرتجعات الموردين.",
   "Missing access token": "لم يتم تسجيل الدخول. سجّل الدخول من جديد",
   "This account no longer exists": "هذا الحساب لم يعد موجودًا",
   "Profile not found": "الملف الشخصي غير موجود",
