@@ -215,7 +215,17 @@ export class PurchaseOrdersService {
     };
   }
 
+  /** Receiving, returns and costs all find a line by its product, and costs are kept in USD. */
+  private assertOrderable(dto: { items?: { productId: string }[]; currency?: string; exchangeRate?: number }) {
+    if ((dto.currency && dto.currency !== 'USD') || (dto.exchangeRate !== undefined && Number(dto.exchangeRate) !== 1))
+      throw new BadRequestException('Purchase orders are in USD only');
+    const ids = (dto.items ?? []).map((i) => i.productId);
+    if (new Set(ids).size !== ids.length)
+      throw new BadRequestException('Each product may only appear once on a purchase order');
+  }
+
   async create(userId: string, dto: PurchaseOrderDto) {
+    this.assertOrderable(dto);
     let warehouseId = dto.warehouseId;
     if (!warehouseId) {
       const warehouses = await this.prisma.warehouse.findMany({ select: { id: true } });
@@ -261,6 +271,7 @@ export class PurchaseOrdersService {
   }
 
   async update(userId: string, id: string, dto: UpdatePurchaseOrderDto) {
+    this.assertOrderable(dto);
     const po = await this.prisma.$transaction(async (tx) => {
       const existing = await this.lockOrder(tx, id);
       if (!['DRAFT', 'SENT'].includes(existing.status) || this.hasReceipts(existing))

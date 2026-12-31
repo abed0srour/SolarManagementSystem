@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
@@ -158,14 +158,14 @@ export class PurchaseReturnsService {
    * received at — returning at cost leaves the product's weighted average
    * untouched, so no re-costing is needed here.
    */
-  async create(userId: string, dto: CreateReturnDto) {
-    const done = await this.prisma.$transaction((tx) => this.createIn(tx, userId, dto), { timeout: 20_000 });
+  async create(userId: string, dto: CreateReturnDto, mayTakeCash = true) {
+    const done = await this.prisma.$transaction((tx) => this.createIn(tx, userId, dto, mayTakeCash), { timeout: 20_000 });
     if (done.log) await this.audit.log(userId, 'RETURN', 'PurchaseOrder', dto.purchaseOrderId, done.log);
     return this.findOne(done.returnId);
   }
 
   /** Check and save together: another return on this purchase order waits until this one is saved. */
-  private async createIn(tx: Prisma.TransactionClient, userId: string, dto: CreateReturnDto) {
+  private async createIn(tx: Prisma.TransactionClient, userId: string, dto: CreateReturnDto, mayTakeCash: boolean) {
     await tx.purchaseOrder.updateMany({ where: { id: dto.purchaseOrderId }, data: { total: { increment: 0 } } });
     if (dto.requestId) {
       const existing = await tx.supplierReturn.findUnique({ where: { id: dto.requestId } });
@@ -187,7 +187,9 @@ export class PurchaseReturnsService {
     if (po.status === 'CANCELLED') throw new BadRequestException('Cannot return against a cancelled purchase order');
     if (!dto.items?.length) throw new BadRequestException('Nothing to return');
 
-    const method = dto.refundMethod ?? 'CASH';
+    // Money comes back by default only when the order was paid in full.
+    const owed = round2(Number(po.total) - Number(po.returnedAmount ?? 0) - Number(po.paidAmount));
+    const method = dto.refundMethod ?? (owed > 0.01 ? 'CREDIT_NOTE' : 'CASH');
 
     // Units from this PO still sitting in stock, so a serial-tracked line can be
     // held to naming them. A line that takes quantity out without taking the
@@ -241,6 +243,11 @@ export class PurchaseReturnsService {
 
       const unitCost = line.unitCost ?? Number(item.unitCost);
       if (unitCost < 0) throw new BadRequestException('Unit cost cannot be negative');
+      if (unitCost > Number(item.unitCost) + 0.001) {
+        throw new BadRequestException(
+          `"${item.product.name}" cannot be returned for more than the ${Number(item.unitCost).toFixed(2)} paid for each`,
+        );
+      }
 
       return { line, item, serials, unitCost, lineTotal: round2(line.quantity * unitCost) };
     });
@@ -249,6 +256,8 @@ export class PurchaseReturnsService {
     // Only refund cash we actually paid — a supplier can't hand back more than
     // it received, and the rest is simply an unpaid balance that disappears.
     const cashRefund = method === 'CREDIT_NOTE' ? 0 : Math.min(totalAmount, round2(Number(po.paidAmount)));
+
+    if (cashRefund > 0 && !mayTakeCash) throw new ForbiddenException('Your role does not allow this (finance.write)');
 
     const number = await this.numbering.next('SUPPLIER_RETURN', tx);
     const paymentNumber = cashRefund > 0 ? await this.numbering.next('PAYMENT', tx) : null;

@@ -50,18 +50,6 @@ class SupplierPriceDto {
   currency?: string;
 }
 
-class SupplierReturnDto {
-  @IsString()
-  supplierId: string;
-
-  @IsArray()
-  items: any[]; // [{ productId, quantity, serialNumbers?, reason? }]
-
-  @IsOptional()
-  @IsString()
-  notes?: string;
-}
-
 class SupplierReturnUpdateDto {
   @IsOptional()
   @IsIn(['PENDING', 'SENT', 'CREDITED', 'REPLACED', 'CLOSED'])
@@ -95,11 +83,6 @@ export class SuppliersController {
   @Get('returns')
   returns(@Query() query: any) {
     return this.service.supplierReturns(query);
-  }
-
-  @Post('returns')
-  createReturn(@CurrentUser() user: AuthUser, @Body() dto: SupplierReturnDto) {
-    return this.service.createSupplierReturn(user.id, dto);
   }
 
   @Patch('returns/:id')

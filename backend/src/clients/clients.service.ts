@@ -315,10 +315,18 @@ export class ClientsService {
     return { success: true, alreadyActive: false };
   }
 
+  /** Money still open either way, which would drop out of sight with the client. */
+  private async openWith(id: string): Promise<{ blockedReason?: 'HAS_DEBT' | 'HAS_CREDIT' }> {
+    if (((await this.outstandingByClient([id])).get(id) ?? 0) > 0.005) return { blockedReason: 'HAS_DEBT' };
+    const credit = await this.prisma.storeCreditEntry.aggregate({ where: { clientId: id }, _sum: { amount: true } });
+    return Number(credit._sum.amount ?? 0) > 0.005 ? { blockedReason: 'HAS_CREDIT' } : {};
+  }
+
   /** Can this be deleted outright? `remove()` re-checks server-side. */
   async usage(id: string): Promise<UsageReport> {
     const counts = await this.clientUsage(id);
-    return { used: !isUnused(counts), usedBy: usedBy(counts) };
+    const used = !isUnused(counts);
+    return { used, usedBy: usedBy(counts), archivable: used, ...(await this.openWith(id)) };
   }
 
   async remove(userId: string, id: string): Promise<SafeDeleteResult> {
@@ -327,22 +335,18 @@ export class ClientsService {
 
     const counts = await this.clientUsage(id);
 
-    if (!isUnused(counts)) {
-      const used = usedBy(counts);
-      const parts: string[] = [];
-      if (used.salesOrders) parts.push(`${used.salesOrders} sales order(s)`);
-      if (used.invoices) parts.push(`${used.invoices} invoice(s)`);
-      if (used.payments) parts.push(`${used.payments} payment(s)`);
-      if (used.quotations) parts.push(`${used.quotations} quotation(s)`);
-      if (used.installations) parts.push(`${used.installations} installation(s)`);
-      if (used.warrantyClaims) parts.push(`${used.warrantyClaims} warranty claim(s)`);
-      if (used.serviceJobs) parts.push(`${used.serviceJobs} service job(s)`);
-      if (used.refunds) parts.push(`${used.refunds} refund(s)`);
-      if (used.creditMoves) parts.push('store credit history');
-      const details = parts.length > 0 ? parts.join(', ') : 'linked records';
+    const open = (await this.openWith(id)).blockedReason;
+    if (open) {
       throw new BadRequestException(
-        `Cannot delete client "${client.name}" because they have existing relations (${details}).`,
+        open === 'HAS_DEBT'
+          ? `"${client.name}" still owes money, so they cannot be archived`
+          : `"${client.name}" still has store credit, so they cannot be archived`,
       );
+    }
+    if (!isUnused(counts)) {
+      await this.prisma.client.update({ where: { id }, data: { deletedAt: new Date(), isActive: false } });
+      await this.audit.log(userId, 'ARCHIVE', 'Client', id);
+      return { success: true, mode: 'ARCHIVED', usedBy: usedBy(counts) };
     }
 
     await this.prisma.client.delete({ where: { id } });

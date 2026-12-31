@@ -357,12 +357,12 @@ export class ProductsService {
       for (const v of data.variants) {
         const sku = String(v.sku).trim();
         const name = String(v.name).trim();
-        const salePrice = Number(v.salePrice) || Number(parent.salePrice);
-        const costPrice = v.costPrice !== undefined ? Number(v.costPrice) : Number(parent.costPrice);
-
         const existing = await tx.product.findFirst({
           where: { sku, tenantId },
         });
+        // A price the screen did not send stays as it is, so an average cost set since it opened survives.
+        const salePrice = Number(v.salePrice) || Number((existing ?? parent).salePrice);
+        const costPrice = v.costPrice !== undefined ? Number(v.costPrice) : Number((existing ?? parent).costPrice);
 
         if (existing) {
           if (existing.parentProductId && existing.parentProductId !== parent.id) {
@@ -385,6 +385,19 @@ export class ProductsService {
             },
           });
           results.push(updated);
+          if (salePrice !== Number(existing.salePrice) || costPrice !== Number(existing.costPrice)) {
+            await tx.priceHistory.create({
+              data: {
+                productId: existing.id,
+                oldCostPrice: existing.costPrice,
+                newCostPrice: costPrice,
+                oldSalePrice: existing.salePrice,
+                newSalePrice: salePrice,
+                reason: 'Variant update',
+                changedById: userId,
+              },
+            });
+          }
         } else {
           const created = await tx.product.create({
             data: {
@@ -449,11 +462,12 @@ export class ProductsService {
     if (!variant) throw new NotFoundException('Variant not found');
 
     const counts = await this.productUsage(variantId);
-    if (!isUnused(counts)) {
-      throw new BadRequestException('Cannot delete variant with existing sales, purchases or inventory records');
+    if (isUnused(counts)) {
+      await this.prisma.product.delete({ where: { id: variantId } });
+    } else {
+      if (counts.stockOnHand) throw new BadRequestException('This variant still has stock, so it cannot be removed');
+      await this.prisma.product.update({ where: { id: variantId }, data: { deletedAt: new Date(), isActive: false } });
     }
-
-    await this.prisma.product.delete({ where: { id: variantId } });
 
     const remaining = await this.prisma.product.count({
       where: { parentProductId: productId, deletedAt: null },
@@ -537,6 +551,10 @@ export class ProductsService {
           continue;
         }
         const salePrice = Number(row.salePrice ?? 0);
+        if (row.costPrice !== undefined && !(Number(row.costPrice) >= 0)) {
+          results.push({ row: line, sku, status: 'error', message: 'Cost price must be zero or greater' });
+          continue;
+        }
         if (!Number.isFinite(salePrice) || salePrice < 0) {
           results.push({ row: line, sku, status: 'error', message: 'Sale price must be zero or greater' });
           continue;
@@ -655,7 +673,20 @@ export class ProductsService {
 
   async usage(id: string): Promise<UsageReport> {
     const counts = await this.productUsage(id);
-    return { used: !isUnused(counts), usedBy: usedBy(counts) };
+    const used = !isUnused(counts);
+    return {
+      used,
+      usedBy: usedBy(counts),
+      archivable: used,
+      ...((await this.hasStock(id)) ? { blockedReason: 'HAS_STOCK' } : {}),
+    };
+  }
+
+  /** Stock of the product or of any of its variants. */
+  private async hasStock(id: string) {
+    return (
+      (await this.prisma.stockLevel.count({ where: { product: { OR: [{ id }, { parentProductId: id }] }, quantity: { gt: 0 } } })) > 0
+    );
   }
 
   private async productUsage(id: string): Promise<Record<string, number>> {
@@ -683,7 +714,11 @@ export class ProductsService {
     const row = await this.prisma.product.findUnique({ where: { id } });
     if (!row) throw new NotFoundException('Product not found');
     if (!row.deletedAt) return { success: true, alreadyActive: true };
-    await this.prisma.product.update({ where: { id }, data: { deletedAt: null, isActive: true } });
+    // Variants archived along with it come back with it.
+    await this.prisma.product.updateMany({
+      where: { OR: [{ id }, { parentProductId: id, deletedAt: row.deletedAt }] },
+      data: { deletedAt: null, isActive: true },
+    });
     await this.audit.log(userId, 'RESTORE', 'Product', id);
     return { success: true, alreadyActive: false };
   }
@@ -692,23 +727,18 @@ export class ProductsService {
     const product = await this.prisma.product.findUnique({ where: { id } });
     if (!product) throw new NotFoundException('Product not found');
 
+    if (await this.hasStock(id)) {
+      throw new BadRequestException(`"${product.name}" still has stock, so it cannot be archived`);
+    }
     const counts = await this.productUsage(id);
     if (!isUnused(counts)) {
-      const used = usedBy(counts);
-      const parts: string[] = [];
-      if (used.invoiceItems) parts.push(`${used.invoiceItems} invoice item(s)`);
-      if (used.salesOrderItems) parts.push(`${used.salesOrderItems} sales order item(s)`);
-      if (used.purchaseOrderItems) parts.push(`${used.purchaseOrderItems} purchase order item(s)`);
-      if (used.quotationItems) parts.push(`${used.quotationItems} quotation item(s)`);
-      if (used.warrantyClaims) parts.push(`${used.warrantyClaims} warranty claim(s)`);
-      if (used.returnItems) parts.push(`${used.returnItems} return item(s)`);
-      if (used.stockOnHand) parts.push(`${used.stockOnHand} warehouse(s) with stock on hand`);
-      if (used.stockMovements) parts.push(`${used.stockMovements} stock movement(s)`);
-      if (used.units) parts.push(`${used.units} tracked serial unit(s)`);
-      const details = parts.length > 0 ? parts.join(', ') : 'linked transactions';
-      throw new BadRequestException(
-        `Cannot delete product "${product.name}" (${product.sku}) because it has existing relations (${details}).`,
-      );
+      const now = new Date();
+      await this.prisma.product.updateMany({
+        where: { OR: [{ id }, { parentProductId: id, deletedAt: null }] },
+        data: { deletedAt: now, isActive: false },
+      });
+      await this.audit.log(userId, 'ARCHIVE', 'Product', id);
+      return { success: true, mode: 'ARCHIVED', usedBy: usedBy(counts) };
     }
 
     await this.prisma.product.delete({ where: { id } });

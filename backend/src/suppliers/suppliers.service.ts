@@ -619,10 +619,15 @@ export class SuppliersService {
     return { success: true, alreadyActive: false };
   }
 
+  private async owes(id: string) {
+    return ((await this.accountsFor([id])).get(id)?.outstandingPayable ?? 0) > 0.005;
+  }
+
   /** Can this be deleted outright? `remove()` re-checks server-side. */
   async usage(id: string): Promise<UsageReport> {
     const counts = await this.supplierUsage(id);
-    return { used: !isUnused(counts), usedBy: usedBy(counts) };
+    const used = !isUnused(counts);
+    return { used, usedBy: usedBy(counts), archivable: used, ...((await this.owes(id)) ? { blockedReason: 'HAS_BALANCE' } : {}) };
   }
 
   async remove(userId: string, id: string): Promise<SafeDeleteResult> {
@@ -631,16 +636,13 @@ export class SuppliersService {
 
     const counts = await this.supplierUsage(id);
 
+    if (await this.owes(id)) {
+      throw new BadRequestException(`"${supplier.name}" is still owed money, so they cannot be archived`);
+    }
     if (!isUnused(counts)) {
-      const used = usedBy(counts);
-      const parts: string[] = [];
-      if (used.purchaseOrders) parts.push(`${used.purchaseOrders} purchase order(s)`);
-      if (used.purchaseReturns) parts.push(`${used.purchaseReturns} return(s)`);
-      if (used.expenses) parts.push(`${used.expenses} expense(s)`);
-      const details = parts.length > 0 ? parts.join(', ') : 'linked transactions';
-      throw new BadRequestException(
-        `Cannot delete supplier "${supplier.name}" because it has existing relations (${details}).`,
-      );
+      await this.prisma.supplier.update({ where: { id }, data: { deletedAt: new Date(), isActive: false } });
+      await this.audit.log(userId, 'ARCHIVE', 'Supplier', id);
+      return { success: true, mode: 'ARCHIVED', usedBy: usedBy(counts) };
     }
 
     await this.prisma.supplier.delete({ where: { id } });
@@ -672,24 +674,6 @@ export class SuppliersService {
       include: { supplier: { select: { name: true } } },
       orderBy: { createdAt: 'desc' },
     });
-  }
-
-  async createSupplierReturn(userId: string, data: { supplierId: string; items: any[]; notes?: string }) {
-    const number = await this.numbering.next('SUPPLIER_RETURN');
-    // Priced from the lines, because a return left at zero is invisible to the
-    // supplier's balance: it reduces what we owe by nothing at all, and the
-    // goods appear to have gone back for free.
-    const totalAmount = round2(
-      (data.items ?? []).reduce(
-        (sum: number, line: any) => sum + Number(line?.quantity ?? 0) * Number(line?.unitCost ?? 0),
-        0,
-      ),
-    );
-    const ret = await this.prisma.supplierReturn.create({
-      data: { number, supplierId: data.supplierId, items: data.items, notes: data.notes, totalAmount },
-    });
-    await this.audit.log(userId, 'CREATE', 'SupplierReturn', ret.id, { number });
-    return ret;
   }
 
   async updateSupplierReturn(userId: string, id: string, data: { status?: any; creditNoteRef?: string; notes?: string }) {

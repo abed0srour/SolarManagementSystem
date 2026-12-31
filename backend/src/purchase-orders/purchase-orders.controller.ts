@@ -5,6 +5,7 @@ import { IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID
 import { PurchaseOrdersService } from './purchase-orders.service';
 import { InvoicePdfService } from '../invoices/invoice-pdf.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
+import { requirePermission } from '../common/require-permission';
 import { PurchaseOrderStatus } from '@prisma/client';
 
 class PoItemDto {
@@ -199,6 +200,7 @@ export class PurchaseOrdersController {
 
   @Post(':id/pay')
   pay(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: PayDto) {
+    requirePermission(user, 'finance.write');
     return this.service.pay(user.id, id, dto);
   }
 

@@ -35,7 +35,7 @@ export class ProductHistoryService {
     if (!product) throw new NotFoundException('Product not found');
 
     const lines = await this.prisma.purchaseOrderItem.findMany({
-      where: { productId, purchaseOrder: { status: { not: 'DRAFT' }, deletedAt: null } },
+      where: { productId, purchaseOrder: { status: { notIn: ['DRAFT', 'CANCELLED'] }, deletedAt: null } },
       select: {
         quantity: true,
         unitCost: true,

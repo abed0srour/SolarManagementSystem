@@ -110,7 +110,8 @@ export class WorkersService {
 
   async usage(id: string): Promise<UsageReport> {
     const counts = await this.workerUsage(id);
-    return { used: !isUnused(counts), usedBy: usedBy(counts) };
+    const used = !isUnused(counts);
+    return { used, usedBy: usedBy(counts), archivable: used };
   }
 
   /** Purge a worker with no attendance history. */
@@ -120,13 +121,9 @@ export class WorkersService {
 
     const counts = await this.workerUsage(id);
     if (!isUnused(counts)) {
-      const used = usedBy(counts);
-      const parts: string[] = [];
-      if (used.attendance) parts.push(`${used.attendance} attendance record(s)`);
-      const details = parts.length > 0 ? parts.join(', ') : 'linked records';
-      throw new BadRequestException(
-        `Cannot delete worker "${worker.name}" because they have existing relations (${details}).`,
-      );
+      await this.prisma.worker.update({ where: { id }, data: { deletedAt: new Date(), isActive: false } });
+      await this.audit.log(userId, 'ARCHIVE', 'Worker', id);
+      return { success: true, mode: 'ARCHIVED', usedBy: usedBy(counts) };
     }
     await this.prisma.worker.delete({ where: { id } });
     await this.audit.log(userId, 'PURGE', 'Worker', id);

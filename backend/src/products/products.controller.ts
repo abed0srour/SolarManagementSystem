@@ -138,10 +138,12 @@ class BulkPriceRowDto {
 
   @IsOptional()
   @IsNumber()
+  @Min(0)
   costPrice?: number;
 
   @IsOptional()
   @IsNumber()
+  @Min(0)
   salePrice?: number;
 }
 
@@ -233,9 +235,10 @@ export class GenerateVariantItemDto {
   @MinLength(1)
   name: string;
 
+  @IsOptional()
   @IsNumber()
   @Min(0)
-  salePrice: number;
+  salePrice?: number;
 
   @IsOptional()
   @IsNumber()

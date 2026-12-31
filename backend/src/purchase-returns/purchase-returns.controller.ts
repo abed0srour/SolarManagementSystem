@@ -94,7 +94,7 @@ export class PurchaseReturnsController {
 
   @Post()
   create(@CurrentUser() user: AuthUser, @Body() dto: CreatePurchaseReturnDto) {
-    return this.service.create(user.id, dto);
+    return this.service.create(user.id, dto, user.permissions.includes('finance.write'));
   }
 
   @Post(':id/status')

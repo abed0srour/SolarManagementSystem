@@ -173,6 +173,12 @@ export class StockService {
     if (dto.unitCost !== undefined && dto.delta < 0) {
       throw new BadRequestException('A unit cost only applies when adding stock');
     }
+    if (dto.delta < 0) {
+      const product = await this.prisma.product.findFirst({ where: { id: dto.productId }, select: { trackSerials: true } });
+      if (product?.trackSerials && -dto.delta > (await this.emptySlots(dto.productId, dto.warehouseId))) {
+        throw new BadRequestException('These units have serial numbers. Use write-off and select them');
+      }
+    }
     await this.prisma.$transaction(async (tx) => {
       if (dto.unitCost !== undefined && dto.delta > 0) {
         // Must run before adjustStock so on-hand quantity is still pre-adjustment.
@@ -310,6 +316,19 @@ export class StockService {
   ) {
     if (dto.quantity <= 0) throw new BadRequestException('Quantity must be positive');
     if (dto.fromWarehouseId === dto.toWarehouseId) throw new BadRequestException('Warehouses must differ');
+    const product = await this.prisma.product.findFirst({ where: { id: dto.productId }, select: { trackSerials: true } });
+    const serials = [...new Set(dto.serialNumbers ?? [])];
+    if (product?.trackSerials) {
+      const here = await this.prisma.productUnit.count({
+        where: { serialNumber: { in: serials }, productId: dto.productId, warehouseId: dto.fromWarehouseId, status: 'IN_STOCK' },
+      });
+      if (here !== serials.length) throw new BadRequestException('Some serial numbers are not in stock in that warehouse');
+      // Only quantity with no serial recorded may move without naming one.
+      const unnamed = dto.quantity - serials.length;
+      if (unnamed < 0 || unnamed > (await this.emptySlots(dto.productId, dto.fromWarehouseId))) {
+        throw new BadRequestException('Select one serial number for each unit moved');
+      }
+    }
     await this.prisma.$transaction(async (tx) => {
       await this.adjustStock(tx, {
         productId: dto.productId,
@@ -328,9 +347,9 @@ export class StockService {
         userId,
         reason: dto.reason ?? 'Transfer in',
       });
-      if (dto.serialNumbers?.length) {
+      if (serials.length) {
         await tx.productUnit.updateMany({
-          where: { serialNumber: { in: dto.serialNumbers }, productId: dto.productId },
+          where: { serialNumber: { in: serials }, productId: dto.productId, warehouseId: dto.fromWarehouseId, status: 'IN_STOCK' },
           data: { warehouseId: dto.toWarehouseId },
         });
       }

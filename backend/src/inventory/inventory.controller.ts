@@ -3,6 +3,7 @@ import { PartialType } from '@nestjs/swagger';
 import { ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, MaxLength, Min, MinLength, NotEquals } from 'class-validator';
 import { StockService } from './stock.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
+import { requirePermission } from '../common/require-permission';
 
 class AdjustmentDto {
   @IsString()
@@ -143,6 +144,8 @@ export class InventoryController {
 
   @Post('adjust')
   adjust(@CurrentUser() user: AuthUser, @Body() dto: AdjustmentDto) {
+    // A cost changes what the product is worth, which is the catalogue's business.
+    if (dto.unitCost !== undefined) requirePermission(user, 'catalog.write');
     return this.stock.manualAdjustment(user.id, dto);
   }
 
