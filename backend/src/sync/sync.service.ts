@@ -3,6 +3,8 @@ import { OfflineAuthService } from '../auth/offline/offline-auth.service';
 import { Pool } from 'pg';
 import { randomUUID } from 'crypto';
 import { gzipSync } from 'zlib';
+import { StorageService } from '../common/storage';
+import { FileTransport, receiveFile } from './core/files';
 import { applyBatch, appliedBatchIds } from './core/apply';
 import { ConflictService } from './core/conflicts';
 import { CycleDetail, runCycle } from './core/cycle';
@@ -106,6 +108,10 @@ export class SyncService implements OnModuleDestroy {
     return grantLease(this.cloud(), tenantId, req);
   }
 
+  cloudFile(name: string, body?: Buffer) {
+    return receiveFile(new StorageService(), name, body);
+  }
+
   cloudRows(tenantId: string, items: RowsRequestItem[]): Promise<RowsResponse> {
     return readRows(this.cloud(), tenantId, items);
   }
@@ -129,17 +135,18 @@ export class SyncService implements OnModuleDestroy {
   }
 
   /** Talks to the cloud API with the signed-in user's own token, so the cloud checks the tenant itself. */
-  private http(authorization: string | undefined): SyncTransport & PullTransport & LeaseTransport {
+  private http(authorization: string | undefined): SyncTransport & PullTransport & LeaseTransport & FileTransport {
     const base = process.env.SYNC_CLOUD_URL;
     if (!base) throw new Error('SYNC_CLOUD_URL is not set');
     const request = (path: string, init?: RequestInit, timeoutMs = 30_000, extra?: Record<string, string>) =>
       fetch(`${base.replace(/\/$/, '')}/api/sync/${path}`, {
         ...init,
-        headers: { 'content-type': 'application/json', ...(authorization ? { authorization } : {}), ...extra },
+        // A form sets its own content type, with the boundary between its parts.
+        headers: { ...(init?.body instanceof FormData ? {} : { 'content-type': 'application/json' }), ...(authorization ? { authorization } : {}), ...extra },
         signal: AbortSignal.timeout(timeoutMs),
       });
-    const call = async <T>(path: string, init?: RequestInit, extra?: Record<string, string>): Promise<T> => {
-      const res = await request(path, init, undefined, extra);
+    const call = async <T>(path: string, init?: RequestInit, extra?: Record<string, string>, timeoutMs?: number): Promise<T> => {
+      const res = await request(path, init, timeoutMs, extra);
       if (res.status === 410) throw new FeedExpiredError();
       if (!res.ok) throw new CloudError(res.status);
       // The API wraps every reply as { success, data } (ResponseInterceptor); unwrap it.
@@ -159,6 +166,11 @@ export class SyncService implements OnModuleDestroy {
           { method: 'POST', body: body.length > COMPRESS_OVER ? gzipSync(body) : body },
           body.length > COMPRESS_OVER ? { 'content-encoding': 'gzip' } : undefined,
         );
+      },
+      sendFile: (name, body) => {
+        const form = new FormData();
+        form.append('file', new Blob([new Uint8Array(body)]), name);
+        return call<{ url: string }>('file', { method: 'POST', body: form }, undefined, 5 * 60_000);
       },
       feed: (req) => post<FeedResponse>('feed', req),
       rows: async (items) => (await post<{ rows: RowsResponse }>('rows', { items })).rows,
@@ -213,7 +225,8 @@ export class SyncService implements OnModuleDestroy {
   private autoSync(): SyncScheduler {
     return (this.scheduler ??= new SyncScheduler(
       async (authorization): Promise<CycleReport> => {
-        const report = await runCycle(this.local(), this.http(authorization), await this.deviceId());
+        const files = new StorageService();
+        const report = await runCycle(this.local(), this.http(authorization), await this.deviceId(), (name) => files.get(`uploads/${name}`));
         // Reaching the cloud proves we are online: a good moment to re-check remembered offline sign-ins with Supabase.
         if (report.outcome === 'OK') void this.offlineAuth?.revalidateQuietly();
         return report;

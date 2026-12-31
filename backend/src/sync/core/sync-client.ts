@@ -26,6 +26,8 @@ export class SyncClient {
     private readonly local: Pool,
     private readonly transport: SyncTransport,
     private readonly deviceId: string,
+    /** Anything the changes depend on that has to be there first, such as their pictures. */
+    private readonly beforeSend?: () => Promise<void>,
   ) {}
 
   async pending(): Promise<number> {
@@ -42,11 +44,13 @@ export class SyncClient {
     const parked = await this.parked();
     if (parked > 0) return { status: 'BLOCKED', parked };
 
-    const groups = await this.loadGroups();
-    if (groups.length === 0) return { status: 'NOTHING' };
-
     const fingerprint = await schemaFingerprint(this.local);
     try {
+      if ((await this.pending()) > 0) await this.beforeSend?.();
+      // Read after that step, which may have changed what the changes say.
+      const groups = await this.loadGroups();
+      if (groups.length === 0) return { status: 'NOTHING' };
+
       const cloudFp = await this.transport.schema();
       if (cloudFp !== fingerprint) return { status: 'SCHEMA_MISMATCH', cloud: cloudFp, client: fingerprint };
 

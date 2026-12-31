@@ -1,7 +1,24 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, GoneException, Headers, NotFoundException, Param, Post, Res, ServiceUnavailableException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  GoneException,
+  Headers,
+  NotFoundException,
+  Param,
+  Post,
+  Res,
+  ServiceUnavailableException,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { timingSafeEqual } from 'crypto';
 import type { Response } from 'express';
 import { Public } from '../auth/public.decorator';
+import { MAX_UPLOAD_BYTES } from '../common/image-file';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
 import { LeaseInputError } from './core/lease';
 import { FeedRequest, LeaseRequest, RowsRequestItem, SyncBatch } from './core/types';
@@ -32,6 +49,15 @@ export class SyncController {
     if (!cloudSyncEnabled()) throw new NotFoundException();
     if (!batch?.id || !Array.isArray(batch.changes)) throw new BadRequestException('Not a sync batch');
     return this.sync.cloudPush(this.tenantOf(user), batch);
+  }
+
+  /** A picture added on a desktop, sent before the records that point at it. */
+  @Post('file')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_UPLOAD_BYTES } }))
+  file(@CurrentUser() user: AuthUser, @UploadedFile() file?: Express.Multer.File) {
+    if (!cloudSyncEnabled()) throw new NotFoundException();
+    this.tenantOf(user);
+    return this.sync.cloudFile(file?.originalname ?? '', file?.buffer);
   }
 
   /** The store's data as one consistent NDJSON stream. Not wrapped in the usual { success, data } envelope. */
@@ -112,9 +138,9 @@ export class SyncController {
   }
 
   @Get('status')
-  status() {
+  async status(@CurrentUser() user: AuthUser) {
     if (!desktopMode()) throw new NotFoundException();
-    return this.sync.status();
+    return { ...(await this.sync.status()), canSync: user.permissions?.includes('settings.write') ?? false };
   }
 
   @Post('run')

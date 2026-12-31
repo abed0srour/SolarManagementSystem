@@ -1473,7 +1473,19 @@
     "downloading": "Downloading…",
     "downloadConfirm": "Download your store data to this PC?\n\nThis also reserves 40 document numbers of each type for offline use, so the website skips ahead by 40. This cannot be undone.",
     "downloaded": "{count} records downloaded",
-    "downloadFailed": "The download did not finish: {reason}"
+    "downloadFailed": "The download did not finish: {reason}",
+    "checking": "Checking…",
+    "nothingWaiting": "Nothing waiting to send",
+    "waitingAdmin": "Waiting for an admin",
+    "errorSignIn": "Sign in again with internet",
+    "errorNotAllowed": "This account may not sync",
+    "errorTooLarge": "Too large to send",
+    "errorServer": "Server error, will retry",
+    "errorRefused": "The server refused to sync",
+    "unsentChanges": "Send your waiting changes first, then download again.",
+    "freshCopy": "Download a fresh copy",
+    "freshCopyHint": "Replaces the data on this PC with what the website has. It waits until your changes are sent.",
+    "freshCopyConfirm": "Replace the data on this PC with a fresh copy from the website?"
   },
   "syncConflicts": {
     "title": "Sync conflicts",

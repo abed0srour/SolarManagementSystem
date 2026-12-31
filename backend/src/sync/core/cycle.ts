@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { FileTransport, ReadFile, sendFiles } from './files';
 import { PullClient, PullResult } from './pull-client';
 import { CycleReport } from './scheduler';
 import { SyncClient } from './sync-client';
@@ -21,8 +22,15 @@ export interface CycleDetail {
  * settled. A parked batch does not stop the pull: pull defers any row that still has a local change.
  * Nothing here ever loads a snapshot, because that wipes local data and is always a deliberate action.
  */
-export async function runCycle(local: Pool, transport: SyncTransport & PullTransport & Partial<LeaseTransport>, deviceId: string): Promise<CycleReport> {
-  const push = await new SyncClient(local, transport, deviceId).run();
+export async function runCycle(
+  local: Pool,
+  transport: SyncTransport & PullTransport & Partial<LeaseTransport> & Partial<FileTransport>,
+  deviceId: string,
+  readFile?: ReadFile,
+): Promise<CycleReport> {
+  const { sendFile } = transport;
+  const pictures = sendFile && readFile ? () => sendFiles(local, { sendFile }, readFile) : undefined;
+  const push = await new SyncClient(local, transport, deviceId, pictures).run();
   if (push.status === 'OFFLINE') return { outcome: 'OFFLINE', detail: { push, pull: { status: 'SKIPPED', why: 'offline' } } as CycleDetail, error: push.error };
   if (push.status === 'SCHEMA_MISMATCH') {
     return { outcome: 'ERROR', detail: { push, pull: { status: 'SKIPPED', why: 'schema mismatch' } } as CycleDetail, error: 'SCHEMA_MISMATCH' };

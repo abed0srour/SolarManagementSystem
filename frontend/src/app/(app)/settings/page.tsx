@@ -23,6 +23,7 @@ import { CSV_BACKUP_ENABLED_KEY, csvBackupEnabled, csvFilename } from '../../../
 import { PasswordInput } from '../../../components/ui/password-input';
 import UsersManager from '../../../components/users-manager';
 import DesktopUpdates, { desktopUpdates } from '../../../components/desktop-updates';
+import DesktopFreshCopy from '../../../components/desktop-fresh-copy';
 import { Button } from '../../../components/ui/button';
 import { Input } from '../../../components/ui/input';
 import { FormattedNumberInput } from '../../../components/ui/formatted-number-input';
@@ -646,6 +647,7 @@ export default function SettingsPage() {
         {isDesktopApp && (
           <TabsContent value="updates">
             <DesktopUpdates />
+            <DesktopFreshCopy />
           </TabsContent>
         )}
 

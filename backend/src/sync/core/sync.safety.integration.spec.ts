@@ -6,6 +6,7 @@ import type { Pool } from 'pg';
 import { applyBatch, appliedBatchIds } from './apply';
 import { runCycle } from './cycle';
 import { readFeed, readRows } from './feed';
+import type { FileTransport } from './files';
 import { PullClient } from './pull-client';
 import { schemaFingerprint } from './schema-fingerprint';
 import { SnapshotService } from './snapshot';
@@ -111,5 +112,32 @@ d('offline sync: nothing is lost', () => {
     const working: SyncTransport & PullTransport = { ...failing(500), push: (b) => applyBatch(cloud, TENANT, b) };
     expect(await runCycle(local, working, 'pc1')).toMatchObject({ outcome: 'OK' });
     expect(await count(cloud, `"Category" WHERE "id" = 'queued'`)).toBe(1);
+  });
+
+  it('sends a picture before the records that show it, and keeps both if it cannot', async () => {
+    await new SnapshotLoader(local, direct()).bootstrap();
+    const here = '/api/uploads/17-ab.png';
+    const there = 'https://files.example/uploads/17-ab.png';
+    await local.query(`UPDATE "Product" SET "imageUrl" = '${here}' WHERE "id" = 'p1'`);
+    const sent: string[] = [];
+    const transport = (fail: boolean): SyncTransport & PullTransport & FileTransport => ({
+      ...direct(),
+      applied: (ids) => appliedBatchIds(cloud, TENANT, ids),
+      push: (b) => applyBatch(cloud, TENANT, b),
+      sendFile: async (name) => {
+        if (fail) throw new CloudError(500);
+        sent.push(name);
+        return { url: there };
+      },
+    });
+    const read = async () => Buffer.from('picture');
+
+    expect(await runCycle(local, transport(true), 'pc1', read)).toMatchObject({ outcome: 'ERROR', error: 'SERVER_ERROR' });
+    expect(await count(cloud, `"Product" WHERE "imageUrl" IS NOT NULL`)).toBe(0);
+    expect(await runCycle(local, transport(false), 'pc1', read)).toMatchObject({ outcome: 'OK' });
+    expect(sent).toEqual(['17-ab.png']);
+    expect(await count(cloud, `"Product" WHERE "id" = 'p1' AND "imageUrl" = '${there}'`)).toBe(1);
+    expect(await count(local, `"Product" WHERE "id" = 'p1' AND "imageUrl" = '${there}'`)).toBe(1);
+    expect(await count(local, `"SyncChange" WHERE "status" <> 'SENT'`)).toBe(0);
   });
 });
