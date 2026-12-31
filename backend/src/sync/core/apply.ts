@@ -220,8 +220,10 @@ async function planCosts(client: PoolClient, batch: SyncBatch): Promise<Map<stri
   for (const receipt of batch.changes) {
     if (receipt.table !== 'GoodsReceipt' || receipt.op !== 'INSERT' || !receipt.newRow) continue;
     const raw = receipt.newRow['items'];
-    const lines = (typeof raw === 'string' ? JSON.parse(raw) : raw ?? []) as Array<{ productId: string; quantity: number }>;
-    if (lines.length === 0) continue;
+    const parsed: unknown = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    // The column takes any JSON: anything but a list of lines says nothing about cost.
+    if (!Array.isArray(parsed) || parsed.length === 0) continue;
+    const lines = parsed as Array<{ productId: string; quantity: number }>;
     const order = await orderAsReceived(client, batch, String(receipt.newRow['purchaseOrderId']));
     for (const line of lines) {
       const s = await load(line.productId);

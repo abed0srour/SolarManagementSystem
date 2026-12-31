@@ -228,7 +228,8 @@ d('offline sync over HTTP', () => {
   it("will not write another store's data: a token for one tenant cannot push another tenant's rows", async () => {
     await createAndReceivePo(local, 1);
     const run = await call(desktopUrl, 'POST', 'run', OTHER_ADMIN);
-    expect(run.json.data.status).not.toBe('OK');
+    // Stopped on the computer itself: it already holds another store's work.
+    expect(run.status).toBe(403);
     expect(await count(cloud, `SELECT count(*) n FROM "PurchaseOrder"`)).toBe(0);
     expect(await count(cloud, `SELECT count(*) n FROM "StockLevel"`)).toBe(0);
   });

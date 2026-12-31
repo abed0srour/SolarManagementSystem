@@ -95,11 +95,11 @@ d('sync and the marks made by scheduled jobs', () => {
     expect(await invoice(cloud)).toMatchObject({ status: 'PARTIALLY_PAID', paid: 40 });
   });
 
-  it('still refuses when both sides took a payment', async () => {
+  it('adds up payments taken on both sides', async () => {
     await set(local, PAY);
     await set(cloud, PAY);
-    expect((await client.run()).status).toBe('PARKED');
-    expect(await invoice(cloud)).toMatchObject({ paid: 40 });
+    expect((await client.run()).status).toBe('OK');
+    expect(await invoice(cloud)).toMatchObject({ status: 'PARTIALLY_PAID', paid: 80 });
   });
 
   it('still refuses when the website changed more than the mark', async () => {
