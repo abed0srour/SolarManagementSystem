@@ -43,6 +43,13 @@ run('archiving and purchasing', () => {
     returns = new PurchaseReturnsService(prisma, audit, numbering, stock);
 
     await inStore(async () => {
+      for (const entity of ['PURCHASE_ORDER', 'SUPPLIER_RETURN', 'PAYMENT'] as const) {
+        await prisma.numberSequence.upsert({
+          where: { tenantId_entity: { tenantId: TENANT, entity } },
+          create: { entity, prefix: entity.slice(0, 3), nextNumber: 1 },
+          update: {},
+        });
+      }
       await prisma.product.create({
         data: { id: 'a-cable', sku: 'A-CABLE', name: 'Cable', subCategoryId: 'sc1', costPrice: 10, salePrice: 20, trackSerials: false },
       });
