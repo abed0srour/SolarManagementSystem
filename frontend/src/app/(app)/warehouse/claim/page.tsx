@@ -1,5 +1,6 @@
 'use client';
 
+import { serverText } from '../../../../lib/server-text';
 import { useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
@@ -113,7 +114,7 @@ export default function ClaimPage() {
               {order.number}
             </CardTitle>
             <Badge variant={order.claimable ? 'success' : 'destructive'}>
-              {order.claimable ? t('claim.readyToRelease') : order.reason}
+              {order.claimable ? t('claim.readyToRelease') : serverText(order.reason)}
             </Badge>
           </CardHeader>
           <CardContent className="space-y-4">

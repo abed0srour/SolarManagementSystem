@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start -p 5173",
     "lint": "next lint",
-    "check:text": "node scripts/check-text.cjs"
+    "check:text": "node scripts/check-text.cjs && node scripts/check-server-text.cjs"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.1.4",

@@ -1,4 +1,5 @@
 'use client';
+import { serverText } from '../../lib/server-text';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -129,7 +130,7 @@ export default function LoginPage() {
         }
         return;
       }
-      toast.error(err?.message ?? t('auth.invalidCredentials'));
+      toast.error(err?.message ? serverText(err.message) : t('auth.invalidCredentials'));
     } finally {
       setLoading(false);
     }

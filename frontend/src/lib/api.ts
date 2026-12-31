@@ -1,3 +1,4 @@
+import { serverText } from './server-text';
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { supabaseBrowser } from './supabase/client';
 import { claimsFromToken } from './claims';
@@ -125,8 +126,9 @@ export const isNotFound = (e: unknown): boolean => (e as any)?.response?.status 
 export function errMsg(e: unknown): string {
   const anyErr = e as any;
   const m = anyErr?.response?.data?.message;
-  if (Array.isArray(m)) return m.join('; ');
-  return m ?? anyErr?.message ?? 'Something went wrong';
+  // The server answers in English; this shows it in the screen's language.
+  if (Array.isArray(m)) return m.map(serverText).join('; ');
+  return serverText(m ?? anyErr?.message ?? 'Something went wrong');
 }
 
 export function fmtMoney(n: unknown, currency = 'USD'): string {

@@ -1,4 +1,5 @@
 'use client';
+import { serverText } from '../../lib/server-text';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -131,7 +132,7 @@ export default function ResetPasswordPage() {
         router.refresh();
       }, 1200);
     } catch (err: any) {
-      toast.error(err?.message ?? t('common.error'));
+      toast.error(err?.message ? serverText(err.message) : t('common.error'));
     } finally {
       setLoading(false);
     }

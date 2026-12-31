@@ -1,5 +1,6 @@
 'use client';
 
+import { serverText } from '../../../../lib/server-text';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
@@ -66,7 +67,7 @@ export default function ScanPage() {
       if (data.valid) beep(true);
       else {
         beep(false);
-        toast.error(data.message);
+        toast.error(serverText(data.message));
       }
     } catch (e) {
       beep(false);
@@ -255,7 +256,7 @@ export default function ScanPage() {
                 {verdict.claimable ? t('claim.readyToRelease') : t('scan.doNotRelease')}
               </div>
               {!verdict.claimable && verdict.reason && (
-                <div className="truncate text-xs opacity-90">{verdict.reason}</div>
+                <div className="truncate text-xs opacity-90">{serverText(verdict.reason)}</div>
               )}
             </div>
           </div>
