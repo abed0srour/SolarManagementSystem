@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { SupabaseAdminService } from '../auth/supabase-admin.service';
 import { runAsTenant, runUnscoped } from '../common/tenant-context';
+import { releaseEmail } from '../common/release-email';
 
 export interface CreateTenantDto {
   name: string;
@@ -210,6 +211,8 @@ export class SuperadminService {
       throw new BadRequestException('Password must be at least 8 characters');
     }
 
+    await releaseEmail(this.prisma, adminEmail);
+
     // Check both local profiles and Supabase auth accounts before creating store
     const existingAuth = await this.supabase.findByEmail(adminEmail).catch(() => null);
     if (existingAuth) {
@@ -308,7 +311,8 @@ export class SuperadminService {
           maxUsers: dto.maxUsers,
           maxProducts: dto.maxProducts,
           maxClients: dto.maxClients,
-          expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : undefined,
+          // null takes the date off.
+          expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : dto.expiresAt === null ? null : undefined,
         },
       });
       await this.audit.log(actorId, 'UPDATE', 'Tenant', id, dto as any);
@@ -328,6 +332,8 @@ export class SuperadminService {
   async setStatus(actorId: string, id: string, status: TenantStatus, reason?: string) {
     const tenant = await runUnscoped(async () => {
       await this.assertExists(id);
+      const current = await this.prisma.tenant.findUnique({ where: { id }, select: { deletedAt: true } });
+      if (current?.deletedAt && status !== 'ARCHIVED') throw new BadRequestException('Restore this store first');
       return this.prisma.tenant.update({
         where: { id },
         data: {

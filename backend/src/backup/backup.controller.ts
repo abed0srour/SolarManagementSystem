@@ -34,6 +34,11 @@ class ScheduleDto {
   minute?: number;
 }
 
+/** A header may only hold plain characters, so an Arabic store name goes in the encoded form. */
+export function attachment(store: string, rest: string) {
+  return `attachment; filename="${rest}"; filename*=UTF-8''${encodeURIComponent(`${store}-${rest}`)}`;
+}
+
 @Controller('backup')
 export class BackupController {
   constructor(private service: BackupService) {}
@@ -63,7 +68,7 @@ export class BackupController {
     const dateStr = new Date().toISOString().slice(0, 10);
     res.set({
       'Content-Type': 'application/gzip',
-      'Content-Disposition': `attachment; filename="${safeName}-backup-${dateStr}.json.gz"`,
+      'Content-Disposition': attachment(safeName, `backup-${dateStr}.json.gz`),
       'Content-Length': String(body.length),
     });
     res.end(body);
@@ -79,7 +84,7 @@ export class BackupController {
     const dateStr = new Date().toISOString().slice(0, 10);
     res.set({
       'Content-Type': 'application/zip',
-      'Content-Disposition': `attachment; filename="${safeName}-backup-${dateStr}.zip"`,
+      'Content-Disposition': attachment(safeName, `backup-${dateStr}.zip`),
       'Content-Length': String(body.length),
     });
     res.end(body);
@@ -99,7 +104,7 @@ export class BackupController {
 
   @Throttle(HEAVY_LIMIT)
   @Post('restore/upload')
-  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 500 * 1024 * 1024 } }))
+  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 100 * 1024 * 1024 } }))
   restoreUpload(@CurrentUser() user: AuthUser, @UploadedFile() file?: Express.Multer.File) {
     if (!file) throw new BadRequestException('No file uploaded');
     return this.service.restoreFromBuffer(user.id, file.buffer);

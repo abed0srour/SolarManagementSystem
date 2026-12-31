@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { requireTenantId } from '../common/tenant-context';
@@ -63,6 +63,12 @@ export class SettingsService {
   }
 
   async updateSequence(userId: string, id: string, data: { prefix?: string; nextNumber?: number; padding?: number }) {
+    // A lower number would be issued twice and refused when saved.
+    if (data.nextNumber !== undefined) {
+      const current = await this.prisma.numberSequence.findUnique({ where: { id } });
+      if (current && data.nextNumber < current.nextNumber)
+        throw new BadRequestException(`The next number cannot go below ${current.nextNumber}`);
+    }
     const seq = await this.prisma.numberSequence.update({ where: { id }, data });
     await this.audit.log(userId, 'UPDATE', 'NumberSequence', id, data);
     return seq;

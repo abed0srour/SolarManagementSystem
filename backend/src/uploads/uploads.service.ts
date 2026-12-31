@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { basename } from 'path';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { StorageService } from '../common/storage';
@@ -52,7 +53,8 @@ export class UploadsService {
     const attachment = await this.prisma.attachment.findUnique({ where: { id } });
     if (!attachment) throw new NotFoundException('Attachment not found');
     await this.prisma.attachment.delete({ where: { id } });
-    await this.storage.delete(`uploads/${attachment.filename}`);
+    // A restored row may name a path; only a plain file name is deleted.
+    if (attachment.filename === basename(attachment.filename)) await this.storage.delete(`uploads/${attachment.filename}`);
     await this.audit.log(userId, 'DELETE', 'Attachment', id, { file: attachment.originalName });
     return { success: true };
   }

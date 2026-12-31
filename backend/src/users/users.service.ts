@@ -6,6 +6,7 @@ import { ALL_PERMISSIONS, ROLE_PERMISSIONS, effectivePermissions } from '../auth
 import { SupabaseAdminService } from '../auth/supabase-admin.service';
 import { AuthUser } from '../auth/user.decorator';
 import { requireTenantId, runUnscoped } from '../common/tenant-context';
+import { releaseEmail } from '../common/release-email';
 
 const SAFE_SELECT = {
   id: true,
@@ -104,6 +105,8 @@ export class UsersService {
     if (role === 'ADMIN') {
       throw new ForbiddenException('Only the platform administrator can appoint another store admin');
     }
+    // An empty list means "the role's defaults", which is more than nothing.
+    if (permissions && !permissions.length) throw new BadRequestException('Choose at least one permission');
     const unknown = (permissions ?? []).filter((p) => !ALL_PERMISSIONS.includes(p as any));
     if (unknown.length) throw new BadRequestException(`Unknown permissions: ${unknown.join(', ')}`);
   }
@@ -146,6 +149,8 @@ export class UsersService {
       this.prisma.profile.findFirst({ where: { email: { equals: email, mode: 'insensitive' } } }),
     );
     if (taken) throw new BadRequestException('An account with this email already exists');
+
+    await releaseEmail(this.prisma, email);
 
     // Creating the auth account fires the signup trigger, which writes both the
     // profile and the "User" row. Nothing to insert here.

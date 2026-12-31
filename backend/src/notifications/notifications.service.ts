@@ -14,8 +14,9 @@ export class NotificationsService {
     private sweep: TenantSweepService,
   ) {}
 
-  findAll(query: { unreadOnly?: string; page?: number; pageSize?: number }) {
-    const where = query.unreadOnly === 'true' ? { isRead: false } : {};
+  findAll(query: { unreadOnly?: string; page?: number; pageSize?: number }, types?: NotificationType[]) {
+    const visible = types ? { type: { in: types } } : {};
+    const where = { ...visible, ...(query.unreadOnly === 'true' ? { isRead: false } : {}) };
     const page = Number(query.page) || 1;
     const pageSize = Math.min(Number(query.pageSize) || 30, 200);
     const totalPromise = this.prisma.notification.count({ where });
@@ -24,18 +25,18 @@ export class NotificationsService {
       .then(async (items) => ({
         items,
         total: await totalPromise,
-        unread: await this.prisma.notification.count({ where: { isRead: false } }),
+        unread: await this.prisma.notification.count({ where: { ...visible, isRead: false } }),
         page,
         pageSize,
       }));
   }
 
-  markRead(id: string) {
-    return this.prisma.notification.update({ where: { id }, data: { isRead: true } });
+  markRead(id: string, types?: NotificationType[]) {
+    return this.prisma.notification.update({ where: { id, ...(types ? { type: { in: types } } : {}) }, data: { isRead: true } });
   }
 
-  async markAllRead() {
-    await this.prisma.notification.updateMany({ where: { isRead: false }, data: { isRead: true } });
+  async markAllRead(types?: NotificationType[]) {
+    await this.prisma.notification.updateMany({ where: { isRead: false, ...(types ? { type: { in: types } } : {}) }, data: { isRead: true } });
     return { success: true };
   }
 

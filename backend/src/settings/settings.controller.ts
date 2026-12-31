@@ -1,11 +1,15 @@
-﻿import { Body, Controller, Get, Param, Patch, Put } from '@nestjs/common';
-import { IsInt, IsOptional, IsString, Min } from 'class-validator';
+﻿import { BadRequestException, Body, Controller, Get, Param, Patch, Put } from '@nestjs/common';
+import { IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { SettingsService } from './settings.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
+
+/** The settings the screens save. The backup schedule has its own route. */
+const SETTING_KEYS = ['company', 'finance', 'pdf_theme', 'serialFormat'];
 
 class SequenceDto {
   @IsOptional()
   @IsString()
+  @MaxLength(20)
   prefix?: string;
 
   @IsOptional()
@@ -16,6 +20,7 @@ class SequenceDto {
   @IsOptional()
   @IsInt()
   @Min(1)
+  @Max(12)
   padding?: number;
 }
 
@@ -46,6 +51,8 @@ export class SettingsController {
 
   @Put(':key')
   set(@CurrentUser() user: AuthUser, @Param('key') key: string, @Body() value: any) {
+    if (!SETTING_KEYS.includes(key)) throw new BadRequestException('Unknown setting');
+    if (typeof value !== 'object' || Array.isArray(value)) throw new BadRequestException('Unknown setting');
     return this.service.set(user.id, key, value);
   }
 }

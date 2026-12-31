@@ -12,6 +12,7 @@ import { requireTenantId, runAsTenant, runUnscoped } from '../common/tenant-cont
 import { buildRestoreRow, parentsFirst } from './restore-row';
 import { decryptBackup, encryptBackup, isEncryptedBackup, parseBackupKey } from './backup-crypto';
 import { csvGuard, csvUnguard } from '../common/csv-safe';
+import { businessDay } from '../common/business-day';
 
 /**
  * Storage keys rather than paths: StorageService puts these on disk in
@@ -165,6 +166,12 @@ const EXCLUDED_MODELS = new Set([
   'PasswordResetToken',
   'VerificationCode',
 ]);
+
+/** Saved in a backup, but a restore leaves them alone: the record of who did what is not undone by one. */
+const KEPT_ON_RESTORE = new Set(['AuditLog', 'LoginHistory']);
+
+/** The most a restore file may unpack to. */
+const MAX_UNPACKED_BYTES = 400 * 1024 * 1024;
 
 @Injectable()
 export class BackupService implements OnModuleInit {
@@ -499,7 +506,8 @@ export class BackupService implements OnModuleInit {
     const schedule = await this.getSchedule();
     if (!schedule.enabled) return false;
     // null means every day; a number pins it to that weekday.
-    if (schedule.dayOfWeek !== null && now.getDay() !== schedule.dayOfWeek) return false;
+    // The weekday where the store is, not where the server is.
+    if (schedule.dayOfWeek !== null && new Date(businessDay(now)).getUTCDay() !== schedule.dayOfWeek) return false;
     const last = await this.prisma.backupLog.findFirst({
       where: { type: 'BACKUP', status: 'SUCCESS' },
       orderBy: { createdAt: 'desc' },
@@ -597,6 +605,8 @@ export class BackupService implements OnModuleInit {
       const isZip = buffer.length > 4 && buffer[0] === 0x50 && buffer[1] === 0x4b;
       if (isZip) {
         const zip = await JSZip.loadAsync(buffer);
+        const unpacked = Object.values(zip.files).reduce((n, f: any) => n + (f._data?.uncompressedSize ?? 0), 0);
+        if (unpacked > MAX_UNPACKED_BYTES) throw new BadRequestException('The backup file is too large');
         const files = Object.keys(zip.files);
 
         // Check if zip contains a full JSON snapshot
@@ -622,7 +632,7 @@ export class BackupService implements OnModuleInit {
       } else {
         // 2. Try GZIP decompression (.json.gz / .gz)
         try {
-          const decompressed = gunzipSync(buffer).toString('utf8');
+          const decompressed = gunzipSync(buffer, { maxOutputLength: MAX_UNPACKED_BYTES }).toString('utf8');
           parsed = JSON.parse(decompressed);
         } catch {
           // 3. Try plain text JSON
@@ -658,7 +668,7 @@ export class BackupService implements OnModuleInit {
       );
     }
 
-    const order = this.modelOrder();
+    const order = this.modelOrder().filter((m) => !KEPT_ON_RESTORE.has(m.name));
     let rowCount = 0;
     let tableCount = 0;
     let skippedRows = 0;

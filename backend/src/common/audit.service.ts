@@ -1,5 +1,6 @@
 ﻿import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { currentTenantId, runUnscoped } from './tenant-context';
 
 @Injectable()
 export class AuditService {
@@ -18,15 +19,18 @@ export class AuditService {
    */
   async log(userId: string | null, action: string, entity: string, entityId?: string | number, details?: any) {
     try {
-      await this.prisma.auditLog.create({
-        data: {
-          userId: userId ?? undefined,
-          action,
-          entity,
-          entityId: entityId !== undefined ? String(entityId) : undefined,
-          details: details ?? undefined,
-        },
-      });
+      const write = async () =>
+        this.prisma.auditLog.create({
+          data: {
+            userId: userId ?? undefined,
+            action,
+            entity,
+            entityId: entityId !== undefined ? String(entityId) : undefined,
+            details: details ?? undefined,
+          },
+        });
+      // A platform action belongs to no store, which the store scope would refuse.
+      await (currentTenantId() ? write() : runUnscoped(write));
     } catch (err: any) {
       this.logger.warn(`Audit log write failed for ${action} ${entity}${entityId ? ` #${entityId}` : ''}: ${err.message}`);
     }

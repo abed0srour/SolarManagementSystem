@@ -7,6 +7,9 @@ import { assertAccountUsable } from './supabase-token.service';
 /** How long an account's state is remembered before it is read again. */
 const REMEMBER_MS = 30_000;
 
+/** The expiry date is the last day the store may be used. */
+const expired = (at?: Date | null) => !!at && Date.now() > at.getTime() + 24 * 3600 * 1000;
+
 /**
  * The account as it stands now.
  *
@@ -38,7 +41,15 @@ export class AccountStatusService {
       is_active: account.isActive,
       // The same rules the token hook applies.
       tenant_status:
-        account.role === 'super_admin' ? 'PLATFORM' : !tenant ? 'MISSING' : tenant.deletedAt ? 'ARCHIVED' : tenant.status,
+        account.role === 'super_admin'
+          ? 'PLATFORM'
+          : !tenant
+            ? 'MISSING'
+            : tenant.deletedAt
+              ? 'ARCHIVED'
+              : expired(tenant.expiresAt)
+                ? 'EXPIRED'
+                : tenant.status,
     };
     assertAccountUsable(fresh);
     return fresh;
@@ -69,7 +80,7 @@ export class AccountStatusService {
           permissions: true,
           isActive: true,
           tenantId: true,
-          tenant: { select: { status: true, deletedAt: true } },
+          tenant: { select: { status: true, deletedAt: true, expiresAt: true } },
         },
       }),
     );
