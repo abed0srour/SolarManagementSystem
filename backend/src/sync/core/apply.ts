@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg';
+import { round2 } from '../../common/calc';
 import { weightedAverageCost } from '../../common/costing';
 import { columnsMarkedByCloud, isOnlyAutoMark } from './auto-marks';
 import { COUNTER_COLUMNS, installNorm } from './normalize';
@@ -28,8 +29,10 @@ export interface ApplyHooks {
 
 /** The cloud's own weighted-average cost for a product that the batch received stock of. */
 interface CostPlan {
-  /** What the desktop computed. Used to find its PriceHistory row, never written. */
-  localNewCost: string;
+  /** What the desktop computed, if it changed its cost. Used to find its PriceHistory row, never written. */
+  localNewCost: string | null;
+  /** Who received the goods, for a cost the desktop saw no reason to change. */
+  receivedBy?: string;
   cloudOldCost: number;
   cloudNewCost: number;
 }
@@ -43,7 +46,17 @@ interface Ctx {
   fks: Map<string, Array<{ col: string; parent: string; rule: string }>>;
   /** `${table}#${id}` of every row this batch deletes. */
   deletes: Set<string>;
+  /** Invoices whose paid amount this batch moves: their status is worked out again from the combined total. */
+  paidInvoices: Set<string>;
+  /** Purchase orders this batch receives goods on: likewise. */
+  receivedOrders: Set<string>;
 }
+
+/** Invoice statuses that only say how much has been paid. CANCELLED is a decision, and is always compared. */
+const PAYMENT_STATUSES = ['UNPAID', 'PARTIALLY_PAID', 'PAID', 'OVERDUE'];
+
+const changed = (c: SyncChangeRow) =>
+  Object.keys(c.newRow ?? {}).filter((col) => JSON.stringify(c.oldRow?.[col]) !== JSON.stringify(c.newRow?.[col]));
 
 /**
  * True when the change is what a foreign-key action produces from a parent delete in this
@@ -135,6 +148,14 @@ export async function applyBatch(
         costPlans: await planCosts(client, batch),
         cascaded: [],
         deletes,
+        paidInvoices: new Set(
+          batch.changes.filter((c) => c.table === 'Invoice' && c.op === 'UPDATE' && changed(c).includes('paidAmount')).map((c) => c.rowId),
+        ),
+        receivedOrders: new Set(
+          batch.changes
+            .filter((c) => c.table === 'PurchaseOrderItem' && c.op === 'UPDATE' && changed(c).includes('receivedQty'))
+            .map((c) => String(c.newRow?.['purchaseOrderId'])),
+        ),
         fks: deletes.size > 0 ? await loadForeignKeys(client) : new Map(),
       };
       await guardParentDeletes(client, batch, ctx);
@@ -143,6 +164,8 @@ export async function applyBatch(
       }
 
       await verifyCascades(client, batch, ctx);
+      await settleStatuses(client, ctx);
+      await settleCosts(client, tenantId, batch, ctx);
       if (hooks.beforeCommit) await hooks.beforeCommit();
       await client.query('COMMIT');
       return { status: 'APPLIED' };
@@ -162,19 +185,68 @@ export async function applyBatch(
 }
 
 /**
- * For every product whose cost the desktop changed because it received stock,
- * work out what the cost should be against the CLOUD's stock and cost, using the
- * same formula the website uses.
+ * For every product the desktop received stock of, work out what the cost should be against the CLOUD's
+ * stock and cost, using the same formula the website uses.
  *
- * The desktop's answer cannot be copied: it was averaged against the desktop's
- * stock, which may differ from the cloud's after a sale or receipt made there.
- * What transfers is the inbound unit cost, which is backed out of the desktop's
- * own before/after figures.
+ * The desktop's answer cannot be copied: it was averaged against the desktop's stock, which may differ
+ * from the cloud's after a sale or receipt made there. What transfers is what came in and at what price.
+ * A goods receipt says so line by line. A stock adjustment with a price does not, so there the inbound
+ * unit cost is backed out of the desktop's own before/after figures.
  */
 async function planCosts(client: PoolClient, batch: SyncBatch): Promise<Map<string, CostPlan>> {
   const plans = new Map<string, CostPlan>();
+  const localCost = new Map<string, string>();
   for (const c of batch.changes) {
-    if (c.table !== 'Product' || c.op !== 'UPDATE' || !c.oldRow || !c.newRow || !c.meta?.onHandBefore) continue;
+    if (c.table === 'Product' && c.op === 'UPDATE' && changed(c).includes('costPrice')) localCost.set(c.rowId, String(c.newRow?.['costPrice']));
+  }
+
+  const state = new Map<string, { old: number; cost: number; onHand: number } | null>();
+  const load = async (productId: string) => {
+    let s = state.get(productId);
+    if (s === undefined) {
+      const row = await client.query(
+        `SELECT p."costPrice"::text AS cost,
+                (SELECT COALESCE(sum(s."quantity"), 0) FROM "StockLevel" s WHERE s."productId" = p."id")::text AS on_hand
+           FROM "Product" p WHERE p."id" = $1`,
+        [productId],
+      );
+      // A product that is gone: its changes will be refused as ROW_MISSING.
+      s = row.rows[0] ? { old: num(row.rows[0].cost), cost: num(row.rows[0].cost), onHand: num(row.rows[0].on_hand) } : null;
+      state.set(productId, s);
+    }
+    return s;
+  };
+
+  for (const receipt of batch.changes) {
+    if (receipt.table !== 'GoodsReceipt' || receipt.op !== 'INSERT' || !receipt.newRow) continue;
+    const raw = receipt.newRow['items'];
+    const lines = (typeof raw === 'string' ? JSON.parse(raw) : raw ?? []) as Array<{ productId: string; quantity: number }>;
+    if (lines.length === 0) continue;
+    const order = await orderAsReceived(client, batch, String(receipt.newRow['purchaseOrderId']));
+    for (const line of lines) {
+      const s = await load(line.productId);
+      if (!s) continue;
+      const unitCost = order.unitCost.get(line.productId);
+      if (unitCost !== undefined) {
+        s.cost = weightedAverageCost({
+          onHand: s.onHand,
+          oldCost: s.cost,
+          receivedQty: num(line.quantity),
+          receivedUnitCost: round2(unitCost + order.deliveryPerUnit),
+        });
+        plans.set(line.productId, {
+          localNewCost: localCost.get(line.productId) ?? null,
+          receivedBy: String(receipt.newRow['createdById']),
+          cloudOldCost: s.old,
+          cloudNewCost: s.cost,
+        });
+      }
+      s.onHand += num(line.quantity);
+    }
+  }
+
+  for (const c of batch.changes) {
+    if (plans.has(c.rowId) || c.table !== 'Product' || c.op !== 'UPDATE' || !c.oldRow || !c.newRow || !c.meta?.onHandBefore) continue;
     const c0 = num(c.oldRow['costPrice']);
     const c1 = num(c.newRow['costPrice']);
     if (c0 === c1) continue;
@@ -190,26 +262,99 @@ async function planCosts(client: PoolClient, batch: SyncBatch): Promise<Map<stri
     const localOnHand = Math.max(num(c.meta.onHandBefore), 0);
     const unitCost = (c1 * (localOnHand + received) - localOnHand * c0) / received;
 
-    const row = await client.query(
-      `SELECT p."costPrice"::text AS cost,
-              (SELECT COALESCE(sum(s."quantity"), 0) FROM "StockLevel" s WHERE s."productId" = p."id")::text AS on_hand
-         FROM "Product" p WHERE p."id" = $1`,
-      [c.rowId],
-    );
-    if (!row.rows[0]) continue; // the product is gone; the UPDATE itself will be refused as ROW_MISSING
-    const cloudOld = num(row.rows[0].cost);
+    const s = await load(c.rowId);
+    if (!s) continue;
     plans.set(c.rowId, {
       localNewCost: String(c.newRow['costPrice']),
-      cloudOldCost: cloudOld,
-      cloudNewCost: weightedAverageCost({
-        onHand: num(row.rows[0].on_hand),
-        oldCost: cloudOld,
-        receivedQty: received,
-        receivedUnitCost: unitCost,
-      }),
+      cloudOldCost: s.old,
+      cloudNewCost: weightedAverageCost({ onHand: s.onHand, oldCost: s.cost, receivedQty: received, receivedUnitCost: unitCost }),
     });
   }
   return plans;
+}
+
+/** A purchase order's unit costs and delivery cost per unit, as the desktop saw them when it received. */
+async function orderAsReceived(client: PoolClient, batch: SyncBatch, orderId: string) {
+  const inBatch = (table: string) => batch.changes.filter((c) => c.table === table && c.newRow);
+  const found = await client.query(
+    `SELECT "id", "productId", "quantity", "unitCost"::text AS "unitCost" FROM "PurchaseOrderItem" WHERE "purchaseOrderId" = $1`,
+    [orderId],
+  );
+  const items = new Map<string, Record<string, unknown>>(found.rows.map((r) => [r.id as string, r]));
+  for (const c of inBatch('PurchaseOrderItem')) if (c.newRow!['purchaseOrderId'] === orderId) items.set(c.rowId, c.newRow!);
+  const header =
+    inBatch('PurchaseOrder').find((c) => c.rowId === orderId)?.newRow ??
+    (await client.query(`SELECT "hasDeliveryCost", "deliveryCost"::text AS "deliveryCost" FROM "PurchaseOrder" WHERE "id" = $1`, [orderId])).rows[0];
+  const all = [...items.values()];
+  const totalQty = all.reduce((s, i) => s + num(i['quantity']), 0);
+  return {
+    unitCost: new Map(all.map((i) => [String(i['productId']), num(i['unitCost'])])),
+    deliveryPerUnit: header?.['hasDeliveryCost'] && totalQty > 0 ? num(header['deliveryCost']) / totalQty : 0,
+  };
+}
+
+/**
+ * A receipt at the desktop's own average changes nothing there, so the batch carries no product change
+ * for it. The cloud's average may differ, and has to move all the same.
+ */
+async function settleCosts(client: PoolClient, tenantId: string, batch: SyncBatch, ctx: Ctx) {
+  const carried = new Set(batch.changes.filter((c) => c.table === 'Product' && c.op === 'UPDATE').map((c) => c.rowId));
+  for (const [productId, plan] of ctx.costPlans) {
+    if (carried.has(productId) || plan.cloudNewCost === plan.cloudOldCost) continue;
+    await client.query(`UPDATE "Product" SET "costPrice" = $2, "priceUpdatedAt" = (now() AT TIME ZONE 'utc') WHERE "id" = $1 AND "tenantId" = $3`, [
+      productId,
+      plan.cloudNewCost,
+      tenantId,
+    ]);
+    await client.query(
+      `INSERT INTO "PriceHistory" ("id","productId","oldCostPrice","newCostPrice","reason","changedById","tenantId")
+       VALUES (gen_random_uuid()::text, $1, $2, $3, 'Weighted average cost on goods received on a computer', $4, $5)`,
+      [productId, plan.cloudOldCost, plan.cloudNewCost, plan.receivedBy ?? null, tenantId],
+    );
+  }
+}
+
+/**
+ * Two payments (or two receipts) made apart are added together, but each side chose the status from its
+ * own half. Work it out again from the combined figures, with the same rules as the website.
+ */
+async function settleStatuses(client: PoolClient, ctx: Ctx) {
+  for (const id of ctx.paidInvoices) {
+    const found = await client.query(
+      `UPDATE "Invoice" SET "status" = (CASE
+           WHEN "paidAmount" >= "total" - 0.01 THEN 'PAID'
+           WHEN "paidAmount" > 0 THEN 'PARTIALLY_PAID'
+           WHEN "dueDate" < (now() AT TIME ZONE 'utc') THEN 'OVERDUE'
+           ELSE 'UNPAID' END)::"InvoiceStatus"
+        WHERE "id" = $1 AND "status" <> 'CANCELLED' RETURNING "paidAmount"::text AS paid`,
+      [id],
+    );
+    if (!found.rows[0]) continue;
+    // Installments are covered in order by what has been paid.
+    let left = num(found.rows[0].paid);
+    const plan = await client.query(
+      `SELECT "id", "amount"::text AS amount, "status"::text AS status FROM "PaymentSchedule" WHERE "invoiceId" = $1 ORDER BY "installmentNo"`,
+      [id],
+    );
+    for (const s of plan.rows) {
+      const covered = left >= num(s.amount) - 0.01;
+      left = covered ? left - num(s.amount) : 0;
+      if (covered === (s.status === 'PAID')) continue;
+      await client.query(
+        `UPDATE "PaymentSchedule" SET "status" = $2::"ScheduleStatus", "paidAt" = CASE WHEN $2 = 'PAID' THEN (now() AT TIME ZONE 'utc') END WHERE "id" = $1`,
+        [s.id, covered ? 'PAID' : 'PENDING'],
+      );
+    }
+  }
+  for (const id of ctx.receivedOrders) {
+    await client.query(
+      `UPDATE "PurchaseOrder" po SET "status" = (CASE
+           WHEN EXISTS (SELECT 1 FROM "PurchaseOrderItem" i WHERE i."purchaseOrderId" = po."id" AND i."receivedQty" < i."quantity")
+           THEN 'PARTIALLY_RECEIVED' ELSE 'RECEIVED' END)::"PurchaseOrderStatus"
+        WHERE po."id" = $1 AND po."status" IN ('PARTIALLY_RECEIVED', 'RECEIVED')`,
+      [id],
+    );
+  }
 }
 
 async function recordConflict(pool: Pool, tenantId: string, batchId: string, r: Refusal) {
@@ -287,10 +432,15 @@ async function guardParentDeletes(client: PoolClient, batch: SyncBatch, ctx: Ctx
   for (const change of batch.changes) {
     if (change.op !== 'DELETE') continue;
     for (const fk of childrenOf.get(change.table) ?? []) {
-      const found = await client.query(`SELECT "id" FROM ${q(fk.child)} WHERE ${q(fk.col)} = $1 AND "id" <> $1 LIMIT 100`, [change.rowId]);
-      const unknown = (found.rows as Array<{ id: string }>)
-        .map((r) => r.id)
-        .filter((id) => !ctx.deletes.has(`${fk.child}#${id}`) && !(fk.rule === 'n' && updated.has(`${fk.child}#${id}`)));
+      // What the batch accounts for is left out BEFORE the limit, or it could hide what comes after it.
+      const known = batch.changes
+        .filter((c) => c.table === fk.child && (c.op === 'DELETE' || (fk.rule === 'n' && updated.has(`${c.table}#${c.rowId}`))))
+        .map((c) => c.rowId);
+      const found = await client.query(
+        `SELECT "id" FROM ${q(fk.child)} WHERE ${q(fk.col)} = $1 AND "id" <> $1 AND NOT ("id" = ANY($2::text[])) LIMIT 100`,
+        [change.rowId, known],
+      );
+      const unknown = (found.rows as Array<{ id: string }>).map((r) => r.id);
       if (unknown.length > 0) {
         throw new Refusal(
           change,
@@ -356,12 +506,22 @@ async function applyChange(client: PoolClient, tenantId: string, change: SyncCha
     return;
   }
 
+  // An installment marked by a payment is worked out again with its invoice.
+  if (change.table === 'PaymentSchedule' && change.op === 'UPDATE' && ctx.paidInvoices.has(String(change.newRow?.['invoiceId']))) {
+    if (changed(change).every((c) => c === 'status' || c === 'paidAt')) return;
+  }
+
   const cols = await columnsOf(client, change.table, ctx.columns);
   const T = q(change.table);
   const counters = (COUNTER_COLUMNS[change.table] ?? []).filter((c) => cols.has(c));
   const plan = change.table === 'Product' ? ctx.costPlans.get(change.rowId) : undefined;
+  let derived = false;
+  if (change.table === 'Invoice' && change.op === 'UPDATE' && ctx.paidInvoices.has(change.rowId)) {
+    const now = await client.query(`SELECT "status"::text AS status FROM "Invoice" WHERE "id" = $1 FOR UPDATE`, [change.rowId]);
+    derived = [change.oldRow?.['status'], change.newRow?.['status'], now.rows[0]?.status].every((s) => PAYMENT_STATUSES.includes(String(s)));
+  }
   // Columns that are not compared for "unchanged since the desktop saw it".
-  const skip = change.op === 'UPDATE' ? [...counters, ...(plan ? ['costPrice'] : [])] : [];
+  const skip = change.op === 'UPDATE' ? [...counters, ...(plan ? ['costPrice', 'priceUpdatedAt'] : []), ...(derived ? ['status'] : [])] : [];
 
   const oldJson = change.oldRow ? JSON.stringify(change.oldRow) : null;
   const newJson = change.newRow ? JSON.stringify(change.newRow) : null;
@@ -426,7 +586,7 @@ async function applyChange(client: PoolClient, tenantId: string, change: SyncCha
     const sets = [
       ...plain.map((c) => `${q(c)} = r.${q(c)}`),
       ...counters.map((c) => `${q(c)} = t.${q(c)} + (r.${q(c)} - o.${q(c)})`),
-      ...(plan ? [`"costPrice" = ${plan.cloudNewCost}`] : []),
+      ...(plan ? [`"costPrice" = ${plan.cloudNewCost}`, `"priceUpdatedAt" = GREATEST(t."priceUpdatedAt", r."priceUpdatedAt")`] : []),
     ].join(', ');
     const updated = await client.query(
       `UPDATE ${T} t SET ${sets}

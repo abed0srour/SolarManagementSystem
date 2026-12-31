@@ -1,4 +1,6 @@
 {
+  "This computer holds another store's data. Sign in with that store's account to sync": "يحتوي هذا الكمبيوتر على بيانات متجر آخر. سجّل الدخول بحساب ذلك المتجر للمزامنة",
+  "Later changes depend on this one. Refresh and confirm again": "هناك تغييرات لاحقة تعتمد على هذا التغيير. حدّث الصفحة وأكّد مرة أخرى",
   "This order was changed by someone else. Reload it.": "عدّل شخص آخر هذا الطلب. أعد تحميل الصفحة.",
   "A different return was already recorded by this request. Check the supplier returns list.": "سُجّل من هذا الطلب مرتجع مختلف. راجع قائمة مرتجعات الموردين.",
   "A sold serial only changes through a sale or a refund": "لا يتغير الرقم التسلسلي المباع إلا عبر بيع أو استرجاع",

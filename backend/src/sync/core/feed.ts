@@ -80,13 +80,25 @@ export async function readFeed(pool: Pool, tenantId: string, req: FeedRequest): 
     const upper = req.upper ?? ((await client.query(`SELECT pg_snapshot_xmin(pg_current_snapshot())::text AS x`)).rows[0].x as string);
     if (BigInt(upper) <= BigInt(req.cursor)) return { upper: req.cursor, changes: [], done: true };
 
+    // Each entry is answered with the row's NEWEST state: a later window can hold an older change (its
+    // transaction started first), and sending that as it was would put the old value back on the PC.
     const res = await client.query(
-      `SELECT "seq"::text AS seq, "table", "op", "rowId", "origin",
-              pg_temp.sync_encode("newRow", quote_ident("table")) AS row
-         FROM "SyncFeed"
-        WHERE "tenantId" = $1 AND "table" <> '${PRUNED}' AND "txid" >= $2::bigint AND "txid" < $3::bigint AND "seq" > $4::bigint
-          AND ($5::text IS NULL OR NOT pg_visible_in_snapshot("txid"::text::xid8, $5::pg_snapshot))
-        ORDER BY "SyncFeed"."seq" LIMIT ${limit}`,
+      `WITH page AS (
+         SELECT "seq", "table", "rowId", "origin"
+           FROM "SyncFeed"
+          WHERE "tenantId" = $1 AND "table" <> '${PRUNED}' AND "txid" >= $2::bigint AND "txid" < $3::bigint AND "seq" > $4::bigint
+            AND ($5::text IS NULL OR NOT pg_visible_in_snapshot("txid"::text::xid8, $5::pg_snapshot))
+          ORDER BY "seq" LIMIT ${limit}
+       ), newest AS (
+         SELECT DISTINCT ON (f."table", f."rowId") f."table", f."rowId", f."op", f."newRow"
+           FROM "SyncFeed" f
+          WHERE f."tenantId" = $1 AND (f."table", f."rowId") IN (SELECT "table", "rowId" FROM page)
+          ORDER BY f."table", f."rowId", f."seq" DESC
+       )
+       SELECT p."seq"::text AS seq, p."table", n."op", p."rowId", p."origin",
+              pg_temp.sync_encode(n."newRow", quote_ident(p."table")) AS row
+         FROM page p JOIN newest n ON n."table" = p."table" AND n."rowId" = p."rowId"
+        ORDER BY p."seq"`,
       [tenantId, req.cursor, upper, req.afterSeq ?? '0', req.snapshot ?? null],
     );
     const changes: FeedChange[] = res.rows.map((r) => ({ seq: r.seq, table: r.table, op: r.op, rowId: r.rowId, row: r.row, origin: r.origin }));

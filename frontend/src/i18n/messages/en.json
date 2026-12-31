@@ -1504,6 +1504,7 @@
     "keepCloud": "Keep cloud version",
     "keepCloudTitle": "Discard your offline changes?",
     "keepCloudHint": "Your {count} offline change(s) in this group will be removed from this computer and replaced with what the server has. The server data is not changed. This cannot be undone.",
+    "keepCloudLater": "It also discards {count} later change(s) you made that use a record added here ({tables}).",
     "retried": "Queued again. It will be sent on the next sync.",
     "kept": "Done. This computer now matches the server for these records.",
     "cloudUnavailable": "The server could not be reached, so its current values are unknown. Keep cloud version is unavailable until you are online.",

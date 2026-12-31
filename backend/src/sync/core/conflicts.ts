@@ -51,11 +51,21 @@ export interface ConflictItem {
   /** False when the cloud could not be reached: the cloud side of the diff is unknown. */
   cloudChecked: boolean;
   changes: ConflictChange[];
+  /** Later unsent work that uses a record this group added. "Keep cloud" has to discard it too. */
+  later: { changes: number; tables: string[] };
+}
+
+interface Unsent {
+  seq: number;
+  table: string;
+  rowId: string;
 }
 
 export type ConflictAction =
   | { status: 'OK'; discarded?: number; requeued?: number; applied?: number; deferred?: number }
-  | { status: 'NOT_FOUND' };
+  | { status: 'NOT_FOUND' }
+  /** Later work depends on this group: nothing was done, because discarding it was not agreed to. */
+  | { status: 'HAS_LATER'; changes: number };
 
 /** The exact words the cloud starts its refusal with (see Refusal in apply.ts). */
 export function conflictCode(error: string | null | undefined): string {
@@ -148,7 +158,7 @@ export class ConflictService {
     for (const r of rows) {
       let item = byTx.get(r.txid);
       if (!item) {
-        item = { id: r.seq, kind: 'OTHER', code: 'UNKNOWN', reason: '', since: new Date(r.createdAt).toISOString(), cloudChecked: cloud !== undefined, changes: [] };
+        item = { id: r.seq, kind: 'OTHER', code: 'UNKNOWN', reason: '', since: new Date(r.createdAt).toISOString(), cloudChecked: cloud !== undefined, changes: [], later: { changes: 0, tables: [] } };
         byTx.set(r.txid, item);
       }
       const cloudRow = cloud === undefined ? undefined : (cloud[r.table]?.[r.rowId] ?? null);
@@ -168,11 +178,46 @@ export class ConflictService {
         fields: diffRow(r.oldRow, r.newRow, cloudRow),
       });
     }
+    for (const item of byTx.values()) {
+      const later = await this.dependents(item.id);
+      item.later = { changes: later.length, tables: [...new Set(later.map((c) => c.table))] };
+    }
     return [...byTx.values()];
   }
 
+  /**
+   * Unsent groups made after this one that use a record it added (a sale to a customer it created, say),
+   * and in turn those that use what they added. Without the record they cannot be applied, and removing
+   * it would take their local rows with it. Only added records count: a later change to one that already
+   * existed stands on its own, and is checked against the cloud when it is sent.
+   */
+  private async dependents(id: string): Promise<Unsent[]> {
+    const r = await this.local.query(
+      `SELECT "seq"::int AS seq, "txid"::text AS txid, "table", "op", "rowId", "status",
+              COALESCE("oldRow"::text, '') || COALESCE("newRow"::text, '') AS body
+         FROM "SyncChange"
+        WHERE "status" IN ('PENDING', 'PARKED') AND "seq" >= $1::bigint ORDER BY "SyncChange"."seq"`,
+      [id],
+    );
+    const groups = new Map<string, typeof r.rows>();
+    for (const row of r.rows) groups.set(row.txid, [...(groups.get(row.txid) ?? []), row]);
+    const [first, ...rest] = [...groups.values()];
+    const added = new Set<string>();
+    const remember = (rows: typeof r.rows) => rows.filter((c) => c.op === 'INSERT').forEach((c) => added.add(c.rowId));
+    remember(first ?? []);
+    const out: Unsent[] = [];
+    for (const rows of rest) {
+      if (added.size === 0) break;
+      const uses = rows.some((c) => added.has(c.rowId) || [...added].some((a) => c.body.includes(`"${a}"`) || c.body.includes(`\\"${a}\\"`)));
+      if (!uses) continue;
+      out.push(...rows.map((c) => ({ seq: c.seq, table: c.table, rowId: c.rowId })));
+      remember(rows);
+    }
+    return out;
+  }
+
   /** The seq numbers of one parked batch, or null if there is no such batch. */
-  private async batch(id: string): Promise<Array<{ seq: number; table: string; rowId: string }> | null> {
+  private async batch(id: string): Promise<Unsent[] | null> {
     if (!/^\d+$/.test(id)) return null;
     const r = await this.local.query(
       `SELECT "seq"::int AS seq, "table", "rowId" FROM "SyncChange"
@@ -189,9 +234,12 @@ export class ConflictService {
    * the parked changes, so a crash (or a cloud that goes away) at any point still ends with the cloud's
    * rows being applied by the next pull; the discarded edit is never left half there.
    */
-  async keepCloud(id: string): Promise<ConflictAction | { status: 'OFFLINE'; error: string }> {
-    const changes = await this.batch(id);
-    if (!changes) return { status: 'NOT_FOUND' };
+  async keepCloud(id: string, withLater = false): Promise<ConflictAction | { status: 'OFFLINE'; error: string }> {
+    const own = await this.batch(id);
+    if (!own) return { status: 'NOT_FOUND' };
+    const later = await this.dependents(id);
+    if (later.length && !withLater) return { status: 'HAS_LATER', changes: later.length };
+    const changes = [...own, ...later];
 
     const items = [...new Map(changes.map((c) => [`${c.table}\u0000${c.rowId}`, { table: c.table, rowId: c.rowId }])).values()];
     try {
@@ -210,7 +258,7 @@ export class ConflictService {
           [i.table, i.rowId],
         );
       }
-      await c.query(`DELETE FROM "SyncChange" WHERE "seq" = ANY($1::bigint[]) AND "status" = 'PARKED'`, [changes.map((x) => x.seq)]);
+      await c.query(`DELETE FROM "SyncChange" WHERE "seq" = ANY($1::bigint[]) AND "status" IN ('PENDING', 'PARKED')`, [changes.map((x) => x.seq)]);
       await c.query('COMMIT');
     } catch (err) {
       await c.query('ROLLBACK').catch(() => undefined);

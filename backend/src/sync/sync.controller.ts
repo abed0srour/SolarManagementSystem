@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
   ForbiddenException,
   Get,
@@ -15,6 +16,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { IsBoolean, IsOptional } from 'class-validator';
 import { timingSafeEqual } from 'crypto';
 import type { Response } from 'express';
 import { Public } from '../auth/public.decorator';
@@ -24,6 +26,13 @@ import { LeaseInputError } from './core/lease';
 import { FeedRequest, LeaseRequest, RowsRequestItem, SyncBatch } from './core/types';
 import { cloudSyncEnabled, desktopMode, SyncService } from './sync.service';
 import { FeedExpiredError } from './core/feed';
+
+class KeepCloudDto {
+  /** Also discard the later changes that depend on this group. */
+  @IsOptional()
+  @IsBoolean()
+  later?: boolean;
+}
 
 @Controller('sync')
 export class SyncController {
@@ -144,42 +153,54 @@ export class SyncController {
   }
 
   @Post('run')
-  run(@Headers('authorization') authorization?: string) {
+  async run(@CurrentUser() user: AuthUser, @Headers('authorization') authorization?: string) {
     if (!desktopMode()) throw new NotFoundException();
+    await this.sync.assertSameStore(user.tenantId);
     return this.sync.run(authorization);
   }
 
   @Post('bootstrap')
-  bootstrap(@Headers('authorization') authorization?: string) {
+  async bootstrap(@CurrentUser() user: AuthUser, @Headers('authorization') authorization?: string) {
     if (!desktopMode()) throw new NotFoundException();
+    await this.sync.assertSameStore(user.tenantId);
     return this.sync.bootstrap(authorization);
   }
 
   @Post('pull')
-  pull(@Headers('authorization') authorization?: string) {
+  async pull(@CurrentUser() user: AuthUser, @Headers('authorization') authorization?: string) {
     if (!desktopMode()) throw new NotFoundException();
+    await this.sync.assertSameStore(user.tenantId);
     return this.sync.pull(authorization);
   }
 
   /** Back online / timer: ask for a sync. Debounced and single-flight; returns at once. */
   @Post('auto')
-  auto(@Headers('authorization') authorization?: string) {
+  async auto(@CurrentUser() user: AuthUser, @Headers('authorization') authorization?: string) {
     if (!desktopMode()) throw new NotFoundException();
+    await this.sync.assertSameStore(user.tenantId);
     return { state: this.sync.trigger(authorization) };
   }
 
   /** Conflicts: batches the cloud refused, with a field-by-field comparison against the cloud's current rows. */
   @Get('conflicts')
-  conflicts(@Headers('authorization') authorization?: string) {
+  async conflicts(@CurrentUser() user: AuthUser, @Headers('authorization') authorization?: string) {
     if (!desktopMode()) throw new NotFoundException();
+    await this.sync.assertSameStore(user.tenantId);
     return this.sync.listConflicts(authorization);
   }
 
   /** Discard the desktop's edit and take the cloud's rows. Never writes to the cloud. */
   @Post('conflicts/:id/keep-cloud')
-  async keepCloud(@Param('id') id: string, @Headers('authorization') authorization?: string) {
+  async keepCloud(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() body: KeepCloudDto,
+    @Headers('authorization') authorization?: string,
+  ) {
     if (!desktopMode()) throw new NotFoundException();
-    const r = await this.sync.keepCloud(authorization, id);
+    await this.sync.assertSameStore(user.tenantId);
+    const r = await this.sync.keepCloud(authorization, id, body?.later === true);
+    if (r.status === 'HAS_LATER') throw new ConflictException('Later changes depend on this one. Refresh and confirm again');
     if (r.status === 'NOT_FOUND') throw new NotFoundException('No such conflict');
     if (r.status === 'OFFLINE') throw new ServiceUnavailableException('The cloud cannot be reached, so nothing was changed');
     return r;
@@ -187,8 +208,9 @@ export class SyncController {
 
   /** Queue the batch again unchanged. */
   @Post('conflicts/:id/retry')
-  async retryConflict(@Param('id') id: string, @Headers('authorization') authorization?: string) {
+  async retryConflict(@CurrentUser() user: AuthUser, @Param('id') id: string, @Headers('authorization') authorization?: string) {
     if (!desktopMode()) throw new NotFoundException();
+    await this.sync.assertSameStore(user.tenantId);
     const r = await this.sync.retryConflict(authorization, id);
     if (r.status === 'NOT_FOUND') throw new NotFoundException('No such conflict');
     return r;

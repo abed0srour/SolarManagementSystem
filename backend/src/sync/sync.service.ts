@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException, OnModuleDestroy, Optional } from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger, NotFoundException, OnModuleDestroy, Optional } from '@nestjs/common';
 import { OfflineAuthService } from '../auth/offline/offline-auth.service';
 import { Pool } from 'pg';
 import { randomUUID } from 'crypto';
@@ -132,6 +132,20 @@ export class SyncService implements OnModuleDestroy {
     const stored = (await db.query(`SELECT "value" FROM "SyncState" WHERE "key" = 'deviceId'`)).rows[0].value as string;
     await ensureOverflowPrefix(db, stored); // assigned together with the id, so it never changes later
     return stored;
+  }
+
+  /**
+   * A PC holds one store. Signing in with another store's account must not sync: its rows would be mixed
+   * in, this store's changes skipped, and this store's unsent work sent under the wrong account.
+   */
+  async assertSameStore(tenantId: string | null | undefined) {
+    const db = this.local();
+    const held =
+      (await getState(db, [STATE.snapshotTenant]))[STATE.snapshotTenant] ??
+      ((await db.query(`SELECT "tenantId" FROM "SyncChange" WHERE "tenantId" IS NOT NULL LIMIT 1`)).rows[0]?.tenantId as string | undefined);
+    if (held && tenantId !== held) {
+      throw new ForbiddenException("This computer holds another store's data. Sign in with that store's account to sync");
+    }
   }
 
   /** Talks to the cloud API with the signed-in user's own token, so the cloud checks the tenant itself. */
@@ -291,8 +305,8 @@ export class SyncService implements OnModuleDestroy {
     return this.conflicts(authorization).list();
   }
 
-  async keepCloud(authorization: string | undefined, id: string) {
-    const r = await this.conflicts(authorization).keepCloud(id);
+  async keepCloud(authorization: string | undefined, id: string, withLater = false) {
+    const r = await this.conflicts(authorization).keepCloud(id, withLater);
     if (r.status === 'OK') this.trigger(authorization);
     return r;
   }

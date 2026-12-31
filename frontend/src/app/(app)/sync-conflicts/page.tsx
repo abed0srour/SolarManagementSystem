@@ -39,6 +39,7 @@ interface Conflict {
   since: string;
   cloudChecked: boolean;
   changes: Change[];
+  later: { changes: number; tables: string[] };
 }
 
 const show = (v: unknown) => (v === null || v === undefined ? '—' : typeof v === 'string' ? v : JSON.stringify(v));
@@ -70,7 +71,8 @@ export default function SyncConflictsPage() {
   const act = async (c: Conflict, action: 'retry' | 'keep-cloud') => {
     setWorking(c.id);
     try {
-      await api.post(`/sync/conflicts/${c.id}/${action}`);
+      // The dialog listed the later work, so confirming agrees to discard it too.
+      await api.post(`/sync/conflicts/${c.id}/${action}`, action === 'keep-cloud' ? { later: c.later.changes > 0 } : undefined);
       toast.success(t(action === 'retry' ? 'retried' : 'kept'));
       void api.post('/sync/auto').catch(() => undefined);
     } catch (e) {
@@ -174,7 +176,10 @@ export default function SyncConflictsPage() {
         open={!!confirm}
         onOpenChange={(v) => !v && setConfirm(null)}
         title={t('keepCloudTitle')}
-        description={t('keepCloudHint', { count: confirm?.changes.length ?? 0 })}
+        description={[
+          t('keepCloudHint', { count: confirm?.changes.length ?? 0 }),
+          ...(confirm?.later.changes ? [t('keepCloudLater', { count: confirm.later.changes, tables: confirm.later.tables.join(', ') })] : []),
+        ].join(' ')}
         onConfirm={async () => {
           const c = confirm;
           setConfirm(null);
