@@ -172,7 +172,7 @@ d('offline sync over HTTP', () => {
     expect(run.json.data).toMatchObject({ status: 'OK', batches: 1 });
     expect(await count(cloud, `SELECT count(*) n FROM "Category" WHERE "id" LIKE 'big\\_%'`)).toBe(1500);
 
-    const tooBig = { id: 'x', changes: [], pad: 'x'.repeat(5 * 1024 * 1024) };
+    const tooBig = { id: 'x', changes: [], pad: 'x'.repeat(21 * 1024 * 1024) };
     expect((await call(cloudUrl, 'POST', 'push', ADMIN, tooBig)).status).toBe(413);
 
     // Outside /sync, JSON is still parsed and still capped at the default.
