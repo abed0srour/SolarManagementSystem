@@ -1,4 +1,5 @@
 'use client';
+import { useSingleFlight } from '../../../lib/use-single-flight';
 import { Wrench as PageIcon } from 'lucide-react';
 import PageHeader from '../../../components/page-header';
 import { useState } from 'react';
@@ -44,7 +45,8 @@ export default function ServiceJobsPage() {
     setOpen(true);
   };
 
-  const save = async () => {
+  const [saving, once] = useSingleFlight();
+  const save = () => once(async () => {
     try {
       // An emptied field is sent as null so an edit removes the old value.
       const empty = editing ? null : undefined;
@@ -64,7 +66,7 @@ export default function ServiceJobsPage() {
     } catch (e) {
       toast.error(errMsg(e));
     }
-  };
+  });
 
   return (
     <div className="space-y-4">
@@ -135,7 +137,7 @@ export default function ServiceJobsPage() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>{t('common.cancel')}</Button>
-            <Button onClick={save} disabled={!form.client}>{t('common.save')}</Button>
+            <Button onClick={save} disabled={saving || !form.client}>{t('common.save')}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

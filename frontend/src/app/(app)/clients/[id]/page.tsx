@@ -173,7 +173,7 @@ export default function ClientDetailPage() {
         </CardContent></Card>
         <Card><CardContent className="p-4">
           <div className="text-xs text-muted-foreground">{t('nav.salesOrders')}</div>
-          <div className="text-2xl font-bold tabular-nums">{orders.length}</div>
+          <div className="text-2xl font-bold tabular-nums">{totals.salesOrders ?? orders.length}</div>
         </CardContent></Card>
         <Card><CardContent className="p-4">
           <div className="text-xs text-muted-foreground">{t('clients.storeCredit')}</div>

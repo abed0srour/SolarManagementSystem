@@ -1,4 +1,5 @@
 'use client';
+import { useSingleFlight } from '../../../lib/use-single-flight';
 import { ReceiptText as PageIcon } from 'lucide-react';
 import PageHeader from '../../../components/page-header';
 import { useState } from 'react';
@@ -34,7 +35,8 @@ export default function InvoicesPage() {
     setOpen(true);
   };
 
-  const save = async () => {
+  const [saving, once] = useSingleFlight();
+  const save = () => once(async () => {
     try {
       const payload = {
         type: form.type,
@@ -54,7 +56,7 @@ export default function InvoicesPage() {
     } catch (e) {
       toast.error(errMsg(e));
     }
-  };
+  });
 
   return (
     <div className="space-y-4">
@@ -173,7 +175,7 @@ export default function InvoicesPage() {
           <LineItemsEditor lines={lines} onChange={setLines} priceField={form.type === 'PURCHASE' ? 'costPrice' : 'salePrice'} />
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>{t('common.cancel')}</Button>
-            <Button onClick={save} disabled={(form.type === 'SALE' ? !form.client : !form.supplier) || toItemsPayload(lines).length === 0 || hasInvalidLine(lines)}>
+            <Button onClick={save} disabled={saving || (form.type === 'SALE' ? !form.client : !form.supplier) || toItemsPayload(lines).length === 0 || hasInvalidLine(lines)}>
               {t('common.save')}
             </Button>
           </DialogFooter>

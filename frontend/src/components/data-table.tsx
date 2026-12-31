@@ -130,8 +130,8 @@ export default function DataTable({
     return Number.isFinite(n) && n >= 1 ? n : 1;
   });
   const [pageSize, setPageSize] = useState(10);
-  const [search, setSearch] = useState(() => initialSearch ?? readStored('search') ?? '');
-  const [debounced, setDebounced] = useState(() => initialSearch ?? readStored('search') ?? '');
+  const [search, setSearch] = useState(() => initialSearch ?? (searchable ? readStored('search') : null) ?? '');
+  const [debounced, setDebounced] = useState(() => initialSearch ?? (searchable ? readStored('search') : null) ?? '');
   const [sortBy, setSortBy] = useState<string | undefined>();
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [selectionMode, setSelectionMode] = useState(false);
@@ -149,8 +149,10 @@ export default function DataTable({
   }, [endpoint, page]);
 
   useEffect(() => {
+    // Not from a list with no search box, which would wipe what another list on this endpoint holds.
+    if (!searchable) return;
     try { sessionStorage.setItem(`dataTable:${endpoint}:search`, search); } catch {}
-  }, [endpoint, search]);
+  }, [endpoint, search, searchable]);
 
   const query = useMemo(
     () => ({

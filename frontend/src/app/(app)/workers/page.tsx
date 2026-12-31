@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
@@ -65,6 +65,33 @@ export default function WorkersPage() {
     setAttFor(row);
     setAtt({ date: iso(new Date()), status: 'PRESENT', hoursWorked: Number(row.expectedHoursPerDay), lateHours: 0, bonus: 0, deduction: 0, notes: '' });
   };
+
+  // Logging a day again edits what is there, so its bonus and deduction are not wiped.
+  const attDay = att.date as string | undefined;
+  useEffect(() => {
+    if (!attFor || !attDay) return;
+    let stale = false;
+    api
+      .get(`/workers/${attFor.id}/attendance`, { params: { from: attDay, to: attDay } })
+      .then((r) => {
+        if (stale) return;
+        const list: any[] = Array.isArray(r.data) ? r.data : (r.data.items ?? r.data.entries ?? []);
+        const found = list.find((e) => String(e.date).slice(0, 10) === attDay);
+        setAtt({
+          date: attDay,
+          status: found?.status ?? 'PRESENT',
+          hoursWorked: Number(found?.hoursWorked ?? attFor.expectedHoursPerDay),
+          lateHours: Number(found?.lateHours ?? 0),
+          bonus: Number(found?.bonus ?? 0),
+          deduction: Number(found?.deduction ?? 0),
+          notes: found?.notes ?? '',
+        });
+      })
+      .catch((e) => !stale && toast.error(errMsg(e)));
+    return () => {
+      stale = true;
+    };
+  }, [attFor, attDay]);
 
   const saveAttendance = async () => {
     try {

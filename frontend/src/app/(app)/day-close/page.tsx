@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { Calculator, Plus, Trash2 } from 'lucide-react';
@@ -41,13 +41,16 @@ export default function DayClosePage() {
   const [move, setMove] = useState(EMPTY_MOVE);
   const [busy, setBusy] = useState(false);
 
+  // A slow reply for a day no longer shown must not fill the form for this one.
+  const wanted = useRef(day);
+  wanted.current = day;
   const load = useCallback(
     () => {
       setLoadError(null);
       return api
         .get('/day-close', { params: { day } })
-        .then((r) => setData(r.data))
-        .catch(setLoadError);
+        .then((r) => wanted.current === day && setData(r.data))
+        .catch((e) => wanted.current === day && setLoadError(e));
     },
     [day],
   );

@@ -1,4 +1,5 @@
 'use client';
+import { useSingleFlight } from '../../../lib/use-single-flight';
 import { Users as PageIcon, RotateCcw } from 'lucide-react';
 import PageHeader from '../../../components/page-header';
 import { useState } from 'react';
@@ -63,7 +64,7 @@ export default function ClientsPage() {
     setEditing(row);
     setForm({
       name: row.name, type: row.type, tier: row.tier, email: row.email ?? '', phone: row.phone ?? '',
-      creditLimit: Number(row.creditLimit), notes: row.notes ?? '',
+      creditLimit: Number(row.creditLimit), notes: row.notes ?? '', taxNumber: row.taxNumber ?? '',
       address: row.addresses?.[0]?.line1 ?? '',
     });
     setOpen(true);
@@ -78,7 +79,8 @@ export default function ClientsPage() {
    */
   const clearable = (value: unknown) => String(value ?? '').trim() || null;
 
-  const save = async () => {
+  const [saving, once] = useSingleFlight();
+  const save = () => once(async () => {
     try {
       const { address, ...rest } = form;
       const payload = {
@@ -87,6 +89,7 @@ export default function ClientsPage() {
         email: clearable(form.email),
         phone: clearable(form.phone),
         notes: clearable(form.notes),
+        taxNumber: clearable(form.taxNumber),
         addresses: editedAddresses(editing?.addresses ?? [], address ?? '', t('ui.main')),
       };
       if (editing) await api.patch(`/clients/${editing.id}`, payload);
@@ -97,7 +100,7 @@ export default function ClientsPage() {
     } catch (e) {
       toast.error(errMsg(e));
     }
-  };
+  });
 
   /** Archiving is reversible: restoring is the exact inverse of the soft delete. */
   const restore = async (row: any) => {
@@ -116,6 +119,7 @@ export default function ClientsPage() {
       <PageHeader icon={PageIcon} title={t('clients.title')} subtitle={t('subtitles.clients')} />
       <DataTable
         endpoint="/clients"
+        onRowClick={(r) => router.push(`/clients/${r.id}`)}
         archived={archived}
         onArchivedChange={setArchived}
         refreshKey={refreshKey}
@@ -230,7 +234,7 @@ export default function ClientsPage() {
           </div>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setOpen(false)}>{t('common.cancel')}</Button>
-            <Button onClick={save}>{t('common.save')}</Button>
+            <Button onClick={save} disabled={saving}>{t('common.save')}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

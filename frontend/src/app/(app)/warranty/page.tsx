@@ -1,4 +1,5 @@
 'use client';
+import { useSingleFlight } from '../../../lib/use-single-flight';
 import { ShieldCheck as PageIcon } from 'lucide-react';
 import PageHeader from '../../../components/page-header';
 import { useState } from 'react';
@@ -28,7 +29,8 @@ export default function WarrantyPage() {
   const [statusFilter, setStatusFilter] = useState('');
   const [unitInfo, setUnitInfo] = useState<any>(null);
 
-  const save = async () => {
+  const [saving, once] = useSingleFlight();
+  const save = () => once(async () => {
     try {
       await api.post('/warranty/claims', {
         serialNumber: form.serialNumber || undefined,
@@ -42,7 +44,7 @@ export default function WarrantyPage() {
     } catch (e) {
       toast.error(errMsg(e));
     }
-  };
+  });
 
   const update = async () => {
     try {
@@ -166,7 +168,7 @@ export default function WarrantyPage() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>{t('common.cancel')}</Button>
-            <Button onClick={save} disabled={!form.issue || (!form.serialNumber && !form.product)}>{t('common.save')}</Button>
+            <Button onClick={save} disabled={saving || !form.issue || (!form.serialNumber && !form.product)}>{t('common.save')}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
