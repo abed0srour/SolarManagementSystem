@@ -403,18 +403,34 @@ export class SuppliersService {
     // has an answer that is not the lifetime total. Cancelled and archived
     // orders are left out of the money, exactly as the account leaves them
     // out, but they stay in the list above so the history is complete.
-    const countable = orders.filter((o) => o.status !== 'CANCELLED' && !o.deletedAt);
+    // Added up in the database: the lists above stop at the window.
+    const [bought, sentBack, moved] = await Promise.all([
+      this.prisma.purchaseOrder.aggregate({
+        where: { supplierId: id, status: { not: 'CANCELLED' }, deletedAt: null, ...dateWhere('createdAt', query.from, query.to) },
+        _sum: { total: true },
+        _count: { _all: true },
+      }),
+      this.prisma.supplierReturn.aggregate({
+        where: { supplierId: id, deletedAt: null, ...dateWhere('createdAt', query.from, query.to) },
+        _sum: { totalAmount: true },
+        _count: { _all: true },
+      }),
+      this.prisma.payment.groupBy({
+        by: ['direction'],
+        where: { supplierId: id, deletedAt: null, ...dateWhere('paymentDate', query.from, query.to) },
+        _sum: { amount: true },
+        _count: { _all: true },
+      }),
+    ]);
     const periodTotals = {
       from: period?.gte?.toISOString() ?? null,
       to: period?.lte?.toISOString() ?? null,
-      purchased: round2(countable.reduce((s, o) => s + Number(o.total), 0)),
-      returned: round2(returns.reduce((s, r) => s + Number(r.totalAmount), 0)),
-      paid: round2(
-        payments.reduce((s, p) => s + (p.direction === 'OUTGOING' ? 1 : -1) * Number(p.amount), 0),
-      ),
-      orderCount: countable.length,
-      paymentCount: payments.length,
-      returnCount: returns.length,
+      purchased: round2(Number(bought._sum.total ?? 0)),
+      returned: round2(Number(sentBack._sum.totalAmount ?? 0)),
+      paid: round2(moved.reduce((s, m) => s + (m.direction === 'OUTGOING' ? 1 : -1) * Number(m._sum.amount ?? 0), 0)),
+      orderCount: bought._count._all,
+      paymentCount: moved.reduce((s, m) => s + m._count._all, 0),
+      returnCount: sentBack._count._all,
     };
 
     return {

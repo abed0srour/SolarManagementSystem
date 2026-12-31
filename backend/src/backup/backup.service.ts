@@ -11,6 +11,7 @@ import { isServerless } from '../common/runtime';
 import { requireTenantId, runAsTenant, runUnscoped } from '../common/tenant-context';
 import { buildRestoreRow, parentsFirst } from './restore-row';
 import { decryptBackup, encryptBackup, isEncryptedBackup, parseBackupKey } from './backup-crypto';
+import { csvGuard, csvUnguard } from '../common/csv-safe';
 
 /**
  * Storage keys rather than paths: StorageService puts these on disk in
@@ -59,7 +60,7 @@ function toCsv(rows: any[]): string {
   const cell = (v: any): string => {
     if (v === null || v === undefined) return '';
     // Dates as ISO, JSON columns as compact JSON; everything else as-is.
-    const s = v instanceof Date ? v.toISOString() : typeof v === 'object' ? JSON.stringify(v) : String(v);
+    const s = v instanceof Date ? v.toISOString() : typeof v === 'object' ? JSON.stringify(v) : typeof v === 'string' ? csvGuard(v) : String(v);
     return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const lines = [columns.join(',')];
@@ -612,7 +613,9 @@ export class BackupService implements OnModuleInit {
             if (!matchedModel) continue;
 
             const csvText = await zip.files[filename].async('string');
-            const rawRows = parseCsv(csvText);
+            const rawRows = parseCsv(csvText).map((row: Record<string, unknown>) =>
+              Object.fromEntries(Object.entries(row).map(([k, v]) => [k, typeof v === 'string' ? csvUnguard(v) : v])),
+            );
             parsed.data[matchedModel.name] = rawRows;
           }
         }

@@ -91,6 +91,7 @@ export class StockService {
         name: true,
         brand: true,
         lowStockThreshold: true,
+        isService: true,
         trackSerials: true,
         subCategory: { select: { name: true, category: { select: { name: true } } } },
         stockLevels: query.warehouseId
@@ -122,7 +123,7 @@ export class StockService {
         const serialsInStock = serialsAt.get(`${p.id}:${l.warehouseId}`) ?? 0;
         return { ...l, serialsInStock, unbackedQty: Math.max(0, Number(l.quantity) - serialsInStock) };
       });
-      return { ...p, stockLevels, totalQty, reserved, isLow: totalQty <= p.lowStockThreshold };
+      return { ...p, stockLevels, totalQty, reserved, isLow: !p.isService && totalQty <= p.lowStockThreshold };
     });
     // isLow depends on the summed stock levels, so filter/paginate in memory
     const filtered = query.lowOnly === 'true' ? rows.filter((r) => r.isLow) : rows;

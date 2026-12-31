@@ -1,3 +1,4 @@
+import { paidShare } from '../common/paid-share';
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -19,25 +20,6 @@ const asked = (items: { productId?: string | null; description?: string | null; 
     byItem.set(key, (byItem.get(key) ?? 0) + i.quantity);
   }
   return JSON.stringify([...byItem].sort());
-};
-
-/**
- * The part of each line's price that was really paid: an order discount comes off,
- * shipping does not count, and a deposit invoiced earlier is still money paid.
- */
-const paidShare = (invoice: {
-  total: unknown;
-  shippingFee: unknown;
-  items: { lineTotal: unknown; parentItemId?: string | null }[];
-}) => {
-  let lines = 0;
-  let deposits = 0;
-  for (const i of invoice.items.filter((x) => !x.parentItemId)) {
-    const value = Number(i.lineTotal);
-    if (value > 0) lines += value;
-    else deposits -= value;
-  }
-  return lines ? Math.max(0, Number(invoice.total) - Number(invoice.shippingFee) + deposits) / lines : 1;
 };
 
 /** Roles that may say yes or no to a refund, or take one off the books. */

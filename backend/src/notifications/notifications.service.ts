@@ -107,7 +107,7 @@ export class NotificationsService {
 
   async checkLowStock() {
     const products = await this.prisma.product.findMany({
-      where: { isActive: true },
+      where: { isActive: true, isService: false },
       select: { id: true, name: true, sku: true, lowStockThreshold: true, stockLevels: { select: { quantity: true } } },
     });
     const low = products.flatMap((p) => {

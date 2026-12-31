@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { round2 } from '../common/calc';
-import { dateRange } from '../common/date-range';
+import { dateRange, priorPeriod } from '../common/date-range';
+import { paidShare } from '../common/paid-share';
 import { businessDay } from '../common/business-day';
 import { refundedMoney } from '../common/refund-cash';
 import { openOrderBalances, supplierLedger } from '../suppliers/suppliers.service';
@@ -98,7 +99,7 @@ export class ReportsService {
         },
       }),
       this.prisma.product.findMany({
-        where: { isActive: true },
+        where: { isActive: true, isService: false },
         select: { id: true, lowStockThreshold: true },
       }),
       this.prisma.stockLevel.groupBy({ by: ['productId'], _sum: { quantity: true } }),
@@ -268,8 +269,8 @@ export class ReportsService {
      * the month before. Comparing to a fixed calendar period instead would make
      * a 10-day range look catastrophic against a full month.
      */
-    const span = period.lte.getTime() - period.gte.getTime();
-    const prior = { gte: new Date(period.gte.getTime() - span - 1), lte: new Date(period.gte.getTime() - 1) };
+    const prior = priorPeriod(period);
+    const priorRefunds = { ...completedRefunds, createdAt: prior };
     const priorSaleWhere = { type: 'SALE' as const, deletedAt: null, status: { not: 'CANCELLED' as const }, issueDate: prior };
 
     const [priorAgg, priorInvoiceCount, priorExpenses, priorProfitOrders, orderStatusGroups, priorNewClientsCount] = await Promise.all([
@@ -307,7 +308,16 @@ export class ReportsService {
     const priorGrossFromOrders = round2(priorProfitOrders.reduce((sum, o) => sum + calcOrderProfit(o).profit, 0));
     const priorRevenue = Number(priorAgg._sum.total ?? 0);
     const priorExpenseTotal = Number(priorExpenses._sum.amount ?? 0);
-    const priorGross = priorGrossFromOrders;
+    // Refunds come off last period as they do off this one.
+    const [priorRefunded, priorReturned] = await Promise.all([
+      this.prisma.refund.aggregate({ where: priorRefunds, _sum: { totalAmount: true } }),
+      this.prisma.returnItem.findMany({
+        where: { condition: 'RESELLABLE', refund: priorRefunds },
+        select: { quantity: true, costPrice: true, product: { select: { costPrice: true } } },
+      }),
+    ]);
+    const priorReturnedCost = priorReturned.reduce((s, ri) => s + Number(ri.product?.costPrice ?? ri.costPrice ?? 0) * ri.quantity, 0);
+    const priorGross = round2(priorGrossFromOrders - Number(priorRefunded._sum.totalAmount ?? 0) + priorReturnedCost);
 
     /** Percentage change, or null when there is no baseline to compare against. */
     const delta = (now: number, before: number): number | null =>
@@ -384,6 +394,7 @@ export class ReportsService {
         relationLoadStrategy: 'join',
         where: { invoice: { type: 'SALE', deletedAt: null, status: { not: 'CANCELLED' }, issueDate: period }, parentItemId: null },
         include: {
+          invoice: { select: { total: true, shippingFee: true } },
           product: { select: { sku: true, name: true, costPrice: true } },
           subItems: {
             select: {
@@ -397,17 +408,53 @@ export class ReportsService {
       this.prisma.returnItem.findMany({
         relationLoadStrategy: 'join',
         where: { refund: completedRefunds },
-        include: { product: { select: { sku: true, name: true, costPrice: true } } },
+        include: { refund: { select: { invoiceId: true } }, product: { select: { sku: true, name: true, costPrice: true } } },
       }),
     ]);
 
+    // An order discount sits on the invoice, not its lines: take each line's part of it off.
+    const byInvoice = new Map<string, typeof soldLines>();
+    for (const line of soldLines) byInvoice.set(line.invoiceId, [...(byInvoice.get(line.invoiceId) ?? []), line]);
+    const paidLines = [...byInvoice.values()].flatMap((lines) => {
+      const share = paidShare({ ...lines[0].invoice, items: lines });
+      return lines.map((line) => ({ ...line, lineTotal: round2(Number(line.lineTotal) * share) }));
+    });
+
+    // A returned bundle is recorded by name; its parts are on the invoice it was sold on.
+    const bundles = returns.filter((r) => !r.productId && r.description);
+    const bundleItems = bundles.length
+      ? await this.prisma.invoiceItem.findMany({
+          where: { invoiceId: { in: bundles.map((r) => r.refund.invoiceId) } },
+          include: { product: { select: { sku: true, name: true, costPrice: true } } },
+        })
+      : [];
+
     const map = new Map<string, { name: string; qty: number; revenue: number; cost: number }>();
-    for (const line of expandRevenueLines(soldLines)) {
+    for (const line of expandRevenueLines(paidLines)) {
       const cur = map.get(line.product.sku) ?? { name: line.product.name, qty: 0, revenue: 0, cost: 0 };
       cur.qty += line.quantity;
       cur.revenue = round2(cur.revenue + line.revenue);
       cur.cost = round2(cur.cost + Number(line.product.costPrice) * line.quantity);
       map.set(line.product.sku, cur);
+    }
+    for (const bundle of bundles) {
+      const items = bundleItems.filter((i) => i.invoiceId === bundle.refund.invoiceId);
+      const header = items.find((i) => i.isComposite && !i.parentItemId && i.description === bundle.description);
+      if (!header) continue;
+      const returned = {
+        isComposite: true,
+        quantity: bundle.quantity,
+        lineTotal: Number(bundle.unitPrice) * bundle.quantity,
+        product: null,
+        subItems: items.filter((i) => i.parentItemId === header.id),
+      };
+      for (const part of expandRevenueLines([returned])) {
+        const cur = map.get(part.product.sku) ?? { name: part.product.name, qty: 0, revenue: 0, cost: 0 };
+        cur.qty -= part.quantity;
+        cur.revenue = round2(cur.revenue - part.revenue);
+        if (bundle.condition === 'RESELLABLE') cur.cost = round2(cur.cost - Number(part.product.costPrice) * part.quantity);
+        map.set(part.product.sku, cur);
+      }
     }
     for (const ri of returns) {
       if (!ri.product) continue; // custom items are not products, so have no row here
@@ -471,7 +518,7 @@ export class ReportsService {
     const refunds = invoices.length
       ? await this.prisma.refund.groupBy({
           by: ['invoiceId'],
-          where: { invoiceId: { in: invoices.map((i) => i.id) }, deletedAt: null, status: { not: 'REJECTED' } },
+          where: { invoiceId: { in: invoices.map((i) => i.id) }, deletedAt: null, status: 'COMPLETED' },
           _sum: { totalAmount: true },
         })
       : [];
@@ -480,7 +527,7 @@ export class ReportsService {
       const balance = round2(Math.max(0, Number(inv.total) - (refunded.get(inv.id) ?? 0) - Number(inv.paidAmount)));
       const daysOverdue = inv.dueDate ? Math.max(0, Math.floor((now - inv.dueDate.getTime()) / 86400000)) : 0;
       const bucket = daysOverdue === 0 ? 'current' : daysOverdue <= 30 ? '1-30' : daysOverdue <= 60 ? '31-60' : daysOverdue <= 90 ? '61-90' : '90+';
-      return { id: inv.id, number: inv.number, client: inv.client?.name, dueDate: inv.dueDate, total: inv.total, paidAmount: inv.paidAmount, balance, daysOverdue, bucket };
+      return { id: inv.id, number: inv.number, client: inv.client?.name, dueDate: inv.dueDate, total: Number(inv.total), paidAmount: Number(inv.paidAmount), balance, daysOverdue, bucket };
     });
     return open.filter((r) => r.balance >= 0.01);
   }
@@ -642,7 +689,7 @@ export class ReportsService {
         .entries()
     ].map(([productId, qty]) => ({ productId, _sum: { quantity: qty } }));
     const products = await this.prisma.product.findMany({
-      where: { isActive: true },
+      where: { isActive: true, isService: false },
       select: { id: true, sku: true, name: true, lowStockThreshold: true, stockLevels: { select: { quantity: true } } },
     });
     const soldMap = new Map(items.map((i) => [i.productId, Number(i._sum.quantity ?? 0)]));

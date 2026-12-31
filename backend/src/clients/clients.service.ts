@@ -33,7 +33,7 @@ export class ClientsService {
     const refunds = invoices.length
       ? await this.prisma.refund.groupBy({
           by: ['invoiceId'],
-          where: { invoiceId: { in: invoices.map((i) => i.id) }, deletedAt: null, status: { not: 'REJECTED' } },
+          where: { invoiceId: { in: invoices.map((i) => i.id) }, deletedAt: null, status: 'COMPLETED' },
           _sum: { totalAmount: true },
         })
       : [];
@@ -81,10 +81,17 @@ export class ClientsService {
         _sum: { total: true, paidAmount: true },
       });
       const owed = await this.outstandingByClient(ids);
+      const back = await this.prisma.refund.groupBy({
+        by: ['clientId'],
+        where: { clientId: { in: ids }, deletedAt: null, status: 'COMPLETED', invoice: { type: 'SALE', deletedAt: null, status: { not: 'CANCELLED' } } },
+        _sum: { totalAmount: true },
+      });
+      const refunded = new Map(back.map((r) => [r.clientId, Number(r._sum.totalAmount ?? 0)]));
       return new Map(
         grouped.map((g) => {
-          const billed = Number(g._sum.total ?? 0);
-          const paid = Number(g._sum.paidAmount ?? 0);
+          // What was refunded is no longer billed, nor held as paid beyond the smaller bill.
+          const billed = round2(Math.max(0, Number(g._sum.total ?? 0) - (refunded.get(g.clientId!) ?? 0)));
+          const paid = Math.min(Number(g._sum.paidAmount ?? 0), billed);
           return [g.clientId, { billedTotal: billed, paidTotal: paid, outstandingBalance: (g.clientId && owed.get(g.clientId)) || 0 }] as const;
         }),
       );
@@ -166,7 +173,7 @@ export class ClientsService {
           take: WINDOW,
         },
         quotations: {
-          where: dateWhere('createdAt', query.from, query.to),
+          where: { deletedAt: null, ...dateWhere('createdAt', query.from, query.to) },
           orderBy: { createdAt: 'desc' },
           take: WINDOW,
         },
@@ -174,7 +181,7 @@ export class ClientsService {
         // which is the day of the sale — an order back-dated to when it
         // actually happened belongs in that day, not in the day it was typed.
         salesOrders: {
-          where: dateWhere('orderDate', query.from, query.to),
+          where: { deletedAt: null, ...dateWhere('orderDate', query.from, query.to) },
           orderBy: { orderDate: 'desc' },
           take: WINDOW,
         },
@@ -184,7 +191,7 @@ export class ClientsService {
           take: WINDOW,
         },
         warrantyClaims: {
-          where: dateWhere('openedAt', query.from, query.to),
+          where: { deletedAt: null, ...dateWhere('openedAt', query.from, query.to) },
           orderBy: { openedAt: 'desc' },
           take: WINDOW,
         },
@@ -200,33 +207,37 @@ export class ClientsService {
     // Counted rather than inferred from the arrays above, which stop at the
     // window and so can only ever say "at least this many".
     const [poCount, invCount, payCount, quoCount, claimCount] = await this.prisma.$transaction([
-      this.prisma.salesOrder.count({ where: { clientId: id, ...dateWhere('orderDate', query.from, query.to) } }),
+      this.prisma.salesOrder.count({ where: { clientId: id, deletedAt: null, ...dateWhere('orderDate', query.from, query.to) } }),
       this.prisma.invoice.count({ where: { clientId: id, type: 'SALE', deletedAt: null, ...dateWhere('issueDate', query.from, query.to) } }),
       this.prisma.payment.count({ where: { clientId: id, deletedAt: null, ...dateWhere('paymentDate', query.from, query.to) } }),
-      this.prisma.quotation.count({ where: { clientId: id, ...dateWhere('createdAt', query.from, query.to) } }),
-      this.prisma.warrantyClaim.count({ where: { clientId: id, ...dateWhere('openedAt', query.from, query.to) } }),
+      this.prisma.quotation.count({ where: { clientId: id, deletedAt: null, ...dateWhere('createdAt', query.from, query.to) } }),
+      this.prisma.warrantyClaim.count({ where: { clientId: id, deletedAt: null, ...dateWhere('openedAt', query.from, query.to) } }),
     ]);
 
     // What the chosen window itself came to, beside the lifetime figures, so
     // "how much did they spend in March" has an answer on the page.
-    const billable = client.invoices.filter((i) => i.status !== 'CANCELLED' && !i.deletedAt);
+    // Added up in the database: the lists above stop at the window.
+    const inPeriod = { clientId: id, type: 'SALE' as const, deletedAt: null, status: { not: 'CANCELLED' as const }, ...dateWhere('issueDate', query.from, query.to) };
+    const billed = await this.prisma.invoice.aggregate({ where: inPeriod, _sum: { total: true }, _count: { _all: true } });
+    const refundedOf = async (invoice: typeof inPeriod | { clientId: string; type: 'SALE'; deletedAt: null; status: { not: 'CANCELLED' } }) =>
+      Number((await this.prisma.refund.aggregate({ where: { deletedAt: null, status: 'COMPLETED', invoice }, _sum: { totalAmount: true } }))._sum.totalAmount ?? 0);
+    const moved = await this.prisma.payment.groupBy({
+      by: ['direction'],
+      where: { clientId: id, deletedAt: null, method: { not: 'STORE_CREDIT' }, ...dateWhere('paymentDate', query.from, query.to) },
+      _sum: { amount: true },
+    });
     return {
       ...client,
-      lifetimeValue: Number(agg._sum.total ?? 0),
+      lifetimeValue: round2(Math.max(0, Number(agg._sum.total ?? 0) - (await refundedOf({ clientId: id, type: 'SALE', deletedAt: null, status: { not: 'CANCELLED' } })))),
       outstandingBalance: owed.get(id) ?? 0,
       period: {
         from: period?.gte?.toISOString() ?? null,
         to: period?.lte?.toISOString() ?? null,
-        billed: round2(billable.reduce((s, i) => s + Number(i.total), 0)),
+        billed: round2(Math.max(0, Number(billed._sum.total ?? 0) - (await refundedOf(inPeriod)))),
         // Money that came in or went back; spending store credit is neither.
-        collected: round2(
-          client.payments.reduce(
-            (s, p) => (p.method === 'STORE_CREDIT' ? s : s + (p.direction === 'INCOMING' ? 1 : -1) * Number(p.amount)),
-            0,
-          ),
-        ),
-        orderCount: client.salesOrders.length,
-        invoiceCount: billable.length,
+        collected: round2(moved.reduce((s, m) => s + (m.direction === 'INCOMING' ? 1 : -1) * Number(m._sum.amount ?? 0), 0)),
+        orderCount: poCount,
+        invoiceCount: billed._count._all,
       },
       /** True counts behind each list, so the page can say what it is not showing. */
       totals: {

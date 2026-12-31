@@ -72,7 +72,9 @@ export class ServiceJobsService {
   }
 
   async update(userId: string, id: string, dto: ServiceJobUpdateDto) {
-    const completing = dto.status === 'COMPLETED';
+    // Set when the job is first finished; editing a finished one keeps the date.
+    const before = dto.status === 'COMPLETED' ? await this.prisma.serviceJob.findUnique({ where: { id }, select: { status: true } }) : null;
+    const completing = Boolean(before) && before!.status !== 'COMPLETED';
     const job = await this.prisma.serviceJob.update({
       where: { id },
       data: {

@@ -2,6 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import * as ExcelJS from 'exceljs';
 import { ReportsService } from './reports.service';
 import { businessDay } from '../common/business-day';
+import { csvGuard } from '../common/csv-safe';
 
 type Row = Record<string, unknown>;
 
@@ -41,7 +42,7 @@ export class ExportService {
   async toCsv(report: string, from?: string, to?: string): Promise<string> {
     const { headers, data } = this.flatten(await this.rows(report, from, to));
     const escape = (v: unknown) => {
-      const s = String(v ?? '');
+      const s = typeof v === 'string' ? csvGuard(v) : String(v ?? '');
       return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
     return [headers.join(','), ...data.map((row) => row.map(escape).join(','))].join('\r\n');

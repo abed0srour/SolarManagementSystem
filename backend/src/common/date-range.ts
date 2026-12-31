@@ -15,7 +15,7 @@
  * history the moment this was wired in.
  */
 
-import { endOfBusinessDay, startOfBusinessDay } from './business-day';
+import { businessDay, endOfBusinessDay, startOfBusinessDay } from './business-day';
 
 export interface DateRange {
   gte?: Date;
@@ -80,6 +80,26 @@ export function dateWhere<K extends string>(
 /** True when either end of a range was supplied. */
 export function hasDateRange(from?: string, to?: string): boolean {
   return dateRange(from, to) !== undefined;
+}
+
+/**
+ * The window a period is compared with. Whole calendar months are compared with
+ * the months before them; anything else with the same length of time before it.
+ */
+export function priorPeriod(period: { gte: Date; lte: Date }): { gte: Date; lte: Date } {
+  const next = new Date(period.lte.getTime() + 1);
+  const monthStart = (at: Date) => {
+    const day = businessDay(at);
+    return day.endsWith('-01') && startOfBusinessDay(day).getTime() === at.getTime() ? day : null;
+  };
+  const lte = new Date(period.gte.getTime() - 1);
+  const from = monthStart(period.gte);
+  const to = monthStart(next);
+  if (!from || !to) return { gte: new Date(lte.getTime() - (period.lte.getTime() - period.gte.getTime())), lte };
+  const index = (day: string) => Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7)) - 1;
+  const first = index(from) - (index(to) - index(from));
+  const month = String((first % 12) + 1).padStart(2, '0');
+  return { gte: startOfBusinessDay(`${Math.floor(first / 12)}-${month}-01`), lte };
 }
 
 /** Keep only the rows whose date falls inside the range. */
