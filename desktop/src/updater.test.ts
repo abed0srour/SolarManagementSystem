@@ -84,6 +84,37 @@ describe('auto-update', () => {
     h.stop();
   });
 
+  it('tells the Settings screen what is happening, and shows no pop-up when a person asked', async () => {
+    const { u, calls } = fake();
+    const seen: string[] = [];
+    const asked: string[] = [];
+    const h = setupUpdater(base(u, { onState: (s: { status: string; percent?: number }) => seen.push(s.percent ? `${s.status}:${s.percent}` : s.status), ask: async (m: string) => (asked.push(m), true) }));
+    await h.check(true);
+    u.emit('update-available', { version: '1.2.0' });
+    assert.deepEqual(h.state(), { status: 'available', version: '1.2.0' });
+    h.install(); // nothing downloaded yet
+    await h.download();
+    u.emit('download-progress', { percent: 41.6 });
+    await h.download(); // a second press does not start it again
+    u.emit('update-downloaded', { version: '1.2.0' });
+    h.install();
+    assert.deepEqual(calls, ['check', 'download', 'install']);
+    assert.deepEqual(seen, ['checking', 'available', 'downloading', 'downloading:42', 'ready']);
+    assert.deepEqual(asked, []);
+    h.stop();
+  });
+
+  it('keeps looking while the app is open, but offers each version only once', async () => {
+    let n = 0;
+    const asked: string[] = [];
+    const fx = fake({ check: async () => (n++, fx.u.emit('update-available', { version: '1.2.0' })) });
+    const h = setupUpdater(base(fx.u, { delayMs: 1, everyMs: 5, ask: async (m: string) => (asked.push(m), false) }));
+    await new Promise((r) => setTimeout(r, 80));
+    h.stop();
+    assert.ok(n > 2, `checked ${n} times`);
+    assert.equal(asked.length, 1);
+  });
+
   it('uses a custom feed only when given', () => {
     const a = fake();
     setupUpdater(base(a.u, { feedUrl: 'https://updates.example/solar' })).stop();

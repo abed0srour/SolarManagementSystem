@@ -22,6 +22,7 @@ import ConfirmDialog from '../../../components/confirm-dialog';
 import { CSV_BACKUP_ENABLED_KEY, csvBackupEnabled, csvFilename } from '../../../components/daily-csv-backup';
 import { PasswordInput } from '../../../components/ui/password-input';
 import UsersManager from '../../../components/users-manager';
+import DesktopUpdates, { desktopUpdates } from '../../../components/desktop-updates';
 import { Button } from '../../../components/ui/button';
 import { Input } from '../../../components/ui/input';
 import { FormattedNumberInput } from '../../../components/ui/formatted-number-input';
@@ -52,6 +53,9 @@ function previewSerialFormat(raw: string, rule: any): string {
 
 export default function SettingsPage() {
   const t = useTranslations();
+  // Only the desktop app has the bridge; known after mounting, so the website renders the same as before.
+  const [isDesktopApp, setIsDesktopApp] = useState(false);
+  useEffect(() => setIsDesktopApp(Boolean(desktopUpdates())), []);
   const [company, setCompany] = useState<any>({});
   const [finance, setFinance] = useState<any>({});
   const [sequences, setSequences] = useState<any[]>([]);
@@ -295,6 +299,9 @@ export default function SettingsPage() {
           <TabsTrigger value="serialFormat"><ScanBarcode className="me-1.5 h-4 w-4" />{t('settings.serialFormat')}</TabsTrigger>
           <TabsTrigger value="security"><ShieldCheck className="me-1.5 h-4 w-4" />{t('settings.security')}</TabsTrigger>
           <TabsTrigger value="backup"><DatabaseBackup className="me-1.5 h-4 w-4" />{t('settings.backup')}</TabsTrigger>
+          {isDesktopApp && (
+            <TabsTrigger value="updates"><Download className="me-1.5 h-4 w-4" />{t('updates.title')}</TabsTrigger>
+          )}
           {canManageUsers && (
             <TabsTrigger value="users"><UsersRound className="me-1.5 h-4 w-4" />{t('users.title')}</TabsTrigger>
           )}
@@ -633,6 +640,12 @@ export default function SettingsPage() {
         {canManageUsers && (
           <TabsContent value="users">
             <UsersManager />
+          </TabsContent>
+        )}
+
+        {isDesktopApp && (
+          <TabsContent value="updates">
+            <DesktopUpdates />
           </TabsContent>
         )}
 

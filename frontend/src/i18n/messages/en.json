@@ -1873,5 +1873,21 @@
     "exampleSeniorSolarTechnician": "e.g. Senior Solar Technician",
     "optionalNotesAboutTheWorker": "Optional notes about the worker...",
     "saveVariantsToDatabase": "Save Variants to Database"
+  },
+  "updates": {
+    "title": "Updates",
+    "description": "The version of the desktop app on this computer.",
+    "current": "Current version",
+    "check": "Check for updates",
+    "checking": "Checking…",
+    "upToDate": "You have the latest version.",
+    "available": "Version {version} is available.",
+    "download": "Download",
+    "downloading": "Downloading version {version}: {percent}%",
+    "ready": "Version {version} is ready to install.",
+    "install": "Restart and install",
+    "error": "Could not check for updates. Check your internet connection and try again.",
+    "off": "Updates are turned off on this computer.",
+    "safe": "Your data stays on this computer and is backed up before an update changes it."
   }
 }

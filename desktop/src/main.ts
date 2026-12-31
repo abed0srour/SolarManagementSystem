@@ -7,7 +7,7 @@ import { DesktopConfig, loadConfig } from './config';
 import { PostgresManager } from './postgres-manager';
 import { Supervisor, SupervisorStatus } from './supervisor';
 import { loadOrCreateVaultKey } from './vault-key';
-import { setupUpdater, UpdaterLike } from './updater';
+import { setupUpdater, UpdaterHandle, UpdaterLike } from './updater';
 
 /**
  * The desktop shell. It starts the bundled Postgres, applies the schema, starts the NestJS backend in desktop
@@ -24,6 +24,7 @@ let pg: PostgresManager;
 let backend: Supervisor;
 let frontend: Supervisor | null = null;
 let win: BrowserWindow | null = null;
+let updates: UpdaterHandle | null = null;
 let quitting = false;
 let asking = false; // the unsent-changes warning is on screen
 let controlToken = '';
@@ -193,6 +194,18 @@ async function boot() {
   }
 
   ipcMain.handle('desktop:backend-status', () => backend.status());
+  // The Settings screen's update card. Registered before the window loads; the updater itself starts after.
+  const updateInfo = () => ({ current: app.getVersion(), ...(updates?.state() ?? { status: 'off' }) });
+  ipcMain.handle('desktop:update-state', () => updateInfo());
+  ipcMain.handle('desktop:update-check', async () => {
+    await updates?.check(true);
+    return updateInfo();
+  });
+  ipcMain.handle('desktop:update-download', () => {
+    void updates?.download(); // progress arrives as events
+    return updateInfo();
+  });
+  ipcMain.handle('desktop:update-install', () => updates?.install());
   ipcMain.handle('desktop:backend-restart', async () => {
     await backend.restart();
     return backend.status();
@@ -228,7 +241,8 @@ async function boot() {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { autoUpdater } = require('electron-updater') as { autoUpdater: UpdaterLike };
-    setupUpdater({
+    updates = setupUpdater({
+      onState: (s) => win?.webContents.send('desktop:update-state', { current: app.getVersion(), ...s }),
       updater: autoUpdater,
       isPackaged: app.isPackaged,
       enabled: cfg.autoUpdate,
