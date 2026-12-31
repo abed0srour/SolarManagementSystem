@@ -15,6 +15,7 @@ import { calcOrderProfit } from '../common/order-profit';
 import { assertCustomLines, isCustomLine } from './custom-items';
 import { describeSerialMismatches, serialMismatches } from './serial-requirements';
 import { netStockOut } from './stock-out';
+import { ORDER_CHANGED, orderVersion } from './order-version';
 import { SafeDeleteResult, UsageReport, isUnused, usedBy } from '../common/safe-delete';
 import { paymentPartId, paymentPartIds, assertSameRequest, recordOnce } from '../common/repeat-payment';
 import { completedRefunds } from '../common/refund-cash';
@@ -403,6 +404,8 @@ export class SalesOrdersService {
       ...this.moneyInfo(so, refundState.refundedTotal),
       ...this.cancelInfo(so, refundState.fullyRefunded, waitingRefunds > 0),
       ...this.openInvoiceInfo(so),
+      // Sent back with an edit, so that one made from an old screen is refused.
+      version: orderVersion(so),
       refundedByProduct: Object.fromEntries(
         // Custom items have no product id, so they are keyed by name.
         returnedItems.map((r) => [r.productId ?? `custom:${r.description}`, r._sum.quantity ?? 0]),
@@ -747,25 +750,33 @@ export class SalesOrdersService {
 
     let built: any[] | undefined;
     let itemsData = undefined as any;
-    let totals = {} as any;
-    // Null removes the discount; leaving it out keeps the one already there.
-    const discountType = dto.discountType === undefined ? (existing.discountType as any) : dto.discountType;
-    const discountValue = discountType ? (dto.discountValue ?? Number(existing.discountValue)) : 0;
     if (dto.items) {
       const current = await this.prisma.salesOrderItem.findMany({ where: { salesOrderId: id, parentItemId: null } });
       assertCustomLines(dto.items, role, current);
       built = await this.buildItems(dto.items);
-      totals = calcDocTotals(
-        built.map((b) => b._totals),
-        discountType,
-        discountValue,
-        dto.shippingFee ?? Number(existing.shippingFee),
-      );
       // `deleteMany: {}` clears sub-items too — they cascade from their parent
       // and are rewritten below from the incoming payload.
       itemsData = { deleteMany: {}, create: built.map(({ _totals, _subItems, ...item }) => item) };
     }
     const { so, reissued } = await this.prisma.$transaction(async (tx) => {
+      // Another edit or a confirm of this order waits until this one is saved.
+      await this.invoices.lockOrder(tx, id);
+      const now = (await tx.salesOrder.findFirst({ where: { id }, include: { items: true } }))!;
+      if (now.status !== 'PENDING') throw new ConflictException(ORDER_CHANGED);
+      if (dto.version && dto.version !== orderVersion(now)) throw new ConflictException(ORDER_CHANGED);
+
+      let totals = {};
+      if (built) {
+        // Null removes the discount; leaving it out keeps the one already there.
+        const discountType = dto.discountType === undefined ? (now.discountType as any) : dto.discountType;
+        const discountValue = discountType ? (dto.discountValue ?? Number(now.discountValue)) : 0;
+        totals = calcDocTotals(
+          built.map((b) => b._totals),
+          discountType,
+          discountValue,
+          dto.shippingFee ?? Number(now.shippingFee),
+        );
+      }
       const updated = await tx.salesOrder.update({
         where: { id },
         data: {
@@ -958,6 +969,9 @@ export class SalesOrdersService {
       // for two requests at once; this update matches for only one of them.
       const claimed = await tx.salesOrder.updateMany({ where: { id, status: 'PENDING' }, data: { status: 'CONFIRMED' } });
       if (!claimed.count) throw new BadRequestException('Order is already confirmed or cancelled');
+      // Stock moves for the lines read above, so they must still be the order's lines.
+      const now = (await tx.salesOrder.findFirst({ where: { id }, include: { items: true } }))!;
+      if (orderVersion(now) !== orderVersion(so)) throw new ConflictException(ORDER_CHANGED);
       for (const item of withPieceQuantities(so.items)) {
         // Bundle headers hold no product of their own — their components do,
         // and each component is a real catalogue item, so it draws stock just

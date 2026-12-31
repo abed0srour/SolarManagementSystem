@@ -211,7 +211,8 @@ export default function SalesOrderForm({
         notes: form.notes || empty,
         items: toItemsPayload(lines),
       };
-      if (editing) await api.patch(`/sales-orders/${orderId}`, payload);
+      // The server refuses the save if the order changed since it was opened.
+      if (editing) await api.patch(`/sales-orders/${orderId}`, { ...payload, version: existing?.version });
       else {
         const { data: created } = await api.post('/sales-orders', payload);
         // Remember which units were scanned, but only those still on the order

@@ -75,6 +75,11 @@ export class SalesOrderDto {
 }
 
 export class UpdateSalesOrderDto extends SalesOrderDto {
+  /** What the screen was showing; a different order now means someone else saved it. */
+  @IsOptional()
+  @IsString()
+  version?: string;
+
   @IsOptional()
   @IsString()
   declare clientId: string;
