@@ -38,6 +38,7 @@ export default function ReceiptsPage() {
     <div className="space-y-4">
       <PageHeader icon={PageIcon} title={t('receipts.title')} subtitle={t('subtitles.receipts')} />
       <DataTable
+        canBatchDelete={false}
         endpoint="/payments"
         extraParams={{ direction: 'INCOMING' }}
         columns={[

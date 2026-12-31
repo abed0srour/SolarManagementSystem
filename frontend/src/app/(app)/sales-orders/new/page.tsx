@@ -63,7 +63,7 @@ export default function NewSalesOrderPage() {
       {initialLines === null ? (
         <Skeleton className="h-96 w-full" />
       ) : (
-        <SalesOrderForm initialLines={initialLines} scannedUnits={scannedUnits} />
+        <SalesOrderForm initialLines={initialLines} scannedUnits={scannedUnits} initialWarehouseId={scannedUnits[0]?.warehouseId ?? undefined} />
       )}
     </div>
   );

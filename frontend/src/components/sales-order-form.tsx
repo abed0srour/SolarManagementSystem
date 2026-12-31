@@ -46,6 +46,8 @@ interface Props {
    * existing order loads its own lines and must not be overwritten.
    */
   initialLines?: LineItem[];
+  /** The warehouse the scanned goods are in. */
+  initialWarehouseId?: string;
   /** Units scanned to build this order; their serials are remembered for confirm. */
   scannedUnits?: ScannedUnit[];
 }
@@ -62,6 +64,7 @@ export default function SalesOrderForm({
   returnTo = '/sales-orders',
   initialLines,
   scannedUnits,
+  initialWarehouseId,
 }: Props) {
   const t = useTranslations();
   const router = useRouter();
@@ -111,15 +114,16 @@ export default function SalesOrderForm({
         if (cancelled) return;
         const list: any[] = Array.isArray(r.data) ? r.data : (r.data.items ?? []);
         setWarehouses(list);
-        if (list.length === 1 && !orderId) {
-          setForm((f: any) => ({ ...f, warehouse: list[0] }));
+        const scanned = list.find((w) => w.id === initialWarehouseId);
+        if (!orderId && (scanned || list.length === 1)) {
+          setForm((f: any) => ({ ...f, warehouse: scanned ?? list[0] }));
         }
       })
       .catch((e) => toast.error(errMsg(e)));
     return () => {
       cancelled = true;
     };
-  }, [orderId]);
+  }, [orderId, initialWarehouseId]);
 
   // Pre-fill the client when creating from a client's page.
   useEffect(() => {

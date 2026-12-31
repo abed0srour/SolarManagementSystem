@@ -28,7 +28,7 @@ export default function ReceiptPage({ params }: { params: Promise<{ id: string }
   const dir = useLocale() === 'ar' ? 'rtl' : 'ltr';
   const { id } = use(params);
 
-  const { data: order, error, savedAt, refresh } = useLocalFirstData<any>(`sales-orders:receipt:${id}`, () =>
+  const { data: order, error, savedAt, refresh, validating } = useLocalFirstData<any>(`sales-orders:receipt:${id}`, () =>
     api.get(`/sales-orders/${id}`).then((r) => r.data),
   );
   const { data: settings } = useLocalFirstData<any>('settings', () => api.get('/settings/company').then((r) => r.data));
@@ -75,11 +75,11 @@ export default function ReceiptPage({ params }: { params: Promise<{ id: string }
   // the order page does this), so issuing a receipt is one click. Waits for the
   // QR so the code is on the paper, not a blank box.
   useEffect(() => {
-    if (order && qr && new URLSearchParams(window.location.search).get('print') === '1') {
+    if (order && qr && !validating && new URLSearchParams(window.location.search).get('print') === '1') {
       const timer = setTimeout(() => window.print(), 300);
       return () => clearTimeout(timer);
     }
-  }, [order, qr]);
+  }, [order, qr, validating]);
 
   if (!order && error) return <LoadError error={error} onRetry={refresh} />;
   if (!order) return <Skeleton className="mx-auto h-96 w-80" />;
@@ -118,7 +118,7 @@ export default function ReceiptPage({ params }: { params: Promise<{ id: string }
       />
 
       <div className="no-print flex justify-center gap-2">
-        <Button onClick={() => window.print()}>
+        <Button disabled={validating} onClick={() => window.print()}>
           <Printer /> {t('common.print')}
         </Button>
       </div>
@@ -189,7 +189,10 @@ export default function ReceiptPage({ params }: { params: Promise<{ id: string }
         <div className="space-y-0.5">
           <div className="flex justify-between"><span className="text-black/60">{t('common.subtotal')}</span><span>{money(order.subtotal)}</span></div>
           {Number(order.discountValue) > 0 && (
-            <div className="flex justify-between"><span className="text-black/60">{t('common.discount')}</span><span dir="ltr">−{money(order.discountValue)}</span></div>
+            <div className="flex justify-between">
+              <span className="text-black/60">{t('common.discount')}{order.discountType === 'PERCENT' && <span dir="ltr"> {Number(order.discountValue)}%</span>}</span>
+              <span dir="ltr">−{money(Number(order.subtotal) + Number(order.shippingFee) - Number(order.total))}</span>
+            </div>
           )}
           {Number(order.shippingFee) > 0 && (
             <div className="flex justify-between"><span className="text-black/60">{t('common.shipping')}</span><span>{money(order.shippingFee)}</span></div>

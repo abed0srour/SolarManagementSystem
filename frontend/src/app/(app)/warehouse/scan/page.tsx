@@ -60,8 +60,12 @@ export default function ScanPage() {
 
   const verify = async (token: string) => {
     setBusy(true);
+    // Nothing from an earlier scan may be left to release.
+    tokenRef.current = '';
+    setVerdict(null);
     try {
       const { data } = await api.post('/sales-orders/pickup/verify', { token });
+      if (data.valid) tokenRef.current = token;
       setVerdict(data);
       setAckUnpaid(false);
       if (data.valid) beep(true);
@@ -86,7 +90,6 @@ export default function ScanPage() {
     const value = raw.trim();
     if (!value || busy) return;
     if (value.includes('.')) {
-      tokenRef.current = value;
       void verify(value);
     } else {
       void lookupByCode(value.toUpperCase());
@@ -389,6 +392,8 @@ export default function ScanPage() {
   /** Manual fallback goes through the plain code endpoint, not the token one. */
   async function lookupByCode(code: string) {
     setBusy(true);
+    tokenRef.current = '';
+    setVerdict(null);
     try {
       const { data } = await api.get(`/sales-orders/pickup/${encodeURIComponent(code.trim())}`);
       tokenRef.current = '';

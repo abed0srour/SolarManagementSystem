@@ -210,7 +210,7 @@ export default function SalesOrderDetailPage() {
               <Undo2 /> {t('refunds.newRefund')}
             </Button>
           )}
-          {so.status !== 'CANCELLED' && (
+          {so.status !== 'CANCELLED' && (so.status !== 'PENDING' || so.invoices?.some((i: any) => i.status !== 'CANCELLED')) && (
             <Button
               size="sm"
               variant="outline"
@@ -227,7 +227,7 @@ export default function SalesOrderDetailPage() {
             </Button>
           )}
           {/* Sends the invoice straight to the print dialog. */}
-          {so.status !== 'CANCELLED' && (
+          {so.status !== 'CANCELLED' && (so.status !== 'PENDING' || so.invoices?.some((i: any) => i.status !== 'CANCELLED')) && (
             <Button
               size="sm"
               variant="outline"

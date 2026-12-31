@@ -342,5 +342,14 @@
   "store credit history": "سجل رصيد المتجر",
   "linked records": "سجلات مرتبطة",
   "linked transactions": "معاملات مرتبطة",
-  "A different picture already has that name": "توجد صورة أخرى بهذا الاسم"
+  "A different picture already has that name": "توجد صورة أخرى بهذا الاسم",
+  "Order was already delivered": "تم تسليم الطلب بالفعل",
+  "Order was refunded": "تم استرداد الطلب",
+  "Serial numbers were given for a product that is not on this order": "أُدخلت أرقام تسلسلية لمنتج غير موجود في هذا الطلب",
+  "More serial numbers were given than the order sells": "عدد الأرقام التسلسلية أكبر من الكمية المطلوبة",
+  "The exchange rate for USD is 1": "سعر صرف الدولار هو 1",
+  "A refund has already given this money back, so the payment cannot be deleted": "أُعيد هذا المبلغ في عملية استرداد، لذلك لا يمكن حذف الدفعة",
+  "A product that is kept in stock is sold with a sales order, not a manual invoice": "المنتج المخزني يُباع بطلب بيع وليس بفاتورة يدوية",
+  "This order has no invoice yet": "لا توجد فاتورة لهذا الطلب بعد",
+  "The customer has already paid {0} on this order, so its total cannot go below that": "دفع العميل {0} على هذا الطلب، فلا يمكن أن يقل مجموعه عن ذلك"
 }

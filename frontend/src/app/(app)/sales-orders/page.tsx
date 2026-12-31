@@ -342,7 +342,7 @@ export default function SalesOrdersPage() {
                         <Undo2 />
                       </Button>
                     )}
-                    {r.status !== 'CANCELLED' && (
+                    {r.status !== 'CANCELLED' && (r.status !== 'PENDING' || r.invoices?.some((i: any) => i.status !== 'CANCELLED')) && (
                       <Button
                         variant="ghost" size="icon" className="h-8 w-8 text-blue-600 dark:text-blue-400" title={t('orders.invoicePdf')}
                         onClick={async (e) => {

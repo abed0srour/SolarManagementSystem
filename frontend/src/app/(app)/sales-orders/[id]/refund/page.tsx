@@ -37,6 +37,16 @@ const paidShare = (order: any) => {
   return lines ? Math.max(0, Number(order.total) - Number(order.shippingFee)) / lines : 1;
 };
 
+/** Every sold unit of the order: the list answers 200 at a time. */
+async function allSoldUnits(salesOrderId: string): Promise<any[]> {
+  const all: any[] = [];
+  for (let page = 1; ; page++) {
+    const { data } = await api.get('/inventory/units', { params: { salesOrderId, status: 'SOLD', page, pageSize: 200 } });
+    all.push(...(data.items ?? []));
+    if ((data.items ?? []).length < 200) return all;
+  }
+}
+
 export default function OrderRefundPage() {
   const t = useTranslations();
   const params = useParams<{ id: string }>();
@@ -62,12 +72,12 @@ export default function OrderRefundPage() {
     (async () => {
       const { data: order } = await api.get(`/sales-orders/${params.id}`);
       const [units, rf] = await Promise.all([
-        api.get('/inventory/units', { params: { salesOrderId: order.id, status: 'SOLD', pageSize: 200 } }),
+        allSoldUnits(order.id),
         api.get('/refunds', { params: { salesOrderId: order.id, pageSize: 200 } }),
       ]);
       // Sold serial units of this order, grouped by product (used for whole-order refunds)
       const grouped: Record<string, string[]> = {};
-      for (const u of units.data.items ?? []) (grouped[u.productId] ??= []).push(u.serialNumber);
+      for (const u of units) (grouped[u.productId] ??= []).push(u.serialNumber);
       // Quantities already refunded on this order (any non-rejected refund)
       const done: Record<string, number> = {};
       const value: Record<string, number> = {};
@@ -184,7 +194,7 @@ export default function OrderRefundPage() {
   const addLine = () => {
     const first = availableProducts[0];
     if (!first) return;
-    setLines((prev) => [...prev, { productId: lineKey(first), qty: first.product?.trackSerials ? 0 : 1, condition: 'RESELLABLE', serials: [] }]);
+    setLines((prev) => [...prev, { productId: lineKey(first), qty: soldSerials[first.productId]?.length ? 0 : 1, condition: 'RESELLABLE', serials: [] }]);
   };
 
   // A product can be on its own line and inside a bundle, so each serial is handed out once.
@@ -378,14 +388,17 @@ export default function OrderRefundPage() {
                 <TableBody>
                   {lines.map((l, idx) => {
                     const item = itemByProduct(l.productId);
-                    const tracked = !!item?.product?.trackSerials;
                     const maxQty = refundableQty(l.productId);
+                    // Serials are asked for only where some went out, and fix the quantity only where every piece has one.
+                    const soldCount = soldSerials[l.productId]?.length ?? 0;
+                    const tracked = !!item?.product?.trackSerials && soldCount > 0;
+                    const fromSerials = tracked && soldCount >= maxQty;
                     return (
                       <TableRow key={idx}>
                         <TableCell>
                           <Select
                             value={l.productId}
-                            onChange={(e) => setLine(idx, { productId: e.target.value, qty: itemByProduct(e.target.value)?.product?.trackSerials ? 0 : 1, serials: [] })}
+                            onChange={(e) => setLine(idx, { productId: e.target.value, qty: soldSerials[e.target.value]?.length ? 0 : 1, serials: [] })}
                           >
                             {products
                               .filter((i: any) => lineKey(i) === l.productId || (!usedProducts.includes(lineKey(i)) && refundableQty(lineKey(i)) > 0))
@@ -401,7 +414,7 @@ export default function OrderRefundPage() {
                             type="number"
                             min={0}
                             max={maxQty}
-                            disabled={tracked}
+                            disabled={fromSerials}
                             className="tabular-nums"
                             placeholder="1"
                             value={l.qty}
@@ -426,7 +439,7 @@ export default function OrderRefundPage() {
                               max={maxQty}
                               params={{ status: 'SOLD', salesOrderId: so.id }}
                               value={l.serials}
-                              onChange={(serials) => setLine(idx, { serials, qty: serials.length })}
+                              onChange={(serials) => setLine(idx, { serials, qty: fromSerials ? serials.length : Math.max(serials.length, Number(l.qty) || 0) })}
                               placeholder={t('refunds.pickSoldSerials')}
                             />
                           ) : serialParts(item ?? {}).length ? (

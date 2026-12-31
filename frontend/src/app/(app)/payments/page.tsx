@@ -148,6 +148,7 @@ export default function PaymentsPage() {
       )}
 
       <DataTable
+        canBatchDelete={false}
         endpoint="/payments"
         refreshKey={refreshKey}
         extraParams={{ ...(directionFilter ? { direction: directionFilter } : {}), ...orderFilter, ...rangeParams(range) }}
