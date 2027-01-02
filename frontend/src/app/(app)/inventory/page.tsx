@@ -4,13 +4,14 @@ import PageHeader from '../../../components/page-header';
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
-import { Plus, PackageMinus, Trash2 } from 'lucide-react';
+import { ArrowRightLeft, Plus, PackageMinus, Trash2 } from 'lucide-react';
 import { api, errMsg, fmtDate, fmtDateTime } from '../../../lib/api';
 import DataTable from '../../../components/data-table';
 import StatusChip from '../../../components/status-chip';
 import Field from '../../../components/form-field';
 import ConfirmDialog from '../../../components/confirm-dialog';
 import SerialSelector from '../../../components/serial-selector';
+import MoveStockDialog from '../../../components/move-stock-dialog';
 import { Select } from '../../../components/ui/select';
 import { Button } from '../../../components/ui/button';
 import { Input } from '../../../components/ui/input';
@@ -28,6 +29,7 @@ export default function InventoryPage() {
   const [deleteWh, setDeleteWh] = useState<any>(null);
   const [form, setForm] = useState<any>({});
   const [writeOffFor, setWriteOffFor] = useState<any>(null);
+  const [moveFor, setMoveFor] = useState<any>(null);
   const [woWarehouseId, setWoWarehouseId] = useState('');
   const [woQuantity, setWoQuantity] = useState('');
   const [woSerials, setWoSerials] = useState<string[]>([]);
@@ -149,6 +151,15 @@ export default function InventoryPage() {
                 key: 'actions', label: '',
                 render: (r) => (
                   <div className="flex justify-end">
+                    {r.totalQty > 0 && !r.isService && (
+                      <Button
+                        variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground"
+                        title={t('inventory.moveToProduct')}
+                        onClick={(e) => { e.stopPropagation(); setMoveFor(r); }}
+                      >
+                        <ArrowRightLeft />
+                      </Button>
+                    )}
                     {r.totalQty > 0 && (
                       <Button
                         variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive"
@@ -172,7 +183,19 @@ export default function InventoryPage() {
             searchable={false}
             columns={[
               { key: 'createdAt', label: t('common.date'), render: (r) => <span className="whitespace-nowrap text-xs">{fmtDateTime(r.createdAt)}</span> },
-              { key: 'product', label: t('common.product'), render: (r) => `${r.product?.name} [${r.product?.sku}]` },
+              {
+                key: 'product', label: t('common.product'),
+                render: (r) => (
+                  <div>
+                    {`${r.product?.name} [${r.product?.sku}]`}
+                    {r.otherProduct && (
+                      <div className="text-xs text-muted-foreground">
+                        {t(r.type === 'OUT' ? 'inventory.movedTo' : 'inventory.movedFrom', { name: r.otherProduct })}
+                      </div>
+                    )}
+                  </div>
+                ),
+              },
               { key: 'type', label: t('inventory.movementType'), render: (r) => <Badge variant="outline">{r.type}</Badge> },
               { key: 'quantity', label: t('common.quantity'), className: 'text-end' },
               { key: 'warehouse', label: t('common.warehouse'), render: (r) => r.toWarehouse ? `${r.warehouse?.name} → ${r.toWarehouse?.name}` : r.warehouse?.name },
@@ -231,6 +254,15 @@ export default function InventoryPage() {
           </div>
         </TabsContent>
       </Tabs>
+
+      {moveFor && (
+        <MoveStockDialog
+          key={moveFor.id}
+          row={moveFor}
+          onClose={() => setMoveFor(null)}
+          onSaved={() => { setMoveFor(null); setRefreshKey((k) => k + 1); }}
+        />
+      )}
 
       {/* Write off dialog */}
       <Dialog open={!!writeOffFor} onOpenChange={(v) => !v && setWriteOffFor(null)}>

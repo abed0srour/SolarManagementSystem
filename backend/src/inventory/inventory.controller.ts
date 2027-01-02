@@ -77,6 +77,32 @@ class TransferDto {
   serialNumbers?: string[];
 }
 
+class MoveToProductDto {
+  @IsString()
+  fromProductId: string;
+
+  @IsString()
+  toProductId: string;
+
+  @IsString()
+  warehouseId: string;
+
+  // Three decimals, as stock is kept: cable is counted in metres.
+  @IsNumber({ maxDecimalPlaces: 3 })
+  @Min(0.001)
+  quantity: number;
+
+  @IsString()
+  @MinLength(2)
+  @MaxLength(500)
+  reason: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  serialNumbers?: string[];
+}
+
 class WarehouseDto {
   @IsString()
   @MinLength(1)
@@ -158,6 +184,11 @@ export class InventoryController {
   @Post('transfer')
   transfer(@CurrentUser() user: AuthUser, @Body() dto: TransferDto) {
     return this.stock.transfer(user.id, dto);
+  }
+
+  @Post('move-to-product')
+  moveToProduct(@CurrentUser() user: AuthUser, @Body() dto: MoveToProductDto) {
+    return this.stock.moveToProduct(user.id, dto);
   }
 
   @Get('warehouses')

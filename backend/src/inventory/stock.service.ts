@@ -157,7 +157,20 @@ export class StockService {
         skip: (page - 1) * pageSize,
         take: pageSize,
       })
-      .then(async (items) => ({ items, total: await totalPromise, page, pageSize }));
+      .then(async (items) => {
+        // A move between products names the other one.
+        const ids = [...new Set(items.filter((m) => m.refType === 'ProductMove' && m.refId).map((m) => m.refId!))];
+        const others = ids.length
+          ? await this.prisma.product.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })
+          : [];
+        const names = new Map(others.map((o) => [o.id, o.name]));
+        return {
+          items: items.map((m) => ({ ...m, otherProduct: m.refType === 'ProductMove' ? (names.get(m.refId ?? '') ?? null) : null })),
+          total: await totalPromise,
+          page,
+          pageSize,
+        };
+      });
   }
 
   /**
@@ -371,6 +384,94 @@ export class StockService {
       }
     });
     await this.audit.log(userId, 'STOCK_TRANSFER', 'Product', dto.productId, dto);
+    return { success: true };
+  }
+
+  /**
+   * Turn stock of one product into stock of another, in the same warehouse: panels booked as the 645W
+   * that are to be sold as the 650W.
+   *
+   * The units take the receiving product's cost as it stands, by the store's choice, so neither product
+   * is re-costed and moving them back undoes it exactly. Stock value shifts by the cost difference.
+   */
+  async moveToProduct(
+    userId: string,
+    dto: { fromProductId: string; toProductId: string; warehouseId: string; quantity: number; reason: string; serialNumbers?: string[] },
+  ) {
+    if (dto.quantity <= 0) throw new BadRequestException('Quantity must be positive');
+    if (!dto.reason?.trim()) throw new BadRequestException('A reason is required');
+    if (dto.fromProductId === dto.toProductId) throw new BadRequestException('Choose a different product to receive the stock');
+
+    const found = await this.prisma.product.findMany({
+      where: { id: { in: [dto.fromProductId, dto.toProductId] }, deletedAt: null },
+      select: { id: true, name: true, isService: true, trackSerials: true, costPrice: true },
+    });
+    const from = found.find((x) => x.id === dto.fromProductId);
+    const to = found.find((x) => x.id === dto.toProductId);
+    if (!from || !to) throw new NotFoundException('Product not found');
+    if (from.isService || to.isService) throw new BadRequestException('Services have no stock to move');
+    if (from.trackSerials !== to.trackSerials) {
+      throw new BadRequestException('Both products must use serial numbers, or neither');
+    }
+    const serials = from.trackSerials ? normaliseSerials(dto.serialNumbers ?? [], await this.settings.getSerialFormat()) : [];
+    if (serials.length > dto.quantity) throw new BadRequestException('Select one serial number for each unit moved');
+
+    const reason = dto.reason.trim();
+    await this.prisma.$transaction(async (tx) => {
+      const sides = [
+        // Each side names the other, so either product's history says where the units went or came from.
+        { productId: from.id, delta: -dto.quantity, type: 'OUT' as const, refId: to.id },
+        { productId: to.id, delta: dto.quantity, type: 'IN' as const, refId: from.id },
+      ];
+      // Always in the same order: two moves in opposite directions must not wait on each other.
+      sides.sort((a, b) => (a.productId < b.productId ? -1 : 1));
+      for (const side of sides) {
+        await this.adjustStock(tx, { ...side, warehouseId: dto.warehouseId, userId, reason, refType: 'ProductMove' });
+      }
+      if (!from.trackSerials) return;
+
+      // The stock row is locked now. Only quantity with no unit behind it may move without naming one.
+      const [level, held, units] = await Promise.all([
+        tx.stockLevel.findUnique({ where: { productId_warehouseId: { productId: from.id, warehouseId: dto.warehouseId } } }),
+        tx.productUnit.count({ where: { productId: from.id, warehouseId: dto.warehouseId, status: { in: ['IN_STOCK', 'RESERVED'] } } }),
+        tx.productUnit.findMany({
+          where: { serialNumber: { in: serials }, productId: from.id, warehouseId: dto.warehouseId, status: 'IN_STOCK' },
+          select: { id: true },
+        }),
+      ]);
+      if (units.length !== serials.length) throw new BadRequestException('Some serial numbers are not in stock in that warehouse');
+      const before = Number(level?.quantity ?? 0) + dto.quantity;
+      if (dto.quantity - serials.length > Math.max(0, before - held)) {
+        throw new BadRequestException('Select one serial number for each unit moved');
+      }
+      const moved = await tx.productUnit.updateMany({
+        where: { id: { in: units.map((u) => u.id) }, productId: from.id, status: 'IN_STOCK' },
+        data: { productId: to.id },
+      });
+      if (moved.count !== units.length) throw new BadRequestException('Some serial numbers are not in stock in that warehouse');
+      await tx.productUnitEvent.createMany({
+        data: units.map((u) => ({
+          unitId: u.id,
+          fromStatus: 'IN_STOCK' as const,
+          toStatus: 'IN_STOCK' as const,
+          note: `${from.name} → ${to.name}: ${reason}`,
+          refType: 'ProductMove',
+          refId: from.id,
+          userId,
+        })),
+      });
+    });
+    await this.audit.log(userId, 'STOCK_MOVE_PRODUCT', 'Product', from.id, {
+      from: from.name,
+      to: to.name,
+      toProductId: to.id,
+      warehouseId: dto.warehouseId,
+      quantity: dto.quantity,
+      reason,
+      fromCost: Number(from.costPrice),
+      toCost: Number(to.costPrice),
+      serialNumbers: serials,
+    });
     return { success: true };
   }
 
