@@ -397,6 +397,10 @@
     "ON_HOLD": "On hold"
   },
   "products": {
+    "newProductNamed": "New product \"{name}\"",
+    "possibleDuplicate": "Already in your products:",
+    "useThisProduct": "Use this product",
+    "noSubCategories": "Add a sub-category on the Categories page first.",
     "title": "Products",
     "newProduct": "New product",
     "editProduct": "Edit product",

@@ -332,7 +332,7 @@ export default function QuotationForm({
 
       {/* Section 2: Items & Bundles */}
       <Section title={t('common.items')} icon={FileText}>
-        <LineItemsEditor lines={lines} onChange={setLines} />
+        <LineItemsEditor allowNewProduct lines={lines} onChange={setLines} />
       </Section>
 
       {/* Section 3: Summary Breakdown Card */}

@@ -1,9 +1,11 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, fmtMoney } from '../lib/api';
+import { getClaims } from '../lib/auth';
 import { useLatest } from '../lib/use-latest';
 import Combobox, { ComboboxOption } from './combobox';
 import QuickContactDialog from './quick-contact-dialog';
+import QuickProductDialog from './quick-product-dialog';
 import { useTranslations } from 'next-intl';
 
 interface Props {
@@ -92,6 +94,25 @@ export function EntityPicker({ endpoint, value, onChange, getLabel, getSub, plac
   );
 }
 
+/** Only decides whether the button shows; the server enforces the permission itself. */
+function useCanEditCatalogue(wanted: boolean) {
+  const [allowed, setAllowed] = useState(false);
+  useEffect(() => {
+    if (!wanted) return;
+    let cancelled = false;
+    getClaims().then((claims) => {
+      if (cancelled || !claims) return;
+      // An empty list means "the role's defaults".
+      const { appRole, permissions } = claims;
+      setAllowed(permissions.length ? permissions.includes('catalog.write') : ['ADMIN', 'MANAGER'].includes(appRole));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [wanted]);
+  return allowed;
+}
+
 const productStock = (p: any) =>
   Array.isArray(p.stockLevels) ? p.stockLevels.reduce((s: number, l: any) => s + Number(l.quantity ?? 0), 0) : null;
 
@@ -139,9 +160,13 @@ export function SupplierPicker({ allowCreate, ...p }: Omit<Props, 'endpoint' | '
     </>
   );
 }
-export const ProductPicker = (p: Omit<Props, 'endpoint' | 'getLabel'>) => {
+/** With `allowCreate`, people who may edit the catalogue can add a product from the list itself. */
+export function ProductPicker({ allowCreate, ...p }: Omit<Props, 'endpoint' | 'getLabel' | 'action'> & { allowCreate?: boolean }) {
   const t = useTranslations();
+  const [typed, setTyped] = useState<string | null>(null);
+  const canEditCatalogue = useCanEditCatalogue(Boolean(allowCreate));
   return (
+    <>
     <EntityPicker
       endpoint="/products"
       getLabel={(x) => `${x.name} [${x.sku}]`}
@@ -153,10 +178,17 @@ export const ProductPicker = (p: Omit<Props, 'endpoint' | 'getLabel'>) => {
         ];
         return parts.filter(Boolean).join(' · ') || null;
       }}
+      action={
+        allowCreate && canEditCatalogue
+          ? { label: (q) => (q ? t('products.newProductNamed', { name: q }) : t('products.newProduct')), onSelect: setTyped }
+          : undefined
+      }
       {...p}
     />
+    {typed !== null && <QuickProductDialog typed={typed} onClose={() => setTyped(null)} onPicked={p.onChange} />}
+    </>
   );
-};
+}
 export const WarehousePicker = (p: Omit<Props, 'endpoint' | 'getLabel'>) => (
   <EntityPicker endpoint="/inventory/warehouses" getLabel={(w) => w.name} {...p} />
 );

@@ -397,6 +397,10 @@
     "ON_HOLD": "معلّق"
   },
   "products": {
+    "newProductNamed": "منتج جديد \"{name}\"",
+    "possibleDuplicate": "موجود ضمن منتجاتك:",
+    "useThisProduct": "استخدم هذا المنتج",
+    "noSubCategories": "أضف فئة فرعية في صفحة الفئات أولًا.",
     "title": "المنتجات",
     "newProduct": "منتج جديد",
     "editProduct": "تعديل المنتج",

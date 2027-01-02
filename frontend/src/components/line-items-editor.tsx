@@ -464,6 +464,8 @@ interface Props {
   lines: LineItem[];
   onChange: (lines: LineItem[]) => void;
   priceField?: 'salePrice' | 'costPrice';
+  /** Lets a product missing from the catalogue be added from a line. Not where stock must already exist. */
+  allowNewProduct?: boolean;
   /** Stops a custom item's name and cost being changed. */
   lockCustom?: boolean;
   /** Extra buttons shown beside "Add line" and "Add bundle". */
@@ -479,7 +481,7 @@ interface Props {
  * out so an altered price is never silent. The discount then applies on top of
  * whatever unit price the line ended up with.
  */
-export default function LineItemsEditor({ lines, onChange, priceField = 'salePrice', lockCustom, actions }: Props) {
+export default function LineItemsEditor({ lines, onChange, priceField = 'salePrice', lockCustom, actions, allowNewProduct }: Props) {
   const t = useTranslations();
   const set = (idx: number, patch: Partial<LineItem>) => onChange(lines.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
 
@@ -517,6 +519,7 @@ export default function LineItemsEditor({ lines, onChange, priceField = 'salePri
             <TableRow key={idx}>
               <TableCell>
                 <ProductPicker
+                  allowCreate={allowNewProduct}
                   value={l.product}
                   onChange={(p) =>
                     set(idx, {

@@ -261,7 +261,7 @@ export default function PurchaseOrderEditor({ editing }: { editing: any | null }
                   <TableRow key={idx}>
                     <TableCell>
                       {editable ? (
-                        <ProductPicker value={l.product} onChange={(p) => setLine(idx, { product: p, unitCost: p ? (Number(p.costPrice) || '') : '' })} />
+                        <ProductPicker allowCreate value={l.product} onChange={(p) => setLine(idx, { product: p, unitCost: p ? (Number(p.costPrice) || '') : '' })} />
                       ) : (
                         <div>
                           <div className="font-medium">{l.product?.name}</div>
