@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { AttendanceEntry, Prisma, Worker } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { editedDate } from '../common/edited-date';
+import { businessDay } from '../common/business-day';
 import { AuditService } from '../common/audit.service';
 import { round2 } from '../common/calc';
 import { isUnused, SafeDeleteResult, UsageReport, usedBy } from '../common/safe-delete';
@@ -18,6 +19,15 @@ function dayOnly(value: string | Date): Date {
 function period(from: string, to: string) {
   if (!from || !to) throw new BadRequestException('Choose a start and an end date');
   return { gte: dayOnly(from), lte: dayOnly(to) };
+}
+
+/** What a day is paid at, as the worker stands now. */
+function payOf(w: Pick<Worker, 'payBasis' | 'dailyRate' | 'hourlyRate' | 'lateDeductionPerHour'>) {
+  return {
+    payBasis: w.payBasis,
+    payRate: Number((w.payBasis === 'HOURLY' ? w.hourlyRate : w.dailyRate) ?? 0),
+    lateRate: Number(w.lateDeductionPerHour ?? 0),
+  };
 }
 
 @Injectable()
@@ -99,12 +109,37 @@ export class WorkersService {
     return worker;
   }
 
-  async update(userId: string, id: string, data: UpdateWorkerDto) {
-    const worker = await this.prisma.worker.update({
-      where: { id },
-      data: { ...data, hiredOn: editedDate(data.hiredOn) },
+  /**
+   * A change of pay applies from `payFrom` (today if not given). Days before it
+   * keep the pay they had, days from it on take the new one.
+   */
+  async update(userId: string, id: string, { payFrom, ...data }: UpdateWorkerDto) {
+    const today = businessDay(new Date());
+    const from = payFrom || today;
+    // A day recorded before a future date would already be saved at the new pay.
+    if (from > today) throw new BadRequestException('New pay cannot start after today');
+
+    let payChange: { from: string; before: ReturnType<typeof payOf>; after: ReturnType<typeof payOf> } | undefined;
+    const worker = await this.prisma.$transaction(async (tx) => {
+      const old = await tx.worker.findUnique({ where: { id } });
+      if (!old) throw new NotFoundException('Worker not found');
+      const updated = await tx.worker.update({
+        where: { id },
+        data: { ...data, hiredOn: editedDate(data.hiredOn) },
+      });
+      const before = payOf(old);
+      const after = payOf(updated);
+      const changed =
+        before.payBasis !== after.payBasis || before.payRate !== after.payRate || before.lateRate !== after.lateRate;
+      if (changed || payFrom) {
+        // Days with no pay saved on them are still at the old one: fix it there first.
+        await tx.attendanceEntry.updateMany({ where: { workerId: id, payRate: null }, data: before });
+        await tx.attendanceEntry.updateMany({ where: { workerId: id, date: { gte: dayOnly(from) } }, data: after });
+        payChange = { from, before, after };
+      }
+      return updated;
     });
-    await this.audit.log(userId, 'UPDATE', 'Worker', id);
+    await this.audit.log(userId, 'UPDATE', 'Worker', id, payChange);
     return worker;
   }
 
@@ -190,8 +225,9 @@ export class WorkersService {
     };
     const entry = await this.prisma.attendanceEntry.upsert({
       where: { workerId_date: { workerId, date } },
+      // Correcting a day keeps the pay it was first recorded at.
       update: payload,
-      create: { workerId, date, ...payload },
+      create: { workerId, date, ...payload, ...payOf(worker) },
     });
     await this.audit.log(userId, 'LOG_ATTENDANCE', 'Worker', workerId, { date: data.date, status });
     return entry;
@@ -223,9 +259,7 @@ export class WorkersService {
   }
 
   private payslip(worker: Worker, entries: AttendanceEntry[], from: string, to: string) {
-    const dailyRate = Number(worker.dailyRate);
-    const hourlyRate = Number(worker.hourlyRate);
-    const latePerHour = Number(worker.lateDeductionPerHour);
+    const current = payOf(worker);
 
     let daysPresent = 0;
     let daysAbsent = 0;
@@ -247,8 +281,11 @@ export class WorkersService {
         daysPresent++;
         hoursWorked += hours;
         lateHours += late;
-        gross += worker.payBasis === 'HOURLY' ? hours * hourlyRate : dailyRate;
-        deductions += late * latePerHour;
+        // Each day at the pay it was worked at.
+        const basis = e.payBasis ?? current.payBasis;
+        const rate = Number(e.payRate ?? current.payRate);
+        gross += basis === 'HOURLY' ? hours * rate : rate;
+        deductions += late * Number(e.lateRate ?? current.lateRate);
       } else if (e.status === 'ABSENT') daysAbsent++;
       else if (e.status === 'LEAVE') daysLeave++;
       else daysHoliday++;
@@ -259,7 +296,9 @@ export class WorkersService {
       worker: {
         id: worker.id, code: worker.code, name: worker.name, jobTitle: worker.jobTitle,
         payBasis: worker.payBasis, payPeriod: worker.payPeriod,
-        dailyRate, hourlyRate, lateDeductionPerHour: latePerHour,
+        dailyRate: Number(worker.dailyRate),
+        hourlyRate: Number(worker.hourlyRate),
+        lateDeductionPerHour: current.lateRate,
       },
       period: { from, to },
       totals: {

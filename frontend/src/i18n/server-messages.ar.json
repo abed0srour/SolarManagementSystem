@@ -386,6 +386,7 @@
   "Cannot convert an expired quotation": "لا يمكن تحويل عرض سعر منتهي الصلاحية",
   "This invoice is cancelled, so it cannot be refunded": "هذه الفاتورة ملغاة، لذلك لا يمكن الاسترجاع منها",
   "Choose a start and an end date": "اختر تاريخ البداية وتاريخ النهاية",
+  "New pay cannot start after today": "لا يمكن أن يبدأ الأجر الجديد بعد اليوم",
   "Every line needs a quantity above zero": "يجب أن تكون كمية كل سطر أكبر من صفر",
   "Shipping cannot be negative": "لا يمكن أن يكون الشحن سالباً",
   "The discount must be zero or more, and a percentage cannot pass 100": "الخصم صفر أو أكثر، ولا تتجاوز النسبة 100",

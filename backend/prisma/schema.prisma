@@ -1726,6 +1726,11 @@ model AttendanceEntry {
   deduction   Decimal          @default(0) @db.Decimal(12, 2)
   notes       String?
   createdAt   DateTime         @default(now())
+  /// The pay this day was worked at, so a later raise leaves it alone. Empty on
+  /// days recorded before this was kept: they are priced at the worker's current pay.
+  payBasis    PayBasis?
+  payRate     Decimal?         @db.Decimal(12, 2)
+  lateRate    Decimal?         @db.Decimal(12, 2)
 
   @@unique([workerId, date])
   @@index([date])
