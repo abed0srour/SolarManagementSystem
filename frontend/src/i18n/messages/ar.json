@@ -41,7 +41,9 @@
     "purchaseReturns": "مرتجعات الموردين",
     "productBuyers": "من اشترى ماذا",
     "productHistory": "سجل المنتج",
-    "dayClose": "إقفال اليوم"
+    "dayClose": "إقفال اليوم",
+    "warehouseScan": "مسح الاستلام",
+    "warehouseClaim": "الاستلام بالرمز"
   },
   "subtitles": {
     "dashboard": "نظرة عامة على العمل — المبيعات والمخزون والنقد في لمحة.",
@@ -276,7 +278,15 @@
     "waNoNumber": "لا يوجد رقم هاتف مع رمز الدولة — اختر جهة الاتصال في واتساب",
     "warehouse": "المستودع",
     "yes": "نعم",
-    "type": "النوع"
+    "type": "النوع",
+    "menu": "القائمة",
+    "inStockCount": "المتوفر: {count}",
+    "dueAmount": "المستحق: {amount}",
+    "settled": "مسدد",
+    "previousPage": "الصفحة السابقة",
+    "nextPage": "الصفحة التالية",
+    "eg": "مثال: {value}",
+    "expand": "إظهار أو إخفاء"
   },
   "dashboard": {
     "title": "لوحة التحكم",
@@ -458,7 +468,8 @@
     "variants": "المتغيرات",
     "manageVariants": "إدارة المتغيرات",
     "bulkPricesBad": "صحّح الأسطر المظللة. يجب أن تكون الأسعار صفراً أو أكثر، مثل 1200 أو 12.50.",
-    "removeVariantConfirm": "هل تريد إزالة هذا النوع من المنتج؟"
+    "removeVariantConfirm": "هل تريد إزالة هذا النوع من المنتج؟",
+    "imageUrlHint": "الصق رابط صورة، أو ارفعها أدناه"
   },
   "clients": {
     "creditHistory": "سجل رصيد العميل",
@@ -792,7 +803,8 @@
     "thisRefund": "هذا المرتجع",
     "refunded": "المرتجع",
     "netAfterRefunds": "الصافي بعد الاسترجاع",
-    "orderBefore": "الطلب قبل الاسترجاع"
+    "orderBefore": "الطلب قبل الاسترجاع",
+    "rejectConfirm": "رفض الاسترجاع {number}؟ لا يمكن الموافقة عليه بعد ذلك."
   },
   "warranty": {
     "title": "الضمان",
@@ -808,7 +820,8 @@
     "warrantyEnd": "نهاية الضمان",
     "openedAt": "تاريخ الفتح",
     "unitDetails": "تفاصيل الضمان",
-    "performanceEnd": "نهاية ضمان الأداء"
+    "performanceEnd": "نهاية ضمان الأداء",
+    "expiredWarning": "تم حفظ المطالبة. انتهى ضمان هذا الرقم التسلسلي."
   },
   "serviceJobs": {
     "title": "أعمال الصيانة",
@@ -843,7 +856,8 @@
     "daysOverdue": "أيام التأخير",
     "sold90": "المبيعات (90 يومًا)",
     "daysOfStock": "أيام تغطية المخزون",
-    "suggestedOrder": "الكمية المقترحة"
+    "suggestedOrder": "الكمية المقترحة",
+    "currentBucket": "لم يستحق بعد"
   },
   "settings": {
     "title": "الإعدادات",
@@ -958,7 +972,15 @@
     "attrUnit": "الوحدة",
     "attrOptions": "الخيارات (مفصولة بفواصل)",
     "required": "إلزامي",
-    "description": "الوصف"
+    "description": "الوصف",
+    "attrTypes": {
+      "TEXT": "نص",
+      "NUMBER": "رقم",
+      "BOOLEAN": "نعم / لا",
+      "DATE": "تاريخ",
+      "SELECT": "قائمة"
+    },
+    "deleteAttrConfirm": "حذف الخاصية \"{name}\"؟"
   },
   "installations": {
     "title": "التركيبات",
@@ -1116,7 +1138,8 @@
     "summary": "الملخص",
     "byCategory": "حسب الفئة",
     "monthlyTrend": "الاتجاه الشهري",
-    "total": "إجمالي المصاريف"
+    "total": "إجمالي المصاريف",
+    "totalYear": "المجموع خلال آخر 12 شهراً"
   },
   "maintenance": {
     "contracts": "عقود الصيانة",
@@ -1324,7 +1347,8 @@
     "sectionPay": "الأجر",
     "hiredOn": "تاريخ التعيين",
     "notFound": "العامل غير موجود",
-    "backToWorkers": "العودة إلى العمال"
+    "backToWorkers": "العودة إلى العمال",
+    "unapplied": "خصومات لم تُطبَّق: {amount}"
   },
   "scan": {
     "title": "مسح رمز الاستلام",
@@ -1414,11 +1438,12 @@
     "openOrder": "فتح الطلب",
     "purchased": "تاريخ الشراء",
     "totalSold": "إجمالي المبيع",
-    "buyers": "المشترون"
+    "buyers": "المشترون",
+    "refunded": "تم استرجاع {count}"
   },
   "backup": {
     "csvExport": "تصدير كل الجداول بصيغة CSV",
-    "csvHint": "ملف مضغوط يحتوي على ملف CSV لكل جدول، للفتح في Excel. غير قابل للاستعادة — استخدم النسخة الاحتياطية أعلاه لذلك.",
+    "csvHint": "ملف ‎.zip يضم ملف CSV لكل جدول، لفتحه في Excel. للاستعادة يُفضّل استخدام النسخة الاحتياطية أعلاه.",
     "csvDaily": "تنزيل نسخة CSV تلقائياً مرة يومياً",
     "csvDownloaded": "تم تنزيل نسخة CSV اليومية"
   },
@@ -1561,7 +1586,9 @@
     "alreadyReceived": "تم تسجيل هذه الشحنة سابقاً، لذا لم تتم إضافة أي شيء مرة أخرى",
     "torch": "الإضاءة",
     "torchFailed": "تعذّر تشغيل الإضاءة على هذا الجهاز",
-    "fromLabel": "من {label}"
+    "fromLabel": "من {label}",
+    "closedOrder": "هذا الطلب {status}، لذلك لا يمكن استلام المزيد عليه.",
+    "leaveConfirm": "المغادرة دون استلام؟ ستُفقد الأرقام التسلسلية الممسوحة."
   },
   "scanOrder": {
     "scanBarPlaceholder": "امسح رقماً تسلسلياً لإضافته إلى سطره",
@@ -1913,5 +1940,79 @@
     "error": "تعذّر البحث عن تحديثات. تحقّق من اتصال الإنترنت وحاول مرة أخرى.",
     "off": "التحديثات متوقفة على هذا الكمبيوتر.",
     "safe": "تبقى بياناتك على هذا الكمبيوتر، ويتم أخذ نسخة احتياطية منها قبل أن يغيّرها أي تحديث."
+  },
+  "auditNames": {
+    "APPROVE": "موافقة",
+    "ARCHIVE": "أرشفة",
+    "ASSIGN_SERIALS": "تعيين أرقام تسلسلية",
+    "BACKUP": "نسخ احتياطي",
+    "BULK_PRICE_UPDATE": "تحديث أسعار جماعي",
+    "CANCEL": "إلغاء",
+    "CLAIM": "استلام البضاعة",
+    "COMPLETE": "إكمال",
+    "CONFIRM": "تأكيد",
+    "CONVERT_TO_ORDER": "تحويل إلى طلب",
+    "CREATE": "إنشاء",
+    "CREATE_TENANT_ADMIN_FAILED": "فشل إنشاء مدير المتجر",
+    "DELETE": "حذف",
+    "DELETE_ATTENDANCE": "حذف حضور",
+    "DELETE_VARIANT": "حذف نوع فرعي",
+    "DELIVER": "تسليم",
+    "GENERATE_VARIANTS": "إنشاء أنواع فرعية",
+    "IMPORT": "استيراد",
+    "LOGIN": "تسجيل دخول",
+    "LOG_ATTENDANCE": "تسجيل حضور",
+    "PAY": "دفع",
+    "PURGE": "حذف نهائي",
+    "RECEIVE": "استلام بضاعة",
+    "REISSUE_INVOICE": "إعادة إصدار فاتورة",
+    "REJECT": "رفض",
+    "RESEND_INVITE": "إعادة إرسال الدعوة",
+    "RESET_PASSWORD": "إعادة تعيين كلمة المرور",
+    "RESTORE": "استعادة",
+    "RETURN": "إرجاع",
+    "SCHEDULER": "مهمة مجدولة",
+    "SET_SCHEDULE": "تحديد الأقساط",
+    "SET_SUPPLIER_PRICE": "تحديد سعر المورد",
+    "STATUS_CHANGE": "تغيير الحالة",
+    "STOCK_ADJUSTMENT": "تعديل المخزون",
+    "STOCK_TRANSFER": "نقل مخزون",
+    "STOCK_WRITE_OFF": "شطب مخزون",
+    "SUSPEND": "إيقاف",
+    "UNIT_STATUS": "تغيير حالة رقم تسلسلي",
+    "UPDATE": "تعديل",
+    "UPDATE_ATTRIBUTES": "تعديل الخصائص",
+    "UPDATE_PROFILE": "تعديل الملف الشخصي",
+    "UPSERT": "حفظ",
+    "VISIT": "زيارة",
+    "Attachment": "مرفق",
+    "AttributeDefinition": "خاصية",
+    "BackupSchedule": "جدول النسخ",
+    "CashMovement": "حركة نقدية",
+    "Category": "فئة",
+    "Client": "عميل",
+    "Expense": "مصروف",
+    "Invoice": "فاتورة",
+    "NumberSequence": "الترقيم",
+    "Payment": "دفعة",
+    "Product": "منتج",
+    "ProductUnit": "رقم تسلسلي",
+    "Profile": "حساب",
+    "PurchaseOrder": "أمر شراء",
+    "Quotation": "عرض سعر",
+    "Refund": "استرجاع",
+    "SalesOrder": "طلب بيع",
+    "ServiceJob": "أمر صيانة",
+    "Setting": "إعداد",
+    "SubCategory": "فئة فرعية",
+    "Supplier": "مورد",
+    "SupplierProduct": "منتج المورد",
+    "SupplierReturn": "مرتجع للمورد",
+    "System": "النظام",
+    "Tenant": "متجر",
+    "User": "مستخدم",
+    "Warehouse": "مستودع",
+    "WarrantyClaim": "مطالبة ضمان",
+    "Worker": "عامل"
   }
 }

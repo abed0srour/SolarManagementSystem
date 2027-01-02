@@ -8,6 +8,7 @@ import { Badge } from '../../../components/ui/badge';
 
 export default function AuditPage() {
   const t = useTranslations();
+  const name = (value: string) => (t.has(`auditNames.${value}`) ? t(`auditNames.${value}`) : value);
   return (
     <div className="space-y-4">
       <PageHeader icon={PageIcon} title={t('audit.title')} subtitle={t('subtitles.audit')} />
@@ -17,8 +18,8 @@ export default function AuditPage() {
         columns={[
           { key: 'createdAt', label: t('audit.when'), render: (r) => <span className="whitespace-nowrap text-xs">{fmtDateTime(r.createdAt)}</span> },
           { key: 'user', label: t('audit.user'), render: (r) => r.user?.name ?? '—' },
-          { key: 'action', label: t('audit.action'), render: (r) => <Badge variant="outline">{r.action}</Badge> },
-          { key: 'entity', label: t('audit.entity') },
+          { key: 'action', label: t('audit.action'), render: (r) => <Badge variant="outline">{name(r.action)}</Badge> },
+          { key: 'entity', label: t('audit.entity'), render: (r) => name(r.entity) },
           { key: 'entityId', label: t('audit.entityId'), render: (r) => <span className="font-mono text-xs">{r.entityId ?? '—'}</span> },
           {
             key: 'details', label: t('audit.details'),

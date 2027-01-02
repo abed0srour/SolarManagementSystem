@@ -1,5 +1,6 @@
 'use client';
 import { Truck as PageIcon, RotateCcw } from 'lucide-react';
+import { useSingleFlight } from '../../../lib/use-single-flight';
 import PageHeader from '../../../components/page-header';
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
@@ -40,7 +41,8 @@ export default function SuppliersPage() {
     setOpen(true);
   };
 
-  const save = async () => {
+  const [saving, once] = useSingleFlight();
+  const save = () => once(async () => {
     try {
       // An emptied field is sent as null so an edit removes the old value.
       const empty = editing ? null : undefined;
@@ -62,7 +64,7 @@ export default function SuppliersPage() {
     } catch (e) {
       toast.error(errMsg(e));
     }
-  };
+  });
 
   /** Archiving is reversible: restoring is the exact inverse of the soft delete. */
   const restore = async (row: any) => {
@@ -161,19 +163,19 @@ export default function SuppliersPage() {
               <Input placeholder={t('ui.exampleJaneSmith')} value={form.contactName ?? ''} onChange={(e) => setForm({ ...form, contactName: e.target.value })} />
             </Field>
             <Field label={t('suppliers.taxId')}>
-              <Input dir="ltr" placeholder="e.g. 1234567-89" value={form.taxId ?? ''} onChange={(e) => setForm({ ...form, taxId: e.target.value })} />
+              <Input dir="ltr" placeholder={t('common.eg', { value: '1234567-89' })} value={form.taxId ?? ''} onChange={(e) => setForm({ ...form, taxId: e.target.value })} />
             </Field>
             <Field label={t('common.phone')}>
-              <Input dir="ltr" placeholder="e.g. +961 1 234 567" value={form.phone ?? ''} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+              <Input dir="ltr" placeholder={t('common.eg', { value: '+961 1 234 567' })} value={form.phone ?? ''} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
             </Field>
             <Field label={t('common.email')}>
-              <Input type="email" dir="ltr" placeholder="e.g. info@supplier.com" value={form.email ?? ''} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+              <Input type="email" dir="ltr" placeholder={t('common.eg', { value: 'info@supplier.com' })} value={form.email ?? ''} onChange={(e) => setForm({ ...form, email: e.target.value })} />
             </Field>
             <Field label={t('common.address')}>
               <Input placeholder={t('ui.exampleIndustrialZoneSector4')} value={form.address ?? ''} onChange={(e) => setForm({ ...form, address: e.target.value })} />
             </Field>
             <Field label={t('suppliers.leadTime')}>
-              <Input type="number" min={0} placeholder="e.g. 7" value={form.leadTimeDays ?? ''} onChange={(e) => setForm({ ...form, leadTimeDays: e.target.value })} />
+              <Input type="number" min={0} placeholder={t('common.eg', { value: '7' })} value={form.leadTimeDays ?? ''} onChange={(e) => setForm({ ...form, leadTimeDays: e.target.value })} />
             </Field>
             <Field label={t('common.notes')} className="sm:col-span-2 md:col-span-4">
               <Textarea rows={2} placeholder={t('ui.optionalNotesAboutThisSupplier')} value={form.notes ?? ''} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
@@ -181,7 +183,7 @@ export default function SuppliersPage() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>{t('common.cancel')}</Button>
-            <Button onClick={save}>{t('common.save')}</Button>
+            <Button onClick={save} disabled={saving}>{t('common.save')}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

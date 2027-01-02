@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
-import { Plus, ArrowRightCircle, Archive, RotateCcw, FileDown, MessageCircle, FileText as PageIcon } from 'lucide-react';
+import { Plus, ArrowRightCircle, Trash2, RotateCcw, FileDown, MessageCircle, FileText as PageIcon } from 'lucide-react';
 import { api, errMsg, fmtMoney, fmtDate, downloadFile } from '../../../lib/api';
 import { openWhatsApp, waMoney } from '../../../lib/whatsapp';
 import PageHeader from '../../../components/page-header';
@@ -17,14 +17,11 @@ import { Button } from '../../../components/ui/button';
 import { Input } from '../../../components/ui/input';
 import { Select } from '../../../components/ui/select';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../../components/ui/dialog';
-import QuotationForm from '../../../components/quotation-form';
 
 export default function QuotationsPage() {
   const t = useTranslations();
   const router = useRouter();
   const [refreshKey, setRefreshKey] = useState(0);
-  const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState<any>(null);
   const [statusFilter, setStatusFilter] = useState('');
   const [warehouses, setWarehouses] = useState<any[]>([]);
   const [convertFor, setConvertFor] = useState<any>(null);
@@ -163,8 +160,8 @@ export default function QuotationsPage() {
                         <ArrowRightCircle />
                       </Button>
                     )}
-                    <Button variant="ghost" size="icon" className="h-8 w-8 text-red-600 dark:text-red-400" title={t('common.archive')} onClick={(e) => { e.stopPropagation(); setDeleteTarget(r); }}>
-                      <Archive />
+                    <Button variant="ghost" size="icon" className="h-8 w-8 text-red-600 dark:text-red-400" title={t('common.delete')} onClick={(e) => { e.stopPropagation(); setDeleteTarget(r); }}>
+                      <Trash2 />
                     </Button>
                   </>
                 )}
@@ -173,23 +170,6 @@ export default function QuotationsPage() {
           },
         ]}
       />
-
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent wide>
-          <DialogHeader>
-            <DialogTitle>{editing ? `${editing.number}` : t('quotations.newQuotation')}</DialogTitle>
-          </DialogHeader>
-          <QuotationForm
-            quotationId={editing?.id}
-            isModal
-            onSaved={() => {
-              setOpen(false);
-              setRefreshKey((k) => k + 1);
-            }}
-            onCancel={() => setOpen(false)}
-          />
-        </DialogContent>
-      </Dialog>
 
       {/* Convert dialog */}
       <Dialog open={!!convertFor} onOpenChange={(v) => !v && setConvertFor(null)}>

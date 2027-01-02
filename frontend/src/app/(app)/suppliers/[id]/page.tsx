@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useLatest } from '../../../../lib/use-latest';
 import { useParams, useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { toast } from 'sonner';
@@ -45,17 +46,21 @@ export default function SupplierDetailPage() {
   const [loadError, setLoadError] = useState<unknown>(null);
   const [range, setRange] = useState<DateRangeValue>(EMPTY_RANGE);
 
+  const claim = useLatest();
+
   const load = useCallback(() => {
     setLoadError(null);
+    const isLatest = claim();
     api
       .get(`/suppliers/${params.id}`, { params: rangeParams(range) })
-      .then((r) => setSupplier(r.data))
+      .then((r) => isLatest() && setSupplier(r.data))
       .catch((e) => {
+        if (!isLatest()) return;
         if (isNotFound(e)) setMissing(true);
         else setLoadError(e);
         toast.error(errMsg(e));
       });
-  }, [params.id, range]);
+  }, [params.id, range, claim]);
   useEffect(load, [load]);
 
   const purchaseOrders: any[] = useMemo(() => supplier?.purchaseOrders ?? [], [supplier]);
@@ -350,7 +355,7 @@ export default function SupplierDetailPage() {
 
               <TabsContent value="prices">
                 <MiniTable
-                  cols={[t('common.name'), t('products.sku'), t('common.total')]}
+                  cols={[t('common.name'), t('products.sku'), t('ui.costPrice')]}
                   rows={priceList}
                   empty={t('common.noRecords')}
                   render={(sp) => [

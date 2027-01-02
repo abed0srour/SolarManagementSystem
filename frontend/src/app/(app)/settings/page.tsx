@@ -3,7 +3,7 @@ import { useEffect, useState, useRef } from 'react';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import {
-  Building2, Coins, Hash, ShieldCheck, KeyRound, Mail, MailCheck, Upload, History, Settings as SettingsIcon,
+  Building2, Coins, Hash, ShieldCheck, KeyRound, Mail, Upload, History, Settings as SettingsIcon,
   DatabaseBackup, Download, RotateCcw, PlayCircle, CheckCircle2, XCircle, HardDrive, FileSpreadsheet, UsersRound, Trash2,
   UploadCloud, FileArchive, X, Loader2, ScanBarcode,
 } from 'lucide-react';
@@ -63,7 +63,6 @@ export default function SettingsPage() {
   const [serialFormat, setSerialFormat] = useState<any>({});
   const [testScanOpen, setTestScanOpen] = useState(false);
   const [scanResult, setScanResult] = useState<{ raw: string; format?: string; extracted: string } | null>(null);
-  const [pw, setPw] = useState({ currentPassword: '', newPassword: '', confirmPassword: '', busy: false });
   const [backup, setBackup] = useState<any>(null);
   const [schedule, setSchedule] = useState<any>({ enabled: true, dayOfWeek: null, hour: 18, minute: 0 });
   const [backupBusy, setBackupBusy] = useState(false);
@@ -189,7 +188,8 @@ export default function SettingsPage() {
       try {
         for (let i = window.localStorage.length - 1; i >= 0; i--) {
           const k = window.localStorage.key(i);
-          if (k && (k.startsWith('sms:') || k.startsWith('solar:') || k.includes('cache'))) {
+          // `sms:pay:*` stays: it stops a payment still waiting from being sent twice.
+          if (k && !k.startsWith('sms:pay:') && (k.startsWith('sms:') || k.startsWith('solar:') || k.includes('cache'))) {
             window.localStorage.removeItem(k);
           }
         }
@@ -266,23 +266,6 @@ export default function SettingsPage() {
       toast.error(errMsg(e));
     }
   };
-
-  const pwMismatch = pw.confirmPassword.length > 0 && pw.newPassword !== pw.confirmPassword;
-  const canChangePassword =
-    !!pw.currentPassword && pw.newPassword.length >= 8 && pw.newPassword === pw.confirmPassword;
-
-  // Changed directly against the current password — no emailed code, so this
-  // works with no SMTP configured. Changing the email still uses a code, since
-  // there the point is proving control of the mailbox.
-
-
-
-  const CodeBanner = () => (
-    <div className="flex items-start gap-2 rounded-md border border-primary/30 bg-primary/5 p-3 text-sm">
-      <MailCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-      <span>{t('auth.codeHint')}</span>
-    </div>
-  );
 
   const settingsPending = settingsError ? <LoadError error={settingsError} onRetry={load} /> : <Skeleton className="h-64" />;
   const sequencesPending = sequencesError ? <LoadError error={sequencesError} onRetry={load} /> : <Skeleton className="h-64" />;
@@ -822,7 +805,7 @@ export default function SettingsPage() {
                   <input
                     ref={restoreInputRef}
                     type="file"
-                    accept=".zip,.gz,.json.gz,.csv"
+                    accept=".zip,.gz,.json.gz"
                     className="hidden"
                     onChange={(e) => setRestoreFile(e.target.files?.[0] ?? null)}
                   />

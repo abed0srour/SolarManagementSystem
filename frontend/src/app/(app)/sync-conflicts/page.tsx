@@ -156,9 +156,9 @@ export default function SyncConflictsPage() {
                       {ch.fields.map((f) => (
                         <TableRow key={f.column}>
                           <TableCell dir="ltr" className="font-mono text-xs">{f.column}</TableCell>
-                          <TableCell dir="auto" className="max-w-56 break-words text-muted-foreground">{show(f.base)}</TableCell>
-                          <TableCell dir="auto" className={cn('max-w-56 break-words', f.changedByMe && 'bg-sky-500/10 font-medium')}>{show(f.mine)}</TableCell>
-                          <TableCell dir="auto" className={cn('max-w-56 break-words', f.changedInCloud && 'bg-amber-500/10 font-medium')}>
+                          <TableCell dir="auto" className="max-w-56 whitespace-normal break-words text-muted-foreground">{show(f.base)}</TableCell>
+                          <TableCell dir="auto" className={cn('max-w-56 whitespace-normal break-words', f.changedByMe && 'bg-sky-500/10 font-medium')}>{show(f.mine)}</TableCell>
+                          <TableCell dir="auto" className={cn('max-w-56 whitespace-normal break-words', f.changedInCloud && 'bg-amber-500/10 font-medium')}>
                             {f.cloud === undefined ? t('unknown') : show(f.cloud)}
                           </TableCell>
                         </TableRow>

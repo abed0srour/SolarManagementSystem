@@ -1,5 +1,6 @@
 'use client';
 import { RotateCcw as PageIcon } from 'lucide-react';
+import ConfirmDialog from '../../../components/confirm-dialog';
 import PageHeader from '../../../components/page-header';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -44,6 +45,8 @@ export default function RefundsPage() {
       toast.error(errMsg(e));
     }
   };
+
+  const [rejectFor, setRejectFor] = useState<any>(null);
 
   const act = async (row: any, action: 'approve' | 'reject') => {
     try {
@@ -123,7 +126,7 @@ export default function RefundsPage() {
                     <Button variant="ghost" size="icon" className="h-8 w-8 text-green-600" title={t('refunds.approve')} onClick={(e) => { e.stopPropagation(); return act(r, 'approve'); }}>
                       <Check />
                     </Button>
-                    <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" title={t('refunds.reject')} onClick={(e) => { e.stopPropagation(); return act(r, 'reject'); }}>
+                    <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" title={t('refunds.reject')} onClick={(e) => { e.stopPropagation(); setRejectFor(r); }}>
                       <X />
                     </Button>
                   </>
@@ -265,6 +268,13 @@ export default function RefundsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={!!rejectFor}
+        onOpenChange={(v) => !v && setRejectFor(null)}
+        description={t('refunds.rejectConfirm', { number: rejectFor?.number ?? '' })}
+        onConfirm={() => act(rejectFor, 'reject')}
+      />
     </div>
   );
 }

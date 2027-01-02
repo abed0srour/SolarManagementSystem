@@ -161,6 +161,7 @@ export default function WorkersPage() {
                   <TableHead className="w-20 text-end">{t('workers.absent')}</TableHead>
                   <TableHead className="w-24 text-end">{t('workers.lateHours')}</TableHead>
                   <TableHead className="w-28 text-end">{t('workers.gross')}</TableHead>
+                  <TableHead className="w-28 text-end">{t('workers.bonus')}</TableHead>
                   <TableHead className="w-28 text-end">{t('workers.deductions')}</TableHead>
                   <TableHead className="w-28 text-end">{t('workers.net')}</TableHead>
                 </TableRow>
@@ -176,8 +177,14 @@ export default function WorkersPage() {
                     <TableCell className="text-end tabular-nums text-muted-foreground">{r.daysAbsent}</TableCell>
                     <TableCell className="text-end tabular-nums text-muted-foreground">{r.lateHours}</TableCell>
                     <TableCell className="text-end tabular-nums">{fmtMoney(r.gross)}</TableCell>
+                    <TableCell className="text-end tabular-nums">{r.bonuses ? `+${fmtMoney(r.bonuses)}` : '—'}</TableCell>
                     <TableCell className="text-end tabular-nums text-destructive">{r.deductions ? `−${fmtMoney(r.deductions)}` : '—'}</TableCell>
-                    <TableCell className="text-end font-semibold tabular-nums">{fmtMoney(r.net)}</TableCell>
+                    <TableCell className="text-end font-semibold tabular-nums">
+                      {fmtMoney(r.net)}
+                      {r.unappliedDeduction > 0 && (
+                        <span className="block text-xs font-normal text-destructive">{t('workers.unapplied', { amount: fmtMoney(r.unappliedDeduction) })}</span>
+                      )}
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -199,7 +206,7 @@ export default function WorkersPage() {
           </Button>
         }
         columns={[
-          { key: 'name', label: t('common.name'), mobile: 'primary', sortable: true },
+          { key: 'name', label: t('common.name'), mobile: 'primary' },
           { key: 'code', label: t('workers.code'), render: (r) => <span className="font-mono text-xs font-semibold px-2 py-0.5 rounded bg-muted text-muted-foreground">{r.code}</span> },
           { key: 'jobTitle', label: t('workers.jobTitle'), render: (r) => r.jobTitle ?? '—' },
           { key: 'phone', label: t('common.phone'), render: (r) => r.phone ?? '—' },

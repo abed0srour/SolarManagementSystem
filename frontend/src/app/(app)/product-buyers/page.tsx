@@ -80,7 +80,14 @@ export default function ProductBuyersPage() {
               key: 'quantity',
               label: t('common.quantity'),
               className: 'w-20 text-end',
-              render: (r) => <span className="tabular-nums">{r.quantity}</span>,
+              render: (r) => (
+                <span className="tabular-nums">
+                  {r.quantity}
+                  {r.refundedQuantity > 0 && (
+                    <span className="block text-xs text-amber-700 dark:text-amber-400">{t('productBuyers.refunded', { count: r.refundedQuantity })}</span>
+                  )}
+                </span>
+              ),
             },
             {
               key: 'lineTotal',

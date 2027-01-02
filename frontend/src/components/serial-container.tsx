@@ -1,6 +1,7 @@
 'use client';
 import { Check, Loader2, Pencil, Plus, Trash2, TriangleAlert, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { useLatest } from '../lib/use-latest';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { api, errMsg } from '../lib/api';
@@ -66,19 +67,23 @@ export default function SerialContainer({ productId, onChanged }: { productId: s
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState('');
 
+  const claim = useLatest();
+
   const load = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
+    const isLatest = claim();
     try {
       const { data } = await api.get(`/inventory/products/${productId}/serials`);
-      setData(data);
+      if (isLatest()) setData(data);
     } catch (e) {
+      if (!isLatest()) return;
       setLoadError(e);
       setData(null);
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
-  }, [productId]);
+  }, [productId, claim]);
 
   useEffect(() => {
     load();
@@ -244,10 +249,10 @@ export default function SerialContainer({ productId, onChanged }: { productId: s
                           if (e.key === 'Escape') setEditingId(null);
                         }}
                       />
-                      <Button size="icon" variant="ghost" className="h-8 w-8" disabled={busy} onClick={() => submitEdit(s.id, s.serialNumber)}>
+                      <Button size="icon" variant="ghost" className="h-8 w-8" disabled={busy} aria-label={t('common.save')} title={t('common.save')} onClick={() => submitEdit(s.id, s.serialNumber)}>
                         <Check className="h-4 w-4" />
                       </Button>
-                      <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setEditingId(null)}>
+                      <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={t('common.cancel')} title={t('common.cancel')} onClick={() => setEditingId(null)}>
                         <X className="h-4 w-4" />
                       </Button>
                     </>

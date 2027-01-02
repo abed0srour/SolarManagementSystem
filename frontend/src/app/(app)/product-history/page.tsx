@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
-import { ScrollText as PageIcon, Search, TrendingDown, TrendingUp } from 'lucide-react';
+import { ScrollText as PageIcon, Search, TrendingDown, TrendingUp, ChevronLeft, ChevronRight } from 'lucide-react';
 import PageHeader from '../../../components/page-header';
 import StatusChip from '../../../components/status-chip';
 import EntityLink from '../../../components/entity-link';
@@ -65,16 +65,21 @@ function PurchaseHistory() {
       setData(null);
       return;
     }
+    let stale = false;
     setLoading(true);
     setPurchasesError(null);
     api
       .get(`/product-history/products/${product.id}/purchases`)
-      .then((r) => setData(r.data))
+      .then((r) => !stale && setData(r.data))
       .catch((e) => {
+        if (stale) return;
         setPurchasesError(e);
         setData(null);
       })
-      .finally(() => setLoading(false));
+      .finally(() => !stale && setLoading(false));
+    return () => {
+      stale = true;
+    };
   }, [product]);
 
   // Fetched separately from the purchase history: this is the audit trail of
@@ -86,16 +91,21 @@ function PurchaseHistory() {
       setCostHistory(null);
       return;
     }
+    let stale = false;
     setCostHistoryLoading(true);
     setCostError(null);
     api
       .get(`/products/${product.id}/price-history`)
-      .then((r) => setCostHistory(r.data))
+      .then((r) => !stale && setCostHistory(r.data))
       .catch((e) => {
+        if (stale) return;
         setCostError(e);
         setCostHistory(null);
       })
-      .finally(() => setCostHistoryLoading(false));
+      .finally(() => !stale && setCostHistoryLoading(false));
+    return () => {
+      stale = true;
+    };
   }, [product]);
 
   return (
@@ -342,6 +352,7 @@ function SerialLookup() {
   const [detail, setDetail] = useState<any>(null);
 
   const claim = useLatest();
+  const [page, setPage] = useState(1);
 
   const search = useCallback(async () => {
     const isLatest = claim();
@@ -354,6 +365,7 @@ function SerialLookup() {
           supplierId: supplier?.id,
           status: status || undefined,
           faultyOnly: faultyOnly ? 'true' : undefined,
+          page,
           pageSize: 100,
         },
       });
@@ -365,7 +377,10 @@ function SerialLookup() {
     } finally {
       if (isLatest()) setLoading(false);
     }
-  }, [serial, product, supplier, status, faultyOnly, claim]);
+  }, [serial, product, supplier, status, faultyOnly, page, claim]);
+
+  // A new search starts from the first page.
+  useEffect(() => setPage(1), [serial, product, supplier, status, faultyOnly]);
 
   useEffect(() => {
     search();
@@ -468,6 +483,17 @@ function SerialLookup() {
                   ))}
                 </TableBody>
               </Table>
+            </div>
+          )}
+          {!loading && total > 100 && (
+            <div className="mt-3 flex items-center justify-end gap-2 text-sm">
+              <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)} aria-label={t('common.previousPage')}>
+                <ChevronLeft className="h-4 w-4 rtl:rotate-180" />
+              </Button>
+              <span className="tabular-nums">{page} / {Math.ceil(total / 100)}</span>
+              <Button variant="outline" size="sm" disabled={page >= Math.ceil(total / 100)} onClick={() => setPage(page + 1)} aria-label={t('common.nextPage')}>
+                <ChevronRight className="h-4 w-4 rtl:rotate-180" />
+              </Button>
             </div>
           )}
         </CardContent>

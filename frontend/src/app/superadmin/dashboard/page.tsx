@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { Building2, CheckCircle2, PauseCircle, Archive, Users, ArrowRight } from 'lucide-react';
 import { api, errMsg, fmtDate } from '../../../lib/api';
+import LoadError from '../../../components/load-error';
 import PageHeader from '../../../components/page-header';
 import { buttonVariants } from '../../../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card';
@@ -20,13 +21,18 @@ interface Overview {
 export default function SuperAdminDashboard() {
   const t = useTranslations();
   const [data, setData] = useState<Overview | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
 
-  useEffect(() => {
+  const load = () => {
+    setError(null);
     api
       .get('/superadmin/overview')
       .then((r) => setData(r.data))
-      .catch((e) => setError(errMsg(e)));
+      .catch(setError);
+  };
+
+  useEffect(() => {
+    load();
   }, []);
 
   const tiles = [
@@ -51,11 +57,7 @@ export default function SuperAdminDashboard() {
         }
       />
 
-      {error && (
-        <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
-          {error}
-        </div>
-      )}
+      {error ? <LoadError error={error} onRetry={load} /> : null}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         {tiles.map((tile) => {

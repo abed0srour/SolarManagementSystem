@@ -99,6 +99,7 @@ export default function PurchaseOrdersPage() {
               <option value="">{t('orders.paymentStatus')}</option>
               <option value="UNPAID">{t('status.UNPAID')}</option>
               <option value="PARTIALLY_PAID">{t('status.PARTIALLY_PAID')}</option>
+              <option value="PAID">{t('status.PAID')}</option>
             </Select>
             <DateRangeFilter value={range} onChange={setRange} />
           </>

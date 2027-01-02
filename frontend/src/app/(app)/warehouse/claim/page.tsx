@@ -1,7 +1,7 @@
 'use client';
 
 import { serverText } from '../../../../lib/server-text';
-import { useRef, useState } from 'react';
+import { Fragment, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { PackageCheck, ScanLine, Search, AlertTriangle, CheckCircle2 } from 'lucide-react';
@@ -49,6 +49,9 @@ export default function ClaimPage() {
       toast.error(errMsg(e));
     } finally {
       setLooking(false);
+      // Empty again, so the next scan is not added to this code.
+      setCode('');
+      inputRef.current?.focus();
     }
   };
 
@@ -151,8 +154,8 @@ export default function ClaimPage() {
               </TableHeader>
               <TableBody>
                 {order.items?.map((i: any) => (
-                  <>
-                    <TableRow key={i.id}>
+                  <Fragment key={i.id}>
+                    <TableRow>
                       <TableCell className="font-medium">
                         {i.description ?? i.product?.name}
                         {i.product?.sku && <span className="ms-2 font-mono text-xs text-muted-foreground">{i.product.sku}</span>}
@@ -165,11 +168,12 @@ export default function ClaimPage() {
                           • {s.description ?? s.product?.name}
                         </TableCell>
                         <TableCell className="text-end text-sm tabular-nums text-muted-foreground">
-                          {Number(s.quantity)} {s.unit ?? ''}
+                          {/* The parts of one bundle, times the bundles ordered. */}
+                          {Number((Number(s.quantity) * Number(i.quantity)).toFixed(3))} {s.unit ?? ''}
                         </TableCell>
                       </TableRow>
                     ))}
-                  </>
+                  </Fragment>
                 ))}
               </TableBody>
             </Table>

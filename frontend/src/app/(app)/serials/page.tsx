@@ -19,6 +19,7 @@ import { Select } from '../../../components/ui/select';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../../components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../components/ui/tabs';
 import LoadError from '../../../components/load-error';
+import { openOnEnter } from '../../../lib/open-on-enter';
 
 import { handStatuses } from '../../../lib/unit-status';
 
@@ -290,7 +291,8 @@ export default function SerialsPage() {
               </Field>
               <Field label={t('inventory.warehouses')}>
                 <Select value={form.warehouseId ?? ''} onChange={(e) => setForm({ ...form, warehouseId: e.target.value })}>
-                  <option value="">—</option>
+                  {/* A serial already in a warehouse can move, not leave every warehouse. */}
+                  <option value="" disabled={!!editing?.warehouseId}>—</option>
                   {warehouses.map((w) => (
                     <option key={w.id} value={w.id}>
                       {w.name}
@@ -371,6 +373,7 @@ function SerialDrift({ refreshKey, onPick }: { refreshKey: number; onPick: (row:
               key={`${r.productId}:${r.warehouseId}`}
               className="cursor-pointer hover:bg-muted/40"
               onClick={() => onPick(r)}
+              {...openOnEnter(() => onPick(r))}
             >
               <td className="px-4 py-2">
                 <div className="font-medium">{r.productName}</div>

@@ -6,7 +6,8 @@ import { useTranslations } from 'next-intl';
 import { useTheme } from 'next-themes';
 import { FileDown, FileSpreadsheet } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts';
-import { api, fmtMoney, fmtDate, downloadFile } from '../../../lib/api';
+import { api, errMsg, fmtMoney, fmtDate, downloadFile } from '../../../lib/api';
+import { toast } from 'sonner';
 import DateRangeFilter, { EMPTY_RANGE, DateRangeValue, rangeParams } from '../../../components/date-range-filter';
 import { useLocalFirstData } from '../../../lib/use-local-storage-cache';
 import { seriesColors, chartInk } from '../../../lib/charts';
@@ -25,12 +26,14 @@ function ExportButtons({ report, range }: { report: string; range?: DateRangeVal
   // checking.
   const qs = (format: string) =>
     new URLSearchParams({ format, ...(range ? rangeParams(range) : {}) }).toString();
+  const save = (format: string) =>
+    downloadFile(`/reports/${report}/export?${qs(format)}`, `${report}.${format}`).catch((e) => toast.error(errMsg(e)));
   return (
     <div className="no-print flex flex-wrap gap-2">
-      <Button variant="outline" size="sm" onClick={() => downloadFile(`/reports/${report}/export?${qs('csv')}`, `${report}.csv`)}>
+      <Button variant="outline" size="sm" onClick={() => save('csv')}>
         <FileDown /> {t('common.exportCsv')}
       </Button>
-      <Button variant="outline" size="sm" onClick={() => downloadFile(`/reports/${report}/export?${qs('xlsx')}`, `${report}.xlsx`)}>
+      <Button variant="outline" size="sm" onClick={() => save('xlsx')}>
         <FileSpreadsheet /> {t('common.exportExcel')}
       </Button>
     </div>
@@ -74,6 +77,15 @@ function ReportPeriod({ range, onChange }: { range: DateRangeValue; onChange: (r
       <span className="text-xs text-muted-foreground">{t('common.date')}</span>
       <DateRangeFilter value={range} onChange={onChange} allLabel={t('dashboard.last30')} />
     </div>
+  );
+}
+
+function EmptyRow() {
+  const t = useTranslations();
+  return (
+    <TableRow>
+      <TableCell colSpan={12} className="py-6 text-center text-muted-foreground">{t('common.noRecords')}</TableCell>
+    </TableRow>
   );
 }
 
@@ -152,6 +164,7 @@ function ProfitReport() {
                 <TableCell className="text-end tabular-nums">{r.marginPct}%</TableCell>
               </TableRow>
             ))}
+            {data.length === 0 && <EmptyRow />}
           </TableBody>
         </Table>
         )}
@@ -201,6 +214,7 @@ function ValuationReport() {
                 <TableCell className="text-end tabular-nums">{fmtMoney(r.saleValue)}</TableCell>
               </TableRow>
             ))}
+            {data.rows.length === 0 && <EmptyRow />}
           </TableBody>
         </Table>
       </CardContent>
@@ -239,10 +253,11 @@ function ReceivablesReport() {
                 <TableCell className="text-end tabular-nums">{fmtMoney(r.paidAmount)}</TableCell>
                 <TableCell className="text-end tabular-nums font-medium">{fmtMoney(r.balance)}</TableCell>
                 <TableCell>
-                  <Badge variant={r.bucket === 'current' ? 'muted' : r.bucket === '90+' ? 'destructive' : 'warning'}>{r.bucket}</Badge>
+                  <Badge variant={r.bucket === 'current' ? 'muted' : r.bucket === '90+' ? 'destructive' : 'warning'}>{r.bucket === 'current' ? t('reports.currentBucket') : r.bucket}</Badge>
                 </TableCell>
               </TableRow>
             ))}
+            {data.length === 0 && <EmptyRow />}
           </TableBody>
         </Table>
       </CardContent>
@@ -281,6 +296,7 @@ function PayablesReport() {
                 <TableCell className="text-end tabular-nums font-medium">{fmtMoney(r.balance)}</TableCell>
               </TableRow>
             ))}
+            {data.length === 0 && <EmptyRow />}
           </TableBody>
         </Table>
       </CardContent>
@@ -314,7 +330,7 @@ function CashFlowReport() {
         <p className="text-xs text-muted-foreground">{t('reports.cashOnly')}</p>
         {data.other?.map((m: any) => (
           <div key={m.method} className="flex flex-wrap gap-4 text-sm text-muted-foreground">
-            <span className="font-medium">{m.method}</span>
+            <span className="font-medium">{t(`payments.${m.method}`)}</span>
             <span>{t('reports.moneyIn')}: <span className="tabular-nums">{fmtMoney(m.in)}</span></span>
             <span>{t('reports.moneyOut')}: <span className="tabular-nums">{fmtMoney(m.out)}</span></span>
           </div>
@@ -357,6 +373,7 @@ function WarrantyReport() {
                   <TableCell className="text-end tabular-nums">{s.count}</TableCell>
                 </TableRow>
               ))}
+              {data.byStatus.length === 0 && <EmptyRow />}
             </TableBody>
           </Table>
         </CardContent>
@@ -372,6 +389,7 @@ function WarrantyReport() {
                   <TableCell className="text-end tabular-nums">{p.count}</TableCell>
                 </TableRow>
               ))}
+              {data.byProduct.length === 0 && <EmptyRow />}
             </TableBody>
           </Table>
         </CardContent>
@@ -411,6 +429,7 @@ function ReorderReport() {
                 <TableCell className="text-end tabular-nums font-medium">{r.suggestedOrder}</TableCell>
               </TableRow>
             ))}
+            {data.length === 0 && <EmptyRow />}
           </TableBody>
         </Table>
       </CardContent>

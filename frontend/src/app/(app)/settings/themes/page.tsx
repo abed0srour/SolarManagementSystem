@@ -662,11 +662,12 @@ export default function ThemesPage() {
                 <label className="relative inline-flex cursor-pointer items-center shrink-0">
                   <input
                     type="checkbox"
+                    aria-label={t('themes.showLogo')}
                     checked={pdfConfig.showLogo}
                     onChange={(e) => setPdfConfig({ ...pdfConfig, showLogo: e.target.checked, presetId: 'custom' })}
                     className="peer sr-only"
                   />
-                  <div className="h-5 w-9 rounded-full bg-muted-foreground/30 transition-colors peer-checked:bg-primary peer-focus:outline-none after:absolute after:start-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-all after:content-[''] peer-checked:after:translate-x-full" />
+                  <div className="h-5 w-9 rounded-full bg-muted-foreground/30 transition-colors peer-checked:bg-primary peer-focus:outline-none after:absolute after:start-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-all after:content-[''] peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-focus-visible:ring-2 peer-focus-visible:ring-ring" />
                 </label>
               </div>
 
@@ -947,11 +948,12 @@ export default function ThemesPage() {
                 <label className="relative inline-flex cursor-pointer items-center shrink-0">
                   <input
                     type="checkbox"
+                    aria-label={t('themes.showSignature')}
                     checked={pdfConfig.showSignature}
                     onChange={(e) => setPdfConfig({ ...pdfConfig, showSignature: e.target.checked, presetId: 'custom' })}
                     className="peer sr-only"
                   />
-                  <div className="h-5 w-9 rounded-full bg-muted-foreground/30 transition-colors peer-checked:bg-primary peer-focus:outline-none after:absolute after:start-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-all after:content-[''] peer-checked:after:translate-x-full" />
+                  <div className="h-5 w-9 rounded-full bg-muted-foreground/30 transition-colors peer-checked:bg-primary peer-focus:outline-none after:absolute after:start-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-all after:content-[''] peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-focus-visible:ring-2 peer-focus-visible:ring-ring" />
                 </label>
               </div>
 

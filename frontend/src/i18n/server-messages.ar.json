@@ -390,5 +390,18 @@
   "A day has 24 hours": "اليوم 24 ساعة",
   "A bonus or deduction cannot be negative": "لا يمكن أن تكون المكافأة أو الخصم سالباً",
   "The credit limit cannot be negative": "لا يمكن أن يكون حد الائتمان سالباً",
-  "Some of what was sent is not valid": "بعض البيانات المرسلة غير صالحة"
+  "Some of what was sent is not valid": "بعض البيانات المرسلة غير صالحة",
+  "Low stock: {0} [{1}] — {2} left (threshold {3})": "مخزون منخفض: {0} [{1}] — المتبقي {2} (الحد {3})",
+  "Invoice {0} ({1}) is overdue — balance {2}": "الفاتورة {0} ({1}) متأخرة — الرصيد {2}",
+  "Installment {0} of invoice {1} ({2}) is overdue — {3}": "القسط {0} من الفاتورة {1} ({2}) متأخر — {3}",
+  "Installment {0} of invoice {1} ({2}) due {3}": "القسط {0} من الفاتورة {1} ({2}) يستحق في {3}",
+  "Quotation {0} for {1} expires {2}": "عرض السعر {0} للعميل {1} ينتهي في {2}",
+  "Warranty for {0} (SN {1}) expires {2}": "ضمان {0} (الرقم {1}) ينتهي في {2}",
+  "Shelf life alert: {0} (SN {1}) expires {2} — sell or rotate stock": "تنبيه صلاحية التخزين: {0} (الرقم {1}) تنتهي في {2} — بِعه أو دوّر المخزون",
+  "Warranty claim {0} opened": "تم فتح مطالبة الضمان {0}",
+  "Warranty claim {0} opened for serial {1}": "تم فتح مطالبة الضمان {0} للرقم التسلسلي {1}",
+  "Warranty claim {0} opened (WARRANTY EXPIRED)": "تم فتح مطالبة الضمان {0} (الضمان منتهٍ)",
+  "Warranty claim {0} opened for serial {1} (WARRANTY EXPIRED)": "تم فتح مطالبة الضمان {0} للرقم التسلسلي {1} (الضمان منتهٍ)",
+  "A user with this email address has already been registered": "هذا البريد الإلكتروني مسجل بالفعل",
+  "Email rate limit exceeded": "تم تجاوز حد الرسائل. حاول لاحقاً"
 }

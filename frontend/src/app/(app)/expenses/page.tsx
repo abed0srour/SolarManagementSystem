@@ -139,7 +139,7 @@ export default function ExpensesPage() {
           <Card>
             <CardHeader className="pb-2"><CardTitle className="text-base">{t('expenses.byCategory')}</CardTitle></CardHeader>
             <CardContent className="space-y-1.5 text-sm">
-              <div className="flex justify-between font-bold"><span>{t('expenses.total')}</span><span className="tabular-nums">{fmtMoney(summary.total)}</span></div>
+              <div className="flex justify-between font-bold"><span>{t('expenses.totalYear')}</span><span className="tabular-nums">{fmtMoney(summary.total)}</span></div>
               {summary.byCategory.map((c: any) => (
                 <div key={c.category} className="flex items-center justify-between">
                   <Badge variant="muted">{t(`expenses.${c.category}`)}</Badge>

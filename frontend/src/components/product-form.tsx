@@ -182,7 +182,9 @@ export default function ProductForm({ productId }: { productId?: string }) {
     if (!String(form.sku).trim()) next.sku = t('validation.required');
     if (!String(form.name).trim()) next.name = t('validation.required');
     if (!form.isService && !form.subCategoryId) next.subCategoryId = t('validation.required');
-    if (Number(form.salePrice) < 0 || !Number.isFinite(Number(form.salePrice))) next.salePrice = t('validation.positiveNumber');
+    // An emptied box would otherwise be saved as a price of zero.
+    if (String(form.salePrice ?? '').trim() === '') next.salePrice = t('validation.required');
+    else if (Number(form.salePrice) < 0 || !Number.isFinite(Number(form.salePrice))) next.salePrice = t('validation.positiveNumber');
     if (form.isService && (Number(form.costPrice) < 0 || !Number.isFinite(Number(form.costPrice)))) {
       next.costPrice = t('validation.positiveNumber');
     }
@@ -300,7 +302,6 @@ export default function ProductForm({ productId }: { productId?: string }) {
               />
               <button
                 type="button"
-                tabIndex={-1}
                 disabled={skuLoading}
                 title={t('products.generateSku')}
                 aria-label={t('products.generateSku')}
@@ -345,7 +346,7 @@ export default function ProductForm({ productId }: { productId?: string }) {
                   ))}
                 </Select>
               </Field>
-              <Field label={t('products.barcode')}><Input placeholder="e.g. 6901234567890" value={form.barcode ?? ''} onChange={(e) => setForm({ ...form, barcode: e.target.value })} /></Field>
+              <Field label={t('products.barcode')}><Input placeholder={t('common.eg', { value: '6901234567890' })} value={form.barcode ?? ''} onChange={(e) => setForm({ ...form, barcode: e.target.value })} /></Field>
             </>
           )}
         </Section>
@@ -388,7 +389,7 @@ export default function ProductForm({ productId }: { productId?: string }) {
                     <Input
                       type="text"
                       inputMode="url"
-                      placeholder="https://example.com/image.jpg (or upload below)"
+                      placeholder={t('products.imageUrlHint')}
                       value={form.imageUrl ?? ''}
                       onChange={(e) => setForm({ ...form, imageUrl: e.target.value })}
                       className="text-xs"
@@ -530,7 +531,7 @@ export default function ProductForm({ productId }: { productId?: string }) {
                 onChange={(e) => setForm({ ...form, performanceWarrantyYears: e.target.value })}
               />
             </Field>
-            <Field label={t('products.shelfLifeMonths')}><Input type="number" min={0} placeholder="e.g. 12" value={form.shelfLifeMonths ?? ''} onChange={(e) => setForm({ ...form, shelfLifeMonths: e.target.value })} /></Field>
+            <Field label={t('products.shelfLifeMonths')}><Input type="number" min={0} placeholder={t('common.eg', { value: '12' })} value={form.shelfLifeMonths ?? ''} onChange={(e) => setForm({ ...form, shelfLifeMonths: e.target.value })} /></Field>
           </Section>
         )}
 

@@ -29,7 +29,7 @@ const buttonVariants = cva(
 export interface ButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement>,
     VariantProps<typeof buttonVariants> {
-  /** Maximum rapid clicks allowed within the click window before lockout. Defaults to 5. */
+  /** Rapid clicks allowed within the window before the button locks. No lockout unless set. */
   maxClicks?: number;
   /** Rolling time window in ms to count clicks. Defaults to 3000ms. */
   clickWindowMs?: number;
@@ -47,7 +47,7 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       size,
       disabled,
       onClick,
-      maxClicks = 5,
+      maxClicks,
       clickWindowMs = 3000,
       lockoutDurationMs = 3000,
       preventDoubleSubmit = true,
@@ -80,7 +80,7 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       recentClicks.push(now);
       clickTimestampsRef.current = recentClicks;
 
-      if (recentClicks.length >= maxClicks) {
+      if (maxClicks && recentClicks.length >= maxClicks) {
         setIsLocked(true);
         if (lockoutTimerRef.current) clearTimeout(lockoutTimerRef.current);
         lockoutTimerRef.current = setTimeout(() => {

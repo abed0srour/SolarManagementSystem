@@ -86,7 +86,8 @@ const PRESETS: { key: PresetKey; labelKey: string }[] = [
 export function formatRange(range: DateRangeValue, allLabel: string): string {
   if (!isRangeSet(range)) return allLabel;
   const fmt = (v: string) =>
-    new Date(`${v}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+    // The app's language, not the browser's.
+    new Date(`${v}T00:00:00`).toLocaleDateString(typeof document !== 'undefined' && document.documentElement.lang === 'ar' ? 'ar-LB' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   if (range.from && range.to) return range.from === range.to ? fmt(range.from) : `${fmt(range.from)} – ${fmt(range.to)}`;
   return range.from ? `≥ ${fmt(range.from)}` : `≤ ${fmt(range.to)}`;
 }

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { User, Building2, Clock, ShieldCheck } from 'lucide-react';
 import { api, errMsg, fmtDateTime } from '../../../lib/api';
+import LoadError from '../../../components/load-error';
 import PageHeader from '../../../components/page-header';
 import AccountSettings from '../../../components/account-settings';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card';
@@ -34,13 +35,14 @@ export default function ProfilePage() {
   const t = useTranslations();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [companyName, setCompanyName] = useState<string>('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
 
   const load = () => {
+    setError(null);
     api
       .get('/auth/profile')
       .then((r) => setProfile(r.data))
-      .catch((e) => setError(errMsg(e)));
+      .catch(setError);
     api
       .get('/settings/company')
       .then((r) => {
@@ -57,11 +59,7 @@ export default function ProfilePage() {
     <div className="space-y-6">
       <PageHeader icon={User} title={t('auth.profile')} subtitle={t('auth.profileSubtitle')} />
 
-      {error && (
-        <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
-          {error}
-        </div>
-      )}
+      {error ? <LoadError error={error} onRetry={load} /> : null}
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
@@ -80,7 +78,7 @@ export default function ProfilePage() {
             ) : (
               <>
                 <Row label={t('auth.email')} value={<span dir="ltr">{profile.email}</span>} />
-                <Row label={t('users.role')} value={<Badge variant="info">{profile.role}</Badge>} />
+                <Row label={t('users.role')} value={<Badge variant="info">{t.has(`users.roles.${profile.role}`) ? t(`users.roles.${profile.role}`) : profile.role}</Badge>} />
                 <Row
                   label={t('common.status')}
                   value={

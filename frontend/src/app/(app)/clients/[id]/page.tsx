@@ -7,6 +7,8 @@ import {
   BadgeDollarSign, CreditCard, FileSpreadsheet, Mail, MapPin, Phone, Pencil, Plus, ShoppingCart, StickyNote, Wallet,
 } from 'lucide-react';
 import { api, errMsg, isNotFound, fmtDate, fmtMoney } from '../../../../lib/api';
+import { getClaims } from '../../../../lib/auth';
+import { mayWrite } from '../../../../lib/permissions';
 import PageHeader from '../../../../components/page-header';
 import StatusChip from '../../../../components/status-chip';
 import EntityLink, { linkTo } from '../../../../components/entity-link';
@@ -39,6 +41,11 @@ export default function ClientDetailPage() {
   const [loadError, setLoadError] = useState<unknown>(null);
   const [statementOpen, setStatementOpen] = useState(false);
   const [addingCredit, setAddingCredit] = useState(false);
+  // Adding credit records a payment, which not every role may do.
+  const [mayAddCredit, setMayAddCredit] = useState(false);
+  useEffect(() => {
+    getClaims().then((c) => setMayAddCredit(mayWrite(c, 'finance')));
+  }, []);
   /*
    * Scopes the history below, never the balance above. A balance that shrank
    * because someone picked last month would read as money collected, so the
@@ -178,9 +185,11 @@ export default function ClientDetailPage() {
         <Card><CardContent className="p-4">
           <div className="text-xs text-muted-foreground">{t('clients.storeCredit')}</div>
           <div className="text-2xl font-bold tabular-nums">{fmtMoney(client.storeCredit ?? 0)}</div>
-          <Button variant="outline" size="sm" className="mt-2" onClick={() => setAddingCredit(true)}>
-            <Plus /> {t('clients.addCredit')}
-          </Button>
+          {mayAddCredit && (
+            <Button variant="outline" size="sm" className="mt-2" onClick={() => setAddingCredit(true)}>
+              <Plus /> {t('clients.addCredit')}
+            </Button>
+          )}
         </CardContent></Card>
       </div>
 
@@ -269,7 +278,11 @@ export default function ClientDetailPage() {
                     <span key="n" className="font-mono text-xs">{p.number}</span>,
                     fmtDate(p.paymentDate),
                     t(`payments.${p.method}`),
-                    <span key="a" className="tabular-nums text-green-600 dark:text-green-400">{fmtMoney(p.amount)}</span>,
+                    p.direction === 'OUTGOING' ? (
+                      <span key="a" className="tabular-nums text-amber-700 dark:text-amber-400" dir="ltr">−{fmtMoney(p.amount)}</span>
+                    ) : (
+                      <span key="a" className="tabular-nums text-green-600 dark:text-green-400">{fmtMoney(p.amount)}</span>
+                    ),
                   ]}
                 />
               </TabsContent>

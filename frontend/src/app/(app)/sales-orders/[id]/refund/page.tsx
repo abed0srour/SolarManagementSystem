@@ -108,7 +108,7 @@ export default function OrderRefundPage() {
     api
       .get('/refunds/preview', { params: { salesOrderId: orderId, amount: previewTotal } })
       .then((r) => !stale && setMoney(r.data))
-      .catch(() => {});
+      .catch((e) => !stale && toast.error(errMsg(e)));
     return () => {
       stale = true;
     };

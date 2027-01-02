@@ -40,6 +40,8 @@ export default function CategoriesPage() {
     api.get('/categories').then((r) => r.data),
   );
 
+  const [attrDelete, setAttrDelete] = useState<any>(null);
+
   const openDialog = (state: DialogState) => {
     setForm(
       state?.data
@@ -107,7 +109,12 @@ export default function CategoriesPage() {
         <Card key={cat.id}>
           <CardContent className="p-4">
             <div className="flex items-center gap-2">
-              <button onClick={() => setExpanded((e) => ({ ...e, [cat.id]: !e[cat.id] }))}>
+              <button
+                type="button"
+                aria-label={t('common.expand')}
+                aria-expanded={!!expanded[cat.id]}
+                onClick={() => setExpanded((e) => ({ ...e, [cat.id]: !e[cat.id] }))}
+              >
                 {expanded[cat.id] ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4 rtl:rotate-180" />}
               </button>
               <div className="flex-1">
@@ -115,14 +122,16 @@ export default function CategoriesPage() {
                 {cat.description && <span className="ms-2 text-sm text-muted-foreground">{cat.description}</span>}
               </div>
               <Badge variant="muted">{cat.subCategories.length}</Badge>
-              <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openDialog({ kind: 'category', data: cat })}>
+              <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openDialog({ kind: 'category', data: cat })} aria-label={t('common.edit')} title={t('common.edit')}>
                 <Pencil />
               </Button>
-              <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openDialog({ kind: 'sub', categoryId: cat.id })} title={t('categories.newSubCategory')}>
+              <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openDialog({ kind: 'sub', categoryId: cat.id })} title={t('categories.newSubCategory')} aria-label={t('categories.newSubCategory')}>
                 <Plus />
               </Button>
               <Button
                 variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                aria-label={t('common.delete')}
+                title={t('common.delete')}
                 onClick={() => setDeleteTarget({ path: `/categories/${cat.id}`, usagePath: `/categories/${cat.id}/usage` })}
               >
                 <Trash2 />
@@ -136,7 +145,7 @@ export default function CategoriesPage() {
                     <div className="flex items-center gap-2">
                       <span className="font-medium">{sub.name}</span>
                       <div className="flex-1" />
-                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openDialog({ kind: 'sub', categoryId: cat.id, data: sub })}>
+                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openDialog({ kind: 'sub', categoryId: cat.id, data: sub })} aria-label={t('common.edit')} title={t('common.edit')}>
                         <Pencil />
                       </Button>
                       <Button variant="ghost" size="sm" onClick={() => openDialog({ kind: 'attr', subCategoryId: sub.id })}>
@@ -144,6 +153,8 @@ export default function CategoriesPage() {
                       </Button>
                       <Button
                         variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                        aria-label={t('common.delete')}
+                        title={t('common.delete')}
                         onClick={() => setDeleteTarget({ path: `/categories/sub/${sub.id}`, usagePath: `/categories/sub/${sub.id}/usage` })}
                       >
                         <Trash2 />
@@ -155,7 +166,7 @@ export default function CategoriesPage() {
                           <button key={a.id} onClick={() => openDialog({ kind: 'attr', subCategoryId: sub.id, data: a })}>
                             <Badge variant="outline" className="cursor-pointer hover:bg-accent">
                               {a.label}
-                              {a.unit ? ` (${a.unit})` : ''} · {a.type}
+                              {a.unit ? ` (${a.unit})` : ''} · {t(`categories.attrTypes.${a.type}`)}
                             </Badge>
                           </button>
                         ))}
@@ -199,13 +210,13 @@ export default function CategoriesPage() {
                 <Select value={form.type ?? 'TEXT'} onChange={(e) => setForm({ ...form, type: e.target.value })}>
                   {['TEXT', 'NUMBER', 'BOOLEAN', 'DATE', 'SELECT'].map((x) => (
                     <option key={x} value={x}>
-                      {x}
+                      {t(`categories.attrTypes.${x}`)}
                     </option>
                   ))}
                 </Select>
               </Field>
               <Field label={t('categories.attrUnit')}>
-                <Input placeholder="e.g. kW / Ah / V" value={form.unit ?? ''} onChange={(e) => setForm({ ...form, unit: e.target.value })} />
+                <Input placeholder={t('common.eg', { value: 'kW / Ah / V' })} value={form.unit ?? ''} onChange={(e) => setForm({ ...form, unit: e.target.value })} />
               </Field>
               {form.type === 'SELECT' && (
                 <Field label={t('categories.attrOptions')} className="col-span-2">
@@ -220,9 +231,9 @@ export default function CategoriesPage() {
                 <div className="col-span-2">
                   <Button
                     variant="destructive" size="sm"
-                    onClick={async () => {
-                      try { await api.delete(`/categories/attributes/${dialog.data.id}`); toast.success(t('common.deleted')); setDialog(null); load(); }
-                      catch (e) { toast.error(errMsg(e)); }
+                    onClick={() => {
+                      setAttrDelete(dialog.data);
+                      setDialog(null);
                     }}
                   >
                     <Trash2 /> {t('common.delete')}
@@ -249,6 +260,21 @@ export default function CategoriesPage() {
             const { data } = await api.delete(deleteTarget.path);
             // Report what actually happened rather than always saying "deleted".
             toast.success(data?.mode === 'PURGED' ? t('common.purgedToast') : t('common.archivedToast'));
+            load();
+          } catch (e) {
+            toast.error(errMsg(e));
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        open={!!attrDelete}
+        onOpenChange={(v) => !v && setAttrDelete(null)}
+        description={t('categories.deleteAttrConfirm', { name: attrDelete?.label ?? '' })}
+        onConfirm={async () => {
+          try {
+            await api.delete(`/categories/attributes/${attrDelete.id}`);
+            toast.success(t('common.deleted'));
             load();
           } catch (e) {
             toast.error(errMsg(e));

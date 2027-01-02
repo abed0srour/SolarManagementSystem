@@ -156,9 +156,9 @@ export default function CreateTenantDialog({ open, onOpenChange, onCreated }: Pr
                     />
                     <button
                       type="button"
-                      tabIndex={-1}
                       className="absolute end-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                       onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
                     >
                       {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>

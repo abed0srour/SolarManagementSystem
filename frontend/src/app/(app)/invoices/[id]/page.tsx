@@ -72,6 +72,11 @@ export default function InvoiceDetailPage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-4">
+      {/* The toolbar below is not printed, so the paper gets its own heading. */}
+      <div className="hidden items-center gap-2 print:flex">
+        <span className="text-2xl font-bold">{inv.number}</span>
+        <StatusChip status={inv.status} />
+      </div>
       <div className="no-print flex flex-wrap items-center gap-2">
         <h1 className="text-2xl font-bold">{inv.number}</h1>
         <StatusChip status={inv.status} />

@@ -98,18 +98,24 @@ export const ClientPicker = (p: Omit<Props, 'endpoint' | 'getLabel'>) => (
 export const SupplierPicker = (p: Omit<Props, 'endpoint' | 'getLabel'>) => (
   <EntityPicker endpoint="/suppliers" getLabel={(s) => s.name} {...p} />
 );
-export const ProductPicker = (p: Omit<Props, 'endpoint' | 'getLabel'>) => (
-  <EntityPicker
-    endpoint="/products"
-    getLabel={(x) => `${x.name} [${x.sku}]`}
-    getSub={(x) => {
-      const stock = productStock(x);
-      const parts = [x.salePrice !== undefined ? fmtMoney(x.salePrice) : null, stock !== null ? `In stock: ${stock}` : null];
-      return parts.filter(Boolean).join(' · ') || null;
-    }}
-    {...p}
-  />
-);
+export const ProductPicker = (p: Omit<Props, 'endpoint' | 'getLabel'>) => {
+  const t = useTranslations();
+  return (
+    <EntityPicker
+      endpoint="/products"
+      getLabel={(x) => `${x.name} [${x.sku}]`}
+      getSub={(x) => {
+        const stock = productStock(x);
+        const parts = [
+          x.salePrice !== undefined ? fmtMoney(x.salePrice) : null,
+          stock !== null ? t('common.inStockCount', { count: stock }) : null,
+        ];
+        return parts.filter(Boolean).join(' · ') || null;
+      }}
+      {...p}
+    />
+  );
+};
 export const WarehousePicker = (p: Omit<Props, 'endpoint' | 'getLabel'>) => (
   <EntityPicker endpoint="/inventory/warehouses" getLabel={(w) => w.name} {...p} />
 );
@@ -123,12 +129,19 @@ export const InvoicePicker = (p: Omit<Props, 'endpoint' | 'getLabel'> & { params
  * person is about to type into the amount box; having to open the order to
  * find it is how a payment ends up for the wrong figure.
  */
-export const PurchaseOrderPicker = (p: Omit<Props, 'endpoint' | 'getLabel'> & { params?: Record<string, any> }) => (
-  <EntityPicker
-    endpoint="/purchase-orders"
-    getLabel={(o) => `${o.number} — ${o.supplier?.name ?? ''}`}
-    getSub={(o) => (Number(o.remainingAmount ?? 0) > 0 ? `Due: ${fmtMoney(o.remainingAmount, o.currency)}` : 'Settled')}
-    extraParams={p.params}
-    {...p}
-  />
-);
+export const PurchaseOrderPicker = (p: Omit<Props, 'endpoint' | 'getLabel'> & { params?: Record<string, any> }) => {
+  const t = useTranslations();
+  return (
+    <EntityPicker
+      endpoint="/purchase-orders"
+      getLabel={(o) => `${o.number} — ${o.supplier?.name ?? ''}`}
+      getSub={(o) =>
+        Number(o.remainingAmount ?? 0) > 0
+          ? t('common.dueAmount', { amount: fmtMoney(o.remainingAmount, o.currency) })
+          : t('common.settled')
+      }
+      extraParams={p.params}
+      {...p}
+    />
+  );
+};

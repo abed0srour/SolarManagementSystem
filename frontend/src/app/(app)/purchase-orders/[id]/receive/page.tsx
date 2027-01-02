@@ -163,6 +163,17 @@ export default function ReceivePurchaseOrderPage() {
   }, [poId]);
 
   const totalUnits = lines.reduce((s, l) => s + unitsOf(l), 0);
+
+  // Scans live only on this screen until they are sent.
+  useEffect(() => {
+    if (!totalUnits) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [totalUnits]);
   const totalOutstanding = lines.reduce((s, l) => s + l.outstanding, 0);
 
   /** Every serial captured in this session, across all products. */
@@ -355,6 +366,17 @@ export default function ReceivePurchaseOrderPage() {
     );
   }
 
+  if (['RECEIVED', 'CLOSED', 'CANCELLED'].includes(po.status)) {
+    return (
+      <div className="space-y-4">
+        <p className="rounded-md border p-4 text-sm">{t('receive.closedOrder', { status: t(`status.${po.status}`) })}</p>
+        <Button variant="outline" onClick={() => router.push('/purchase-orders')}>
+          <ArrowLeft className="h-4 w-4 rtl:rotate-180" /> {t('common.back')}
+        </Button>
+      </div>
+    );
+  }
+
   /* ---------- Scanner: one product, full screen ---------- */
   if (active) {
     const done = active.serials.length;
@@ -506,7 +528,7 @@ export default function ReceivePurchaseOrderPage() {
   return (
     <div className="pb-28">
       <div className="mb-4 flex items-start gap-3">
-        <Button variant="ghost" size="icon" className="h-10 w-10 shrink-0" onClick={() => router.push('/purchase-orders')}>
+        <Button variant="ghost" size="icon" className="h-10 w-10 shrink-0" aria-label={t('common.back')} onClick={() => (!totalUnits || window.confirm(t('receive.leaveConfirm'))) && router.push('/purchase-orders')}>
           <ArrowLeft className="h-5 w-5 rtl:rotate-180" />
         </Button>
         <div className="min-w-0">

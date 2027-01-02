@@ -41,7 +41,9 @@
     "purchaseReturns": "Supplier Returns",
     "productBuyers": "Who Bought What",
     "productHistory": "Product History",
-    "dayClose": "Day close"
+    "dayClose": "Day close",
+    "warehouseScan": "Scan pickup",
+    "warehouseClaim": "Pickup by code"
   },
   "subtitles": {
     "dashboard": "Business overview — sales, stock and cash at a glance.",
@@ -276,7 +278,15 @@
     "waNoNumber": "No phone with a country code on file — pick the contact in WhatsApp",
     "warehouse": "Warehouse",
     "yes": "Yes",
-    "type": "Type"
+    "type": "Type",
+    "menu": "Menu",
+    "inStockCount": "In stock: {count}",
+    "dueAmount": "Due: {amount}",
+    "settled": "Settled",
+    "previousPage": "Previous page",
+    "nextPage": "Next page",
+    "eg": "e.g. {value}",
+    "expand": "Show or hide"
   },
   "dashboard": {
     "title": "Dashboard",
@@ -458,7 +468,8 @@
     "variants": "Variants",
     "manageVariants": "Manage Variants",
     "bulkPricesBad": "Fix the highlighted lines. Prices must be zero or more, like 1200 or 12.50.",
-    "removeVariantConfirm": "Remove this variant from the product?"
+    "removeVariantConfirm": "Remove this variant from the product?",
+    "imageUrlHint": "Paste an image link, or upload below"
   },
   "clients": {
     "creditHistory": "Store credit history",
@@ -792,7 +803,8 @@
     "thisRefund": "This refund",
     "refunded": "Refunded",
     "netAfterRefunds": "Net after refunds",
-    "orderBefore": "Order before refund"
+    "orderBefore": "Order before refund",
+    "rejectConfirm": "Reject refund {number}? It cannot be approved afterwards."
   },
   "warranty": {
     "title": "Warranty",
@@ -808,7 +820,8 @@
     "warrantyEnd": "Warranty end",
     "openedAt": "Opened",
     "unitDetails": "Warranty details",
-    "performanceEnd": "Performance warranty end"
+    "performanceEnd": "Performance warranty end",
+    "expiredWarning": "Claim saved. The warranty on this serial has expired."
   },
   "serviceJobs": {
     "title": "Service Jobs",
@@ -843,7 +856,8 @@
     "daysOverdue": "Days overdue",
     "sold90": "Sold (90d)",
     "daysOfStock": "Days of stock",
-    "suggestedOrder": "Suggested order"
+    "suggestedOrder": "Suggested order",
+    "currentBucket": "Not due yet"
   },
   "settings": {
     "title": "Settings",
@@ -958,7 +972,15 @@
     "attrUnit": "Unit",
     "attrOptions": "Options (comma-separated)",
     "required": "Required",
-    "description": "Description"
+    "description": "Description",
+    "attrTypes": {
+      "TEXT": "Text",
+      "NUMBER": "Number",
+      "BOOLEAN": "Yes / no",
+      "DATE": "Date",
+      "SELECT": "List"
+    },
+    "deleteAttrConfirm": "Delete the attribute \"{name}\"?"
   },
   "installations": {
     "title": "Installations",
@@ -1116,7 +1138,8 @@
     "summary": "Summary",
     "byCategory": "By category",
     "monthlyTrend": "Monthly trend",
-    "total": "Total expenses"
+    "total": "Total expenses",
+    "totalYear": "Total, last 12 months"
   },
   "maintenance": {
     "contracts": "Maintenance contracts",
@@ -1324,7 +1347,8 @@
     "sectionPay": "Pay",
     "hiredOn": "Hired on",
     "notFound": "Worker not found",
-    "backToWorkers": "Back to workers"
+    "backToWorkers": "Back to workers",
+    "unapplied": "{amount} of deductions not applied"
   },
   "scan": {
     "title": "Scan collection QR",
@@ -1414,11 +1438,12 @@
     "openOrder": "Open order",
     "purchased": "Purchased",
     "totalSold": "Total sold",
-    "buyers": "Buyers"
+    "buyers": "Buyers",
+    "refunded": "{count} refunded"
   },
   "backup": {
     "csvExport": "Export all tables as CSV",
-    "csvHint": "A .zip with one CSV per table, for opening in Excel. Not restorable — use the backup above for that.",
+    "csvHint": "A .zip with one CSV per table, for opening in Excel. To restore, prefer the backup above.",
     "csvDaily": "Download a CSV copy automatically once a day",
     "csvDownloaded": "Daily CSV backup downloaded"
   },
@@ -1561,7 +1586,9 @@
     "alreadyReceived": "This delivery was already recorded, so nothing was added again",
     "torch": "Flashlight",
     "torchFailed": "This device would not turn the flashlight on",
-    "fromLabel": "from {label}"
+    "fromLabel": "from {label}",
+    "closedOrder": "This order is {status}, so nothing more can be received on it.",
+    "leaveConfirm": "Leave without receiving? The scanned serials will be lost."
   },
   "scanOrder": {
     "scanBarPlaceholder": "Scan a serial to add it to its line",
@@ -1913,5 +1940,79 @@
     "error": "Could not check for updates. Check your internet connection and try again.",
     "off": "Updates are turned off on this computer.",
     "safe": "Your data stays on this computer and is backed up before an update changes it."
+  },
+  "auditNames": {
+    "APPROVE": "Approved",
+    "ARCHIVE": "Archived",
+    "ASSIGN_SERIALS": "Serials assigned",
+    "BACKUP": "Backup",
+    "BULK_PRICE_UPDATE": "Bulk price update",
+    "CANCEL": "Cancelled",
+    "CLAIM": "Goods picked up",
+    "COMPLETE": "Completed",
+    "CONFIRM": "Confirmed",
+    "CONVERT_TO_ORDER": "Converted to order",
+    "CREATE": "Created",
+    "CREATE_TENANT_ADMIN_FAILED": "Store admin creation failed",
+    "DELETE": "Deleted",
+    "DELETE_ATTENDANCE": "Attendance deleted",
+    "DELETE_VARIANT": "Variant deleted",
+    "DELIVER": "Delivered",
+    "GENERATE_VARIANTS": "Variants created",
+    "IMPORT": "Imported",
+    "LOGIN": "Signed in",
+    "LOG_ATTENDANCE": "Attendance logged",
+    "PAY": "Paid",
+    "PURGE": "Deleted permanently",
+    "RECEIVE": "Goods received",
+    "REISSUE_INVOICE": "Invoice reissued",
+    "REJECT": "Rejected",
+    "RESEND_INVITE": "Invitation resent",
+    "RESET_PASSWORD": "Password reset",
+    "RESTORE": "Restored",
+    "RETURN": "Returned",
+    "SCHEDULER": "Scheduled task",
+    "SET_SCHEDULE": "Instalments set",
+    "SET_SUPPLIER_PRICE": "Supplier price set",
+    "STATUS_CHANGE": "Status changed",
+    "STOCK_ADJUSTMENT": "Stock adjusted",
+    "STOCK_TRANSFER": "Stock transferred",
+    "STOCK_WRITE_OFF": "Stock written off",
+    "SUSPEND": "Suspended",
+    "UNIT_STATUS": "Serial status changed",
+    "UPDATE": "Updated",
+    "UPDATE_ATTRIBUTES": "Attributes updated",
+    "UPDATE_PROFILE": "Profile updated",
+    "UPSERT": "Saved",
+    "VISIT": "Visit",
+    "Attachment": "Attachment",
+    "AttributeDefinition": "Attribute",
+    "BackupSchedule": "Backup schedule",
+    "CashMovement": "Cash movement",
+    "Category": "Category",
+    "Client": "Client",
+    "Expense": "Expense",
+    "Invoice": "Invoice",
+    "NumberSequence": "Numbering",
+    "Payment": "Payment",
+    "Product": "Product",
+    "ProductUnit": "Serial number",
+    "Profile": "Account",
+    "PurchaseOrder": "Purchase order",
+    "Quotation": "Quotation",
+    "Refund": "Refund",
+    "SalesOrder": "Sales order",
+    "ServiceJob": "Service job",
+    "Setting": "Setting",
+    "SubCategory": "Sub-category",
+    "Supplier": "Supplier",
+    "SupplierProduct": "Supplier product",
+    "SupplierReturn": "Supplier return",
+    "System": "System",
+    "Tenant": "Store",
+    "User": "User",
+    "Warehouse": "Warehouse",
+    "WarrantyClaim": "Warranty claim",
+    "Worker": "Worker"
   }
 }

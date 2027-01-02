@@ -254,9 +254,9 @@ export default function LoginPage() {
                 />
                 <button
                   type="button"
-                  tabIndex={-1}
                   className="absolute end-2.5 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground"
                   title={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
+                  aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
                   onClick={() => setShowPassword((v) => !v)}
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}

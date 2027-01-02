@@ -32,13 +32,14 @@ export default function WarrantyPage() {
   const [saving, once] = useSingleFlight();
   const save = () => once(async () => {
     try {
-      await api.post('/warranty/claims', {
+      const { data } = await api.post('/warranty/claims', {
         serialNumber: form.serialNumber || undefined,
         clientId: form.client?.id,
         productId: form.product?.id,
         issue: form.issue,
       });
-      toast.success(t('common.saved'));
+      if (data?.underWarranty === false) toast.warning(t('warranty.expiredWarning'));
+      else toast.success(t('common.saved'));
       setOpen(false);
       setRefreshKey((k) => k + 1);
     } catch (e) {

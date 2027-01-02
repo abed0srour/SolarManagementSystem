@@ -1,4 +1,5 @@
 'use client';
+import { serverText } from '../lib/server-text';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -70,12 +71,14 @@ export default function AccountSettings({ onProfileSaved }: { onProfileSaved?: (
   useEffect(() => {
     supabaseBrowser()
       .auth.getUser()
-      .then(({ data }) => {
+      .then(async ({ data }) => {
         const user = data.user;
         if (!user) return;
+        // An admin's rename is on the profile; the sign-in record keeps the old name.
+        const profile = await api.get('/auth/profile').then((r) => r.data).catch(() => null);
         setEmail(user.email ?? '');
-        setFullName((user.user_metadata?.full_name as string) ?? '');
-        setPhone((user.user_metadata?.phone as string) ?? '');
+        setFullName(profile?.fullName ?? (user.user_metadata?.full_name as string) ?? '');
+        setPhone(profile?.phone ?? (user.user_metadata?.phone as string) ?? '');
         setLoaded(true);
       });
   }, []);
@@ -142,7 +145,7 @@ export default function AccountSettings({ onProfileSaved }: { onProfileSaved?: (
         router.replace('/login');
       }, 2000);
     } catch (err: any) {
-      setPasswordNotice({ tone: 'error', text: err?.message ?? errMsg(err) });
+      setPasswordNotice({ tone: 'error', text: err?.message ? serverText(err.message) : errMsg(err) });
     } finally {
       setSavingPassword(false);
     }
@@ -182,7 +185,7 @@ export default function AccountSettings({ onProfileSaved }: { onProfileSaved?: (
       setNewEmail('');
       setEmailPassword('');
     } catch (err: any) {
-      setEmailNotice({ tone: 'error', text: err?.message ?? errMsg(err) });
+      setEmailNotice({ tone: 'error', text: err?.message ? serverText(err.message) : errMsg(err) });
     } finally {
       setSavingEmail(false);
     }
@@ -252,9 +255,9 @@ export default function AccountSettings({ onProfileSaved }: { onProfileSaved?: (
                 />
                 <button
                   type="button"
-                  tabIndex={-1}
                   className="absolute end-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                   onClick={() => setShowPasswords((v) => !v)}
+                  aria-label={showPasswords ? t('auth.hidePassword') : t('auth.showPassword')}
                 >
                   {showPasswords ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>

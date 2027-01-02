@@ -21,6 +21,8 @@ import { Badge } from '../../components/ui/badge';
 import { Skeleton } from '../../components/ui/skeleton';
 import DailyCsvBackup from '../../components/daily-csv-backup';
 import { mayOpen } from '../../lib/permissions';
+import { serverText } from '../../lib/server-text';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
 import type { SessionClaims } from '../../lib/claims';
 import SessionGuard from '../../components/session-guard';
 import SyncBadge from '../../components/sync-badge';
@@ -52,6 +54,8 @@ const NAV: { group: string; items: { key: string; href: string; icon: React.Elem
       { key: 'clients', href: '/clients', icon: Users },
       { key: 'quotations', href: '/quotations', icon: FileText },
       { key: 'salesOrders', href: '/sales-orders', icon: ShoppingCart },
+      { key: 'warehouseScan', href: '/warehouse/scan', icon: QrCode },
+      { key: 'warehouseClaim', href: '/warehouse/claim', icon: PackageCheck },
       { key: 'invoices', href: '/invoices', icon: Receipt },
       { key: 'payments', href: '/payments', icon: DollarSign },
       { key: 'dayClose', href: '/day-close', icon: Calculator },
@@ -288,7 +292,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               <div
                 className={cn(
                   'space-y-0.5 overflow-hidden transition-all duration-200',
-                  isCollapsed ? 'max-h-0 opacity-0 pointer-events-none' : 'max-h-96 opacity-100 mt-0.5'
+                  isCollapsed ? 'invisible max-h-0 opacity-0 pointer-events-none' : 'max-h-96 opacity-100 mt-0.5'
                 )}
               >
                 {section.items.map((item) => {
@@ -329,22 +333,24 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       {/* Desktop sidebar */}
       <aside className="no-print fixed inset-y-0 start-0 z-30 hidden w-60 md:block">{sidebar}</aside>
       {/* Mobile drawer */}
-      {mobileOpen && (
-        <div className="no-print fixed inset-0 z-40 md:hidden">
-          <div className="absolute inset-0 bg-black/50" onClick={() => setMobileOpen(false)} />
-          <aside className="absolute inset-y-0 start-0 w-64 bg-card shadow-xl">
-            <button className="absolute end-2 top-3 z-10 rounded-md p-1.5 hover:bg-accent" onClick={() => setMobileOpen(false)}>
+      {/* A dialog, so Escape closes it and Tab stays inside. */}
+      <DialogPrimitive.Root open={mobileOpen} onOpenChange={setMobileOpen}>
+        <DialogPrimitive.Portal>
+          <DialogPrimitive.Overlay className="no-print fixed inset-0 z-40 bg-black/50 md:hidden" />
+          <DialogPrimitive.Content aria-describedby={undefined} className="no-print fixed inset-y-0 start-0 z-40 w-64 bg-card shadow-xl md:hidden">
+            <DialogPrimitive.Title className="sr-only">{t('common.menu')}</DialogPrimitive.Title>
+            <DialogPrimitive.Close aria-label={t('common.close')} className="absolute end-2 top-3 z-10 rounded-md p-1.5 hover:bg-accent">
               <X className="h-4 w-4" />
-            </button>
+            </DialogPrimitive.Close>
             {sidebar}
-          </aside>
-        </div>
-      )}
+          </DialogPrimitive.Content>
+        </DialogPrimitive.Portal>
+      </DialogPrimitive.Root>
 
       <div className="flex min-w-0 flex-1 flex-col md:ms-60">
         {/* Navbar */}
         <header className="no-print sticky top-0 z-20 flex h-14 items-center gap-2 border-b bg-background/95 px-4 backdrop-blur">
-          <Button variant="ghost" size="icon" className="shrink-0 md:hidden" onClick={() => setMobileOpen(true)}>
+          <Button variant="ghost" size="icon" className="shrink-0 md:hidden" aria-label={t('common.menu')} onClick={() => setMobileOpen(true)}>
             <Menu />
           </Button>
           {/* Breadcrumbs */}
@@ -399,7 +405,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           {/* Notifications */}
           <DropdownMenu open={notifOpen} onOpenChange={setNotifOpen}>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="shrink-0 relative">
+              <Button variant="ghost" size="icon" className="shrink-0 relative" aria-label={t('ui.notifications')}>
                 <Bell />
                 {unread > 0 && (
                   <span className="absolute -end-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground">
@@ -433,7 +439,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                       className="group flex items-start justify-between gap-2.5 p-3 transition-colors hover:bg-muted/40"
                     >
                       <div className="flex-1 min-w-0">
-                        <span className="text-xs leading-relaxed text-foreground break-words block">{n.message}</span>
+                        <span className="text-xs leading-relaxed text-foreground break-words block">{serverText(n.message)}</span>
                       </div>
                       <div className="flex items-center gap-1 opacity-70 group-hover:opacity-100 shrink-0">
                         <button
@@ -524,7 +530,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           {/* User menu */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" className="gap-2 px-2">
+              <Button variant="ghost" className="gap-2 px-2" aria-label={userName || t('auth.profile')}>
                 <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary/10 text-primary">
                   <User className="h-4 w-4" />
                 </span>

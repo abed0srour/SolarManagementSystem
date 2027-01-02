@@ -672,8 +672,9 @@ function TablePagination({
           className="h-7 px-2 text-xs"
           disabled={page <= 1}
           onClick={() => onPageChange(page - 1)}
+          aria-label={t('common.previousPage')}
         >
-          <ChevronLeft className="h-3.5 w-3.5" />
+          <ChevronLeft className="h-3.5 w-3.5 rtl:rotate-180" />
         </Button>
         <span className="px-2 font-medium">
           {page} / {totalPages}
@@ -684,8 +685,9 @@ function TablePagination({
           className="h-7 px-2 text-xs"
           disabled={page >= totalPages}
           onClick={() => onPageChange(page + 1)}
+          aria-label={t('common.nextPage')}
         >
-          <ChevronRight className="h-3.5 w-3.5" />
+          <ChevronRight className="h-3.5 w-3.5 rtl:rotate-180" />
         </Button>
       </div>
     </div>
@@ -963,11 +965,15 @@ export default function DashboardPage() {
               setAnchor(a);
               setProductsPage(1);
               setClientsPage(1);
+              setTransactionsPage(1);
+              setTrendPage(1);
             }}
             onCustomChange={(range) => {
               setCustom(range);
               setProductsPage(1);
               setClientsPage(1);
+              setTransactionsPage(1);
+              setTrendPage(1);
             }}
           />
 
