@@ -1,4 +1,9 @@
 {
+  "This return has been cancelled or deleted": "أُلغي هذا المرتجع أو حُذف",
+  "This return was typed in by hand, so delete it instead": "أُدخل هذا المرتجع يدويًا، فاحذفه بدلًا من إلغائه",
+  "A replaced or closed return cannot be cancelled. Change its status first.": "لا يمكن إلغاء مرتجع مستبدَل أو مغلق. غيّر حالته أولًا.",
+  "Some serial numbers on this return have changed since, so it cannot be cancelled": "تغيّرت بعض الأرقام التسلسلية في هذا المرتجع منذ تسجيله، فلا يمكن إلغاؤه",
+  "A cancelled return cannot be restored. Make the return again.": "لا يمكن استعادة مرتجع ملغى. سجّل المرتجع من جديد.",
   "This computer holds another store's data. Sign in with that store's account to sync": "يحتوي هذا الكمبيوتر على بيانات متجر آخر. سجّل الدخول بحساب ذلك المتجر للمزامنة",
   "Later changes depend on this one. Refresh and confirm again": "هناك تغييرات لاحقة تعتمد على هذا التغيير. حدّث الصفحة وأكّد مرة أخرى",
   "This order was changed by someone else. Reload it.": "عدّل شخص آخر هذا الطلب. أعد تحميل الصفحة.",

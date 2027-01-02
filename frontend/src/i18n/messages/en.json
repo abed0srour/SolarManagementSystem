@@ -1406,6 +1406,10 @@
     "difference": "Difference"
   },
   "purchaseReturns": {
+    "cancelReturn": "Cancel return",
+    "cancelReason": "Reason for cancelling",
+    "cancellationReason": "Cancellation reason: {reason}",
+    "cancelEffect": "The goods go back into stock, the purchase order is updated, and any cash refund from the supplier is removed.",
     "title": "Supplier Returns",
     "newReturn": "Return to supplier",
     "returnToSupplier": "Return to supplier",

@@ -28,6 +28,17 @@ interface CreateReturnDto {
 const sentBack = (lines: ReturnLine[]) => JSON.stringify(lines.map((l) => `${l.productId}x${l.quantity}`).sort());
 
 /**
+ * A cancelled return is taken off the list and keeps its reason at the end of the notes. The marker also tells it
+ * from a return deleted before deleting was refused, which was never reversed.
+ */
+const CANCELLED_MARK = 'Return cancelled: ';
+const isCancelled = (ret: { deletedAt: Date | null; notes: string | null }) =>
+  !!ret.deletedAt && !!ret.notes?.includes(CANCELLED_MARK);
+
+/** The note on the supplier's money coming back, which is also how cancelling finds that payment. */
+const refundNote = (returnNumber: string, orderNumber: string) => `Refund from supplier on ${returnNumber} (${orderNumber})`;
+
+/**
  * Returning goods to the supplier — the mirror image of a goods receipt.
  * Stock leaves the warehouse, the serial units are retired, and the money we
  * paid comes back either as a real payment or as a credit note against the PO.
@@ -49,10 +60,13 @@ export class PurchaseReturnsService {
     page?: number;
     pageSize?: number;
   }) {
-    const where: Prisma.SupplierReturnWhereInput = { deletedAt: null };
+    const where: Prisma.SupplierReturnWhereInput =
+      query.status === 'CANCELLED'
+        ? { deletedAt: { not: null }, notes: { contains: CANCELLED_MARK } }
+        : { deletedAt: null };
     if (query.supplierId) where.supplierId = query.supplierId;
     if (query.purchaseOrderId) where.purchaseOrderId = query.purchaseOrderId;
-    if (query.status) where.status = query.status as any;
+    if (query.status && query.status !== 'CANCELLED') where.status = query.status as any;
     if (query.search) {
       where.OR = [
         { number: { contains: query.search, mode: 'insensitive' } },
@@ -78,7 +92,12 @@ export class PurchaseReturnsService {
         skip: (page - 1) * pageSize,
         take: pageSize,
       })
-      .then(async (items) => ({ items, total: await totalPromise, page, pageSize }));
+      .then(async (rows) => ({
+        items: rows.map((r) => ({ ...r, cancelled: isCancelled(r) })),
+        total: await totalPromise,
+        page,
+        pageSize,
+      }));
   }
 
   async findOne(id: string) {
@@ -100,7 +119,11 @@ export class PurchaseReturnsService {
       select: { id: true, sku: true, name: true },
     });
     const byId = new Map(products.map((p) => [p.id, p]));
-    return { ...ret, items: lines.map((l) => ({ ...l, product: byId.get(l.productId) ?? null })) };
+    return {
+      ...ret,
+      cancelled: isCancelled(ret),
+      items: lines.map((l) => ({ ...l, product: byId.get(l.productId) ?? null })),
+    };
   }
 
   /**
@@ -343,7 +366,7 @@ export class PurchaseReturnsService {
           exchangeRate: po.exchangeRate,
           paymentDate: dto.refundDate ? new Date(dto.refundDate) : new Date(),
           reference: dto.creditNoteRef,
-          notes: `Refund from supplier on ${number} (${po.number})`,
+          notes: refundNote(number, po.number),
           createdById: userId,
         },
       });
@@ -366,12 +389,111 @@ export class PurchaseReturnsService {
   async setStatus(userId: string, id: string, data: { status: string; creditNoteRef?: string; notes?: string }) {
     const existing = await this.prisma.supplierReturn.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Supplier return not found');
-    const ret = await this.prisma.supplierReturn.update({
-      where: { id },
+    // Checked in the write itself, so a cancel running at the same time cannot be written over.
+    const changed = await this.prisma.supplierReturn.updateMany({
+      where: { id, deletedAt: null },
       data: { status: data.status as any, creditNoteRef: data.creditNoteRef, notes: data.notes },
     });
+    if (!changed.count) throw new BadRequestException('This return has been cancelled or deleted');
+    const ret = (await this.prisma.supplierReturn.findUnique({ where: { id } }))!;
     await this.audit.log(userId, 'STATUS_CHANGE', 'SupplierReturn', id, { number: ret.number, status: data.status });
     return ret;
+  }
+
+  /**
+   * Undo a return made from a purchase order: the goods come back into stock, the order is owed again, and
+   * money the supplier handed back is taken off the books. Everything or nothing.
+   */
+  async cancel(userId: string, id: string, reason?: string, mayTakeCash = true) {
+    const log = await this.prisma.$transaction((tx) => this.cancelIn(tx, userId, id, reason, mayTakeCash), {
+      timeout: 20_000,
+    });
+    await this.audit.log(userId, 'CANCEL', 'SupplierReturn', id, log);
+    return this.findOne(id);
+  }
+
+  private async cancelIn(tx: Prisma.TransactionClient, userId: string, id: string, reason: string | undefined, mayTakeCash: boolean) {
+    const found = await tx.supplierReturn.findUnique({ where: { id } });
+    if (!found) throw new NotFoundException('Supplier return not found');
+    if (!found.purchaseOrderId) {
+      throw new BadRequestException('This return was typed in by hand, so delete it instead');
+    }
+    // The same lock creating a return takes, then read again: another request may have got there first.
+    await tx.purchaseOrder.updateMany({ where: { id: found.purchaseOrderId }, data: { total: { increment: 0 } } });
+    const ret = (await tx.supplierReturn.findUnique({ where: { id } }))!;
+    if (ret.deletedAt) throw new BadRequestException('This return has been cancelled or deleted');
+    if (ret.status === 'REPLACED' || ret.status === 'CLOSED') {
+      throw new BadRequestException('A replaced or closed return cannot be cancelled. Change its status first.');
+    }
+    const po = (await tx.purchaseOrder.findUnique({ where: { id: ret.purchaseOrderId! }, include: { items: true } }))!;
+    const lines = (ret.items as unknown as ReturnLine[]) ?? [];
+
+    const payment = await tx.payment.findFirst({
+      where: { purchaseOrderId: po.id, direction: 'INCOMING', notes: refundNote(ret.number, po.number), deletedAt: null },
+    });
+    if (payment && !mayTakeCash) throw new ForbiddenException('Your role does not allow this (finance.write)');
+
+    const why = `${ret.notes ?? ''}\n${CANCELLED_MARK}${reason ?? ''}`.trim();
+    await tx.supplierReturn.update({ where: { id }, data: { deletedAt: new Date(), notes: why } });
+
+    // Exactly what left stock goes back, into the warehouse it left from.
+    const movements = await tx.stockMovement.findMany({ where: { refType: 'SupplierReturn', refId: id, type: 'RETURN_OUT' } });
+    for (const m of movements) {
+      await this.stock.adjustStock(tx, {
+        productId: m.productId,
+        warehouseId: m.warehouseId,
+        delta: Number(m.quantity),
+        type: 'RETURN_IN',
+        userId,
+        reason: `Cancelled return ${ret.number} (${po.number})`,
+        refType: 'SupplierReturn',
+        refId: id,
+      });
+    }
+
+    const serials = lines.flatMap((l) => l.serialNumbers ?? []);
+    if (serials.length) {
+      // A unit received again and sent back by a later return belongs to that one now.
+      const later = await tx.supplierReturn.findMany({
+        where: { purchaseOrderId: po.id, deletedAt: null, createdAt: { gt: ret.createdAt } },
+        select: { items: true },
+      });
+      const takenSince = new Set(later.flatMap((r) => (r.items as unknown as ReturnLine[]).flatMap((l) => l.serialNumbers ?? [])));
+      const restored = await tx.productUnit.updateMany({
+        where: {
+          serialNumber: { in: serials.filter((s) => !takenSince.has(s)) },
+          purchaseOrderId: po.id,
+          status: 'RETURNED_TO_SUPPLIER',
+        },
+        data: { status: 'IN_STOCK', warehouseId: ret.warehouseId ?? po.warehouseId },
+      });
+      if (restored.count !== serials.length) {
+        throw new BadRequestException('Some serial numbers on this return have changed since, so it cannot be cancelled');
+      }
+    }
+
+    for (const line of lines) {
+      const item = po.items.find((i) => i.productId === line.productId);
+      if (!item) continue;
+      await tx.purchaseOrderItem.update({ where: { id: item.id }, data: { returnedQty: { decrement: line.quantity } } });
+    }
+
+    // A refund already deleted on the Payments page was reversed then, so only a live one is reversed here.
+    let cashReversed = 0;
+    if (payment) {
+      const removed = await tx.payment.updateMany({ where: { id: payment.id, deletedAt: null }, data: { deletedAt: new Date() } });
+      if (removed.count) cashReversed = Number(payment.amount);
+    }
+
+    await tx.purchaseOrder.update({
+      where: { id: po.id },
+      data: {
+        returnedAmount: { decrement: Number(ret.totalAmount) },
+        ...(cashReversed ? { paidAmount: { increment: cashReversed } } : {}),
+      },
+    });
+
+    return { number: ret.number, purchaseOrder: po.number, totalAmount: Number(ret.totalAmount), cashReversed, reason };
   }
 
   /**
@@ -397,6 +519,8 @@ export class PurchaseReturnsService {
   async restore(userId: string, id: string) {
     const ret = await this.prisma.supplierReturn.findUnique({ where: { id } });
     if (!ret) throw new NotFoundException('Supplier return not found');
+    // Restoring only puts it back on the list, which would leave the goods in stock.
+    if (isCancelled(ret)) throw new BadRequestException('A cancelled return cannot be restored. Make the return again.');
     await this.prisma.supplierReturn.update({
       where: { id },
       data: { deletedAt: null },

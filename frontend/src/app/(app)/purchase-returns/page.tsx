@@ -12,8 +12,20 @@ import Field from '../../../components/form-field';
 import { Button } from '../../../components/ui/button';
 import { Input } from '../../../components/ui/input';
 import { Select } from '../../../components/ui/select';
+import { Textarea } from '../../../components/ui/textarea';
+import { invalidateCache } from '../../../lib/cache';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../../components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../../components/ui/dialog';
+
+// The server keeps the reason at the end of the notes, after this marker.
+const CANCELLED_MARK = 'Return cancelled: ';
+
+function splitNotes(ret: any): { notes: string; reason: string } {
+  const all: string = ret.notes ?? '';
+  const at = ret.cancelled ? all.lastIndexOf(CANCELLED_MARK.trim()) : -1;
+  if (at < 0) return { notes: all, reason: '' };
+  return { notes: all.slice(0, at).trim(), reason: all.slice(at + CANCELLED_MARK.trim().length).trim() };
+}
 
 export default function PurchaseReturnsPage() {
   const t = useTranslations();
@@ -21,6 +33,8 @@ export default function PurchaseReturnsPage() {
   const [statusFilter, setStatusFilter] = useState('');
   const [detail, setDetail] = useState<any>(null);
   const [form, setForm] = useState<any>({});
+  const [cancelFor, setCancelFor] = useState<any>(null);
+  const [cancelReason, setCancelReason] = useState('');
 
   const openDetail = async (row: any) => {
     try {
@@ -46,6 +60,20 @@ export default function PurchaseReturnsPage() {
     }
   };
 
+  // The window stays open when this fails, so the typed reason is not lost.
+  const cancelReturn = async () => {
+    try {
+      await api.post(`/purchase-returns/${cancelFor.id}/cancel`, { reason: cancelReason.trim() });
+      invalidateCache('inventory', 'purchase-orders', 'purchase-returns', 'payments');
+      toast.success(t('common.saved'));
+      setCancelFor(null);
+      setDetail(null);
+      setRefreshKey((k) => k + 1);
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
+  };
+
   return (
     <div className="space-y-4">
       <PageHeader icon={PageIcon} title={t('purchaseReturns.title')} subtitle={t('subtitles.purchaseReturns')} />
@@ -57,7 +85,7 @@ export default function PurchaseReturnsPage() {
         filters={
           <Select className="w-44" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
             <option value="">{t('common.all')}</option>
-            {['PENDING', 'SENT', 'CREDITED', 'REPLACED', 'CLOSED'].map((s) => (
+            {['PENDING', 'SENT', 'CREDITED', 'REPLACED', 'CLOSED', 'CANCELLED'].map((s) => (
               <option key={s} value={s}>
                 {t(`status.${s}`)}
               </option>
@@ -104,7 +132,7 @@ export default function PurchaseReturnsPage() {
             className: 'w-32',
             render: (r) => t(`purchaseReturns.${r.refundMethod}`),
           },
-          { key: 'status', label: t('common.status'), className: 'w-28', render: (r) => <StatusChip status={r.status} /> },
+          { key: 'status', label: t('common.status'), className: 'w-28', render: (r) => <StatusChip status={r.cancelled ? 'CANCELLED' : r.status} /> },
         ]}
       />
 
@@ -162,9 +190,16 @@ export default function PurchaseReturnsPage() {
                 </TableBody>
               </Table>
 
-              {detail.notes && <p className="whitespace-pre-wrap text-sm text-muted-foreground">{detail.notes}</p>}
+              {splitNotes(detail).notes && (
+                <p className="whitespace-pre-wrap text-sm text-muted-foreground">{splitNotes(detail).notes}</p>
+              )}
+              {detail.cancelled && (
+                <p className="whitespace-pre-wrap text-sm text-destructive">
+                  {t('purchaseReturns.cancellationReason', { reason: splitNotes(detail).reason || '—' })}
+                </p>
+              )}
 
-              <div className="grid gap-3 sm:grid-cols-2">
+              {!detail.cancelled && <div className="grid gap-3 sm:grid-cols-2">
                 <Field label={t('common.status')}>
                   <Select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
                     {['PENDING', 'SENT', 'CREDITED', 'REPLACED', 'CLOSED'].map((s) => (
@@ -180,14 +215,49 @@ export default function PurchaseReturnsPage() {
                     onChange={(e) => setForm({ ...form, creditNoteRef: e.target.value })}
                   />
                 </Field>
-              </div>
+              </div>}
             </div>
           )}
           <DialogFooter>
+            {detail && !detail.cancelled && detail.purchaseOrder && (
+              <Button
+                variant="destructive"
+                className="sm:me-auto"
+                onClick={() => {
+                  setCancelReason('');
+                  setCancelFor(detail);
+                }}
+              >
+                {t('purchaseReturns.cancelReturn')}
+              </Button>
+            )}
             <Button variant="outline" onClick={() => setDetail(null)}>
-              {t('common.cancel')}
+              {t('common.close')}
             </Button>
-            <Button onClick={saveStatus}>{t('common.save')}</Button>
+            {!detail?.cancelled && <Button onClick={saveStatus}>{t('common.save')}</Button>}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Cancel return */}
+      <Dialog open={!!cancelFor} onOpenChange={(v) => !v && setCancelFor(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {t('purchaseReturns.cancelReturn')} — {cancelFor?.number}
+            </DialogTitle>
+            <DialogDescription>{t('purchaseReturns.cancelEffect')}</DialogDescription>
+          </DialogHeader>
+          <Field label={t('purchaseReturns.cancelReason')}>
+            <Textarea autoFocus rows={3} maxLength={500} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} />
+          </Field>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCancelFor(null)}>
+              {t('common.close')}
+            </Button>
+            <Button variant="destructive" onClick={cancelReturn} disabled={!cancelReason.trim()}>
+              {t('purchaseReturns.cancelReturn')}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

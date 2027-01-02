@@ -170,4 +170,65 @@ run('deleting refunds and purchase returns', () => {
         deletedAt: expect.any(Date),
       });
     }), 60_000);
+
+  /** Four of the product bought and paid for, received into w1. */
+  const buy = async (id: string, paid: number) => {
+    await prisma.purchaseOrder.create({
+      data: {
+        id, number: id, supplierId: 'dr-supplier', warehouseId: 'w1',
+        status: 'RECEIVED', subtotal: 40, total: 40, paidAmount: paid, createdById: 'u1',
+        items: { create: { productId: 'dr-product', quantity: 4, receivedQty: 4, unitCost: 10, lineTotal: 40 } },
+      },
+    });
+  };
+  const stockNow = async () =>
+    (await prisma.stockLevel.findFirst({ where: { productId: 'dr-product', warehouseId: 'w1' } }))!.quantity;
+  const orderNow = async (id: string) => {
+    const po = (await prisma.purchaseOrder.findUnique({ where: { id }, include: { items: true } }))!;
+    return { returned: Number(po.returnedAmount), paid: Number(po.paidAmount), returnedQty: po.items[0].returnedQty };
+  };
+  const sendBack = async (purchaseOrderId: string) => {
+    for (const entity of ['SUPPLIER_RETURN', 'PAYMENT']) {
+      await prisma.numberSequence.upsert({
+        where: { tenantId_entity: { tenantId: TENANT, entity } },
+        create: { entity, prefix: entity.slice(0, 3), nextNumber: 1 },
+        update: {},
+      });
+    }
+    return returns.create('u1', { purchaseOrderId, items: [{ productId: 'dr-product', quantity: 3 }] });
+  };
+
+  it('cancels a return: goods, order and money go back, once', () =>
+    inStore(async () => {
+      await buy('dr-cash', 40);
+      const before = Number(await stockNow());
+      const ret = await sendBack('dr-cash');
+      expect(await orderNow('dr-cash')).toEqual({ returned: 30, paid: 10, returnedQty: 3 });
+
+      await expect(returns.cancel('u1', ret.id, 'Entered by mistake', false)).rejects.toThrow('finance.write');
+      const both = await Promise.allSettled([
+        returns.cancel('u1', ret.id, 'Entered by mistake'),
+        returns.cancel('u1', ret.id, 'Entered by mistake'),
+      ]);
+      expect(both.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+
+      expect(Number(await stockNow())).toBe(before);
+      expect(await orderNow('dr-cash')).toEqual({ returned: 0, paid: 40, returnedQty: 0 });
+      expect(await prisma.payment.count({ where: { purchaseOrderId: 'dr-cash', deletedAt: null } })).toBe(0);
+      await expect(returns.findOne(ret.id)).resolves.toMatchObject({ cancelled: true });
+      await expect(returns.findAll({ status: 'CANCELLED' })).resolves.toMatchObject({ total: 1 });
+      await expect(returns.restore('u1', ret.id)).rejects.toThrow('cannot be restored');
+      await expect(returns.setStatus('u1', ret.id, { status: 'SENT' })).rejects.toThrow('cancelled or deleted');
+    }), 60_000);
+
+  it('cancels a return taken off the bill, but not a closed one', () =>
+    inStore(async () => {
+      await buy('dr-credit', 0);
+      const ret = await sendBack('dr-credit');
+      await returns.setStatus('u1', ret.id, { status: 'CLOSED' });
+      await expect(returns.cancel('u1', ret.id, 'x')).rejects.toThrow('replaced or closed');
+      await returns.setStatus('u1', ret.id, { status: 'CREDITED' });
+      await returns.cancel('u1', ret.id, 'x', false);
+      expect(await orderNow('dr-credit')).toEqual({ returned: 0, paid: 0, returnedQty: 0 });
+    }), 60_000);
 });

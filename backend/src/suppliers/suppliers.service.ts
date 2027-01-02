@@ -671,14 +671,16 @@ export class SuppliersService {
 
   supplierReturns(query: { supplierId?: string }) {
     return this.prisma.supplierReturn.findMany({ relationLoadStrategy: 'join',
-      where: query.supplierId ? { supplierId: query.supplierId } : undefined,
+      where: { deletedAt: null, ...(query.supplierId ? { supplierId: query.supplierId } : {}) },
       include: { supplier: { select: { name: true } } },
       orderBy: { createdAt: 'desc' },
     });
   }
 
   async updateSupplierReturn(userId: string, id: string, data: { status?: any; creditNoteRef?: string; notes?: string }) {
-    const ret = await this.prisma.supplierReturn.update({ where: { id }, data });
+    const changed = await this.prisma.supplierReturn.updateMany({ where: { id, deletedAt: null }, data });
+    if (!changed.count) throw new BadRequestException('This return has been cancelled or deleted');
+    const ret = await this.prisma.supplierReturn.findUnique({ where: { id } });
     await this.audit.log(userId, 'UPDATE', 'SupplierReturn', id, data);
     return ret;
   }

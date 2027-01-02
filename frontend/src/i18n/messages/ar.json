@@ -1406,6 +1406,10 @@
     "difference": "الفرق"
   },
   "purchaseReturns": {
+    "cancelReturn": "إلغاء المرتجع",
+    "cancelReason": "سبب الإلغاء",
+    "cancellationReason": "سبب الإلغاء: {reason}",
+    "cancelEffect": "تعود البضاعة إلى المخزون، ويُحدَّث أمر الشراء، ويُحذف أي مبلغ نقدي أعاده المورّد.",
     "title": "مرتجعات الموردين",
     "newReturn": "إرجاع إلى المورد",
     "returnToSupplier": "إرجاع إلى المورد",

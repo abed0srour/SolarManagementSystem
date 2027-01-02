@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Post, Query } from '@nestjs/common';
-import { Type } from 'class-transformer';
-import { IsArray, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Min, ValidateNested } from 'class-validator';
+import { Type, Transform } from 'class-transformer';
+import { IsArray, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Min, ValidateNested, MaxLength } from 'class-validator';
 import { PurchaseReturnsService } from './purchase-returns.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
 
@@ -72,6 +72,14 @@ class ReturnStatusDto {
   notes?: string;
 }
 
+class CancelReturnDto {
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+}
+
 @Controller('purchase-returns')
 export class PurchaseReturnsController {
   constructor(private service: PurchaseReturnsService) {}
@@ -100,6 +108,11 @@ export class PurchaseReturnsController {
   @Post(':id/status')
   setStatus(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: ReturnStatusDto) {
     return this.service.setStatus(user.id, id, dto);
+  }
+
+  @Post(':id/cancel')
+  cancel(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: CancelReturnDto) {
+    return this.service.cancel(user.id, id, dto.reason, user.permissions.includes('finance.write'));
   }
 
   @Delete(':id')
