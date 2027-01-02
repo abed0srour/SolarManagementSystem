@@ -1,6 +1,6 @@
 'use client';
 import { ReactNode, useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, Search, X } from 'lucide-react';
+import { Check, ChevronDown, Plus, Search, X } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { Input } from './ui/input';
 import { Badge } from './ui/badge';
@@ -32,6 +32,8 @@ interface BaseProps {
   pending?: boolean;
   /** A line under the options, e.g. that the list is cut short. */
   footer?: string;
+  /** An entry under the options for adding what is not there yet. */
+  action?: { label: (query: string) => string; onSelect: (query: string) => void };
 }
 
 interface SingleProps extends BaseProps {
@@ -61,7 +63,7 @@ type Props = SingleProps | MultiProps;
  */
 export default function Combobox(props: Props) {
   const t = useTranslations();
-  const { options, onSearch, onOpen, placeholder, label, className, disabled, required, emptyText = '—', pending = false, footer } = props;
+  const { options, onSearch, onOpen, placeholder, label, className, disabled, required, emptyText = '—', pending = false, footer, action } = props;
   const [input, setInput] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -108,6 +110,16 @@ export default function Combobox(props: Props) {
     }
   };
 
+  // The action sits after the last option, so the arrow keys reach it too.
+  const last = visible.length - (action ? 0 : 1);
+  const runAction = () => {
+    const query = input.trim();
+    // Left focused, the input would reopen the list when a dialog hands focus back.
+    inputRef.current?.blur();
+    closePanel();
+    action?.onSelect(query);
+  };
+
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (!open && (e.key === 'ArrowDown' || e.key === 'Enter')) {
       openPanel();
@@ -116,13 +128,14 @@ export default function Combobox(props: Props) {
     if (!open) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setActive((i) => Math.min(i + 1, visible.length - 1));
+      setActive((i) => Math.min(i + 1, last));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       setActive((i) => Math.max(i - 1, 0));
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      if (!pending && visible[active]) pick(visible[active]);
+      if (action && active === visible.length) runAction();
+      else if (!pending && visible[active]) pick(visible[active]);
     } else if (e.key === 'Backspace' && !input && multiple && props.value.length) {
       props.onChange(props.value.slice(0, -1));
     }
@@ -163,6 +176,26 @@ export default function Combobox(props: Props) {
         );
       })}
       {footer && <div className="border-t px-3 py-2 text-center text-xs text-muted-foreground">{footer}</div>}
+      {action && (
+        <button
+          type="button"
+          role="option"
+          aria-selected={active === visible.length}
+          data-active-option={active === visible.length ? '' : undefined}
+          onMouseDown={(e) => {
+            e.preventDefault();
+            runAction();
+          }}
+          onMouseEnter={() => setActive(visible.length)}
+          className={cn(
+            'flex min-h-11 w-full items-center gap-2 rounded-md px-3 py-2 text-start text-sm font-medium text-primary sm:min-h-0 sm:py-1.5',
+            active === visible.length ? 'bg-accent' : 'hover:bg-accent/60',
+          )}
+        >
+          <Plus className="h-4 w-4 shrink-0" />
+          <span className="min-w-0 flex-1 truncate">{action.label(input.trim())}</span>
+        </button>
+      )}
     </>
   );
 

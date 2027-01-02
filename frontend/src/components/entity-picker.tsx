@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, fmtMoney } from '../lib/api';
 import { useLatest } from '../lib/use-latest';
 import Combobox, { ComboboxOption } from './combobox';
+import QuickClientDialog from './quick-client-dialog';
 import { useTranslations } from 'next-intl';
 
 interface Props {
@@ -15,6 +16,7 @@ interface Props {
   extraParams?: Record<string, any>;
   className?: string;
   required?: boolean;
+  action?: { label: (query: string) => string; onSelect: (query: string) => void };
 }
 
 /**
@@ -24,7 +26,7 @@ interface Props {
  * an id — so the fetched rows are kept alongside the flattened options and
  * mapped back on selection.
  */
-export function EntityPicker({ endpoint, value, onChange, getLabel, getSub, placeholder, extraParams, className, required }: Props) {
+export function EntityPicker({ endpoint, value, onChange, getLabel, getSub, placeholder, extraParams, className, required, action }: Props) {
   const [options, setOptions] = useState<ComboboxOption[]>([]);
   const rows = useRef<Map<string, any>>(new Map());
   const t = useTranslations();
@@ -73,6 +75,7 @@ export function EntityPicker({ endpoint, value, onChange, getLabel, getSub, plac
       className={className}
       required={required}
       pending={pending}
+      action={action}
       footer={cut ? t('common.moreResults', cut) : undefined}
       onOpen={() => {
         if (timer.current) clearTimeout(timer.current);
@@ -92,9 +95,28 @@ export function EntityPicker({ endpoint, value, onChange, getLabel, getSub, plac
 const productStock = (p: any) =>
   Array.isArray(p.stockLevels) ? p.stockLevels.reduce((s: number, l: any) => s + Number(l.quantity ?? 0), 0) : null;
 
-export const ClientPicker = (p: Omit<Props, 'endpoint' | 'getLabel'>) => (
-  <EntityPicker endpoint="/clients" getLabel={(c) => c.name} getSub={(c) => c.phone ?? c.email ?? null} {...p} />
-);
+/** With `allowCreate`, someone who is not a client yet can be added from the list itself. */
+export function ClientPicker({ allowCreate, ...p }: Omit<Props, 'endpoint' | 'getLabel' | 'action'> & { allowCreate?: boolean }) {
+  const t = useTranslations();
+  const [typed, setTyped] = useState<string | null>(null);
+
+  return (
+    <>
+      <EntityPicker
+        endpoint="/clients"
+        getLabel={(c) => c.name}
+        getSub={(c) => c.phone ?? c.email ?? null}
+        action={
+          allowCreate
+            ? { label: (q) => (q ? t('clients.newClientNamed', { name: q }) : t('clients.newClient')), onSelect: setTyped }
+            : undefined
+        }
+        {...p}
+      />
+      {typed !== null && <QuickClientDialog typed={typed} onClose={() => setTyped(null)} onPicked={p.onChange} />}
+    </>
+  );
+}
 export const SupplierPicker = (p: Omit<Props, 'endpoint' | 'getLabel'>) => (
   <EntityPicker endpoint="/suppliers" getLabel={(s) => s.name} {...p} />
 );

@@ -248,6 +248,7 @@ export default function QuotationForm({
               <Input value={form.client?.name ?? ''} disabled />
             ) : (
               <ClientPicker
+                allowCreate
                 value={form.client}
                 onChange={(c) => setForm({ ...form, client: c })}
                 required

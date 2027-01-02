@@ -473,6 +473,9 @@
     "imageUrlHint": "Paste an image link, or upload below"
   },
   "clients": {
+    "newClientNamed": "New client \"{name}\"",
+    "possibleDuplicate": "Already in your clients:",
+    "useThisClient": "Use this client",
     "creditHistory": "Store credit history",
     "creditOPENING": "Opening balance",
     "creditDEPOSIT": "Deposit",

@@ -473,6 +473,9 @@
     "imageUrlHint": "الصق رابط صورة، أو ارفعها أدناه"
   },
   "clients": {
+    "newClientNamed": "عميل جديد \"{name}\"",
+    "possibleDuplicate": "موجود ضمن عملائك:",
+    "useThisClient": "استخدم هذا العميل",
     "creditHistory": "سجل رصيد العميل",
     "creditOPENING": "رصيد افتتاحي",
     "creditDEPOSIT": "إيداع",

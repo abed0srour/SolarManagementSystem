@@ -279,7 +279,7 @@ export default function SalesOrderForm({
               // Fixed by the route — changing it here would contradict the URL.
               <Input value={form.client?.name ?? ''} disabled />
             ) : (
-              <ClientPicker value={form.client} onChange={(c) => setForm({ ...form, client: c })} placeholder={t('clients.selectClient')} />
+              <ClientPicker allowCreate value={form.client} onChange={(c) => setForm({ ...form, client: c })} placeholder={t('clients.selectClient')} />
             )}
           </Field>
           <Field label={t('common.warehouse')} className="md:col-span-2">
