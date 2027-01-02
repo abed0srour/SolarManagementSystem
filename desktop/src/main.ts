@@ -223,6 +223,21 @@ async function boot() {
     if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
     return { action: 'deny' };
   });
+  // Without this a page that warns about leaving just silently refuses to reload.
+  win.webContents.on('will-prevent-unload', (e) => {
+    // Here preventDefault means "leave anyway". Quitting has already asked.
+    const leave =
+      quitting ||
+      dialog.showMessageBoxSync(win!, {
+        type: 'warning',
+        buttons: ['Stay', 'Leave'],
+        defaultId: 0,
+        cancelId: 0,
+        message: 'Leave this page?',
+        detail: 'What you have not saved will be lost.',
+      }) === 1;
+    if (leave) e.preventDefault();
+  });
   // Ask before the window goes, not after: "Keep working" must still have a window to work in.
   win.on('close', (e) => {
     if (quitting) return;
@@ -289,8 +304,28 @@ async function pendingCount(): Promise<number> {
   }
 }
 
+/** Scans still on screen are lost when the window goes. The page says whether it holds any. */
+async function confirmScans(): Promise<boolean> {
+  if (!win) return true;
+  const holding = await Promise.race([
+    win.webContents.executeJavaScript('window.__unsentScans === true').catch(() => false),
+    new Promise<boolean>((done) => setTimeout(() => done(false), 3000)),
+  ]);
+  if (holding !== true) return true;
+  const { response } = await dialog.showMessageBox({
+    type: 'warning',
+    buttons: ['Keep working', 'Quit anyway'],
+    defaultId: 0,
+    cancelId: 0,
+    message: 'Scans not saved yet',
+    detail: 'What you scanned or counted on this screen will be lost. Quit anyway?',
+  });
+  return response === 1;
+}
+
 /** Resolves true when it is fine to close: nothing is unsent, or the person chose to close anyway. */
 async function confirmUnsent(): Promise<boolean> {
+  if (!(await confirmScans())) return false;
   const pending = backend ? await pendingCount() : 0;
   if (pending === 0) return true;
   const { response } = await dialog.showMessageBox({

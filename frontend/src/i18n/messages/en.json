@@ -155,6 +155,7 @@
     "sessionExpired": "Your session has ended after 2 hours. Please sign in again."
   },
   "common": {
+    "unsentScans": "Leave this page? What you scanned or counted is not saved and will be lost.",
     "actions": "Actions",
     "columns": "Columns",
     "showAllColumns": "Show all columns",
@@ -1587,8 +1588,7 @@
     "torch": "Flashlight",
     "torchFailed": "This device would not turn the flashlight on",
     "fromLabel": "from {label}",
-    "closedOrder": "This order is {status}, so nothing more can be received on it.",
-    "leaveConfirm": "Leave without receiving? The scanned serials will be lost."
+    "closedOrder": "This order is {status}, so nothing more can be received on it."
   },
   "scanOrder": {
     "scanBarPlaceholder": "Scan a serial to add it to its line",

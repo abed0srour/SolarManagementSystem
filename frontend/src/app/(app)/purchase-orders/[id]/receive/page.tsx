@@ -20,6 +20,7 @@ import {
 import { api, errMsg } from '../../../../../lib/api';
 import { invalidateCache } from '../../../../../lib/cache';
 import { sendOnce } from '../../../../../lib/pay-once';
+import { confirmLeave, useUnsentScans } from '../../../../../lib/unsent-scans';
 import { extractSerial } from '../../../../../lib/serial';
 import { beep } from '../../../../../lib/scan-feedback';
 import { useScanner } from '../../../../../lib/use-scanner';
@@ -165,15 +166,7 @@ export default function ReceivePurchaseOrderPage() {
   const totalUnits = lines.reduce((s, l) => s + unitsOf(l), 0);
 
   // Scans live only on this screen until they are sent.
-  useEffect(() => {
-    if (!totalUnits) return;
-    const warn = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [totalUnits]);
+  useUnsentScans(totalUnits > 0, t('common.unsentScans'));
   const totalOutstanding = lines.reduce((s, l) => s + l.outstanding, 0);
 
   /** Every serial captured in this session, across all products. */
@@ -345,7 +338,8 @@ export default function ReceivePurchaseOrderPage() {
       invalidateCache('inventory');
       if (data?.alreadyReceived) toast.info(t('receive.alreadyReceived'));
       else toast.success(t('receive.receivedUnits', { count: payload.reduce((s, l) => s + l.quantity, 0) }));
-      router.push('/purchase-orders');
+      // Takes the place of the extra Back entry.
+      router.replace('/purchase-orders');
     } catch (e) {
       toast.error(errMsg(e));
       setSubmitting(false);
@@ -528,7 +522,7 @@ export default function ReceivePurchaseOrderPage() {
   return (
     <div className="pb-28">
       <div className="mb-4 flex items-start gap-3">
-        <Button variant="ghost" size="icon" className="h-10 w-10 shrink-0" aria-label={t('common.back')} onClick={() => (!totalUnits || window.confirm(t('receive.leaveConfirm'))) && router.push('/purchase-orders')}>
+        <Button variant="ghost" size="icon" className="h-10 w-10 shrink-0" aria-label={t('common.back')} onClick={() => confirmLeave() && router.push('/purchase-orders')}>
           <ArrowLeft className="h-5 w-5 rtl:rotate-180" />
         </Button>
         <div className="min-w-0">

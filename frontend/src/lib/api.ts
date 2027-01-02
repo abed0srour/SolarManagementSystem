@@ -1,3 +1,4 @@
+import { allowUnload } from './unsent-scans';
 import { serverText } from './server-text';
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { supabaseBrowser } from './supabase/client';
@@ -62,6 +63,7 @@ async function endSession(reason?: string) {
   clearSessionStart();
   clearOfflineSession();
   await supabaseBrowser().auth.signOut({ scope: 'local' }).catch(() => {});
+  allowUnload();
   window.location.href = reason ? `/login?reason=${reason}` : '/login';
 }
 
@@ -87,6 +89,7 @@ api.interceptors.response.use(
       if (DESKTOP && isOfflineToken(String(original.headers?.Authorization ?? '').slice(7))) {
         forgetUserData();
         clearOfflineSession();
+        allowUnload();
         window.location.href = `/login?reason=${SESSION_EXPIRED_REASON}`;
         return Promise.reject(err);
       }

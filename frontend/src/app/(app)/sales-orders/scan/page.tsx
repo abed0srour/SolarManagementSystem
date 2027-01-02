@@ -8,6 +8,7 @@ import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Keyboard, Loader2, 
 import { api, errMsg, fmtMoney } from '../../../../lib/api';
 import { SCAN_HANDOFF_KEY, type ScannedUnit } from '../../../../lib/scan-handoff';
 import { beep } from '../../../../lib/scan-feedback';
+import { confirmLeave, useUnsentScans } from '../../../../lib/unsent-scans';
 import { extractSerial } from '../../../../lib/serial';
 import { cn } from '../../../../lib/utils';
 import { Button } from '../../../../components/ui/button';
@@ -49,6 +50,8 @@ export default function ScanSalesOrderPage() {
   unitsRef.current = units;
 
   const addRef = useRef<(raw: string) => Promise<void>>(async () => {});
+
+  useUnsentScans(units.length > 0, t('common.unsentScans'));
 
   const addUnit = async (raw: string) => {
     const serial = extractSerial(raw);
@@ -137,7 +140,8 @@ export default function ScanSalesOrderPage() {
       toast.error(t('scanOrder.handoffFailed'));
       return;
     }
-    router.push('/sales-orders/new?from=scan');
+    // The scans travel to the form, so no question here.
+    router.replace('/sales-orders/new?from=scan');
   };
 
   /*
@@ -186,7 +190,7 @@ export default function ScanSalesOrderPage() {
   return (
     <div className="space-y-4 pb-28">
       <div className="flex items-start gap-3">
-        <Button variant="ghost" size="icon" className="h-10 w-10 shrink-0" onClick={() => router.push('/sales-orders')}>
+        <Button variant="ghost" size="icon" className="h-10 w-10 shrink-0" onClick={() => confirmLeave() && router.push('/sales-orders')}>
           <ArrowLeft className="h-5 w-5 rtl:rotate-180" />
         </Button>
         <div className="min-w-0">

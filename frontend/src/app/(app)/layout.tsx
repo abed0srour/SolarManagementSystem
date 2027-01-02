@@ -14,6 +14,7 @@ import {
 import { toast } from 'sonner';
 import { api } from '../../lib/api';
 import { getClaims, signOut } from '../../lib/auth';
+import { allowUnload, confirmLeave } from '../../lib/unsent-scans';
 import { claimUserData, readCache, refreshAllCaches, writeCache } from '../../lib/cache';
 import { cn } from '../../lib/utils';
 import { Button } from '../../components/ui/button';
@@ -92,6 +93,8 @@ const NAV: { group: string; items: { key: string; href: string; icon: React.Elem
 ];
 
 function switchLocale() {
+  if (!confirmLeave()) return;
+  allowUnload();
   const current = document.cookie.includes('locale=ar') ? 'ar' : 'en';
   document.cookie = `locale=${current === 'ar' ? 'en' : 'ar'};path=/;max-age=31536000`;
   window.location.reload();
@@ -249,6 +252,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     );
 
   const logout = async () => {
+    if (!confirmLeave()) return;
     await signOut();
     router.replace('/login');
   };
@@ -304,6 +308,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                       type="button"
                       onClick={() => {
                         setMobileOpen(false);
+                        if (item.href !== pathname && !confirmLeave()) return;
                         router.push(item.href);
                       }}
                       className={cn(
@@ -540,10 +545,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             <DropdownMenuContent align="end">
               <DropdownMenuLabel>{userName}</DropdownMenuLabel>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => router.push('/profile')}>
+              <DropdownMenuItem onClick={() => confirmLeave() && router.push('/profile')}>
                 <User /> {t('auth.profile')}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => router.push('/settings')}>
+              <DropdownMenuItem onClick={() => confirmLeave() && router.push('/settings')}>
                 <Settings /> {t('nav.settings')}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={logout}>

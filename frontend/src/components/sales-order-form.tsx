@@ -10,6 +10,7 @@ import { getClaims } from '../lib/auth';
 import { cn } from '../lib/utils';
 import { invalidateCache } from '../lib/cache';
 import { stashPendingSerials, type ScannedUnit } from '../lib/scan-handoff';
+import { confirmLeave, useUnsentScans } from '../lib/unsent-scans';
 import ConfirmDialog from './confirm-dialog';
 import Field from './form-field';
 import LineItemsEditor, { LineItem, addCustomLine, addProductLine, belowCostLines, belowCostLoss, emptyLine, hasInvalidLine, linesFromStored, toItemsPayload } from './line-items-editor';
@@ -167,6 +168,9 @@ export default function SalesOrderForm({
     };
   }, [orderId]);
 
+  // Scanned serials are only kept once the new order is saved.
+  useUnsentScans(!editing && Boolean(scannedUnits?.length) && lines.some((l) => l.product), t('common.unsentScans'));
+
   /**
    * Saving a below-cost order asks first.
    *
@@ -229,7 +233,8 @@ export default function SalesOrderForm({
       // An order moves stock and touches the client's balance.
       invalidateCache('sales-orders', 'products', 'clients', 'inventory');
       toast.success(t('common.saved'));
-      router.push(returnTo);
+      if (scannedUnits?.length) router.replace(returnTo);
+      else router.push(returnTo);
     } catch (e) {
       toast.error(errMsg(e));
     } finally {
@@ -401,7 +406,7 @@ export default function SalesOrderForm({
         {!locked && openTab && (
           <span className="me-auto text-sm text-amber-600 dark:text-amber-400">{t('orders.openInvoiceSaveHint')}</span>
         )}
-        <Button variant="outline" onClick={() => router.push(returnTo)} disabled={saving}>
+        <Button variant="outline" onClick={() => confirmLeave() && router.push(returnTo)} disabled={saving}>
           {t('common.cancel')}
         </Button>
         <Button onClick={attemptSave} disabled={saving || !!locked}>
