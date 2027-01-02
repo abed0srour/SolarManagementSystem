@@ -196,7 +196,8 @@ d('offline sign-in', () => {
       // Each attempt is either counted or turned away because an earlier one already locked the account; none is lost.
       const counted = results.filter((c) => c === 'INVALID_CREDENTIALS').length;
       expect(counted + results.filter((c) => c === 'LOCKED').length).toBe(8);
-      expect(counted).toBeGreaterThanOrEqual(3);
+      // Only the three free tries are ever checked; the rest of the burst meets the lock.
+      expect(counted).toBe(3);
       expect((await row()).failedAttempts).toBe(counted);
       await db.query(`UPDATE "DeviceCredential" SET "failedAttempts" = 30, "lockedUntil" = NULL`);
       expect((await fail(signIn('bad'))).retryAfterSeconds).toBe(3600);

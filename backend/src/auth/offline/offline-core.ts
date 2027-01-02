@@ -270,20 +270,31 @@ export async function login(db: Db, cfg: OfflineConfig, input: { email: string; 
   assertUsable(cfg, cred, await lockedTenant(db));
 
   const now = nowOf(cfg);
-  if (cred.lockedUntil && new Date(cred.lockedUntil).getTime() > now.getTime()) {
-    const wait = Math.ceil((new Date(cred.lockedUntil).getTime() - now.getTime()) / 1000);
+  const refuseLocked = (until: string | Date | null) => {
+    if (!until || new Date(until).getTime() <= now.getTime()) return;
+    const wait = Math.ceil((new Date(until).getTime() - now.getTime()) / 1000);
     throw new OfflineAuthError('LOCKED', `Too many wrong passwords. Try again in ${wait} seconds.`, 429, wait);
+  };
+  refuseLocked(cred.lockedUntil);
+
+  // Counted as wrong before it is checked, and cleared below if it was right: attempts sent together
+  // would otherwise all pass the lock before any failure was recorded.
+  const claimed = await db.query(
+    `UPDATE "DeviceCredential" SET "failedAttempts" = "failedAttempts" + 1,
+       "lockedUntil" = CASE WHEN "failedAttempts" + 1 >= 3 THEN $2::timestamptz + (LEAST(30 * power(2, "failedAttempts" + 1 - 3), 3600) * interval '1 second') ELSE NULL END,
+       "updatedAt" = now()
+     WHERE "id" = $1::uuid AND ("lockedUntil" IS NULL OR "lockedUntil" <= $2::timestamptz)
+     RETURNING "failedAttempts"`,
+    [cred.id, now],
+  );
+  if (!claimed.rows[0]) {
+    const again = (await db.query(`SELECT "lockedUntil" FROM "DeviceCredential" WHERE "id" = $1::uuid`, [cred.id])).rows[0];
+    refuseLocked(again?.lockedUntil ?? null);
+    throw new OfflineAuthError('INVALID_CREDENTIALS', 'Wrong email or password', 401);
   }
 
   if (!(await verifyPassword(password, cred.passwordHash))) {
-    const f = await db.query(
-      `UPDATE "DeviceCredential" SET "failedAttempts" = "failedAttempts" + 1,
-         "lockedUntil" = CASE WHEN "failedAttempts" + 1 >= 3 THEN $2::timestamptz + (LEAST(30 * power(2, "failedAttempts" + 1 - 3), 3600) * interval '1 second') ELSE NULL END,
-         "updatedAt" = now()
-       WHERE "id" = $1::uuid RETURNING "failedAttempts"`,
-      [cred.id, now],
-    );
-    const wait = backoffSeconds(f.rows[0].failedAttempts);
+    const wait = backoffSeconds(claimed.rows[0].failedAttempts);
     throw new OfflineAuthError('INVALID_CREDENTIALS', wait ? `Wrong email or password. Locked for ${wait} seconds.` : 'Wrong email or password', 401, wait || undefined);
   }
 

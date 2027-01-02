@@ -82,6 +82,12 @@ async function requireFreePort(port: number, timeoutMs = 8000) {
   }
 }
 
+/** The addresses the app's window can be at: loopback goes by two names. */
+function ownOrigins() {
+  const { origin } = new URL(cfg.frontendUrl);
+  return [...new Set([origin, origin.replace('//localhost', '//127.0.0.1'), origin.replace('//127.0.0.1', '//localhost')])].join(',');
+}
+
 function startBackend(vaultKey: string) {
   const out = openSync(join(app.getPath('userData'), 'backend.log'), 'a');
   // Uploads are written relative to the working folder; the install folder may be read-only, so use app data.
@@ -101,6 +107,8 @@ function startBackend(vaultKey: string) {
         SUPABASE_ANON_KEY: cfg.supabaseAnonKey,
         DESKTOP_VAULT_KEY: vaultKey,
         DESKTOP_CONTROL_TOKEN: controlToken,
+        // Only the app's own screen may call the local server from a browser.
+        CORS_ORIGINS: ownOrigins(),
       },
       // The fourth channel is IPC: when this process ends, the backend sees it drop and closes itself.
       stdio: ['ignore', out, out, 'ipc'],

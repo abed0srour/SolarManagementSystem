@@ -59,9 +59,9 @@ secure_password_change = false
 enabled = true
 host = "smtp.gmail.com"
 port = 587
-user = "abd.srour313@gmail.com"
+user = "env(SMTP_USER)"
 pass = "env(SMTP_PASS)"
-admin_email = "abd.srour313@gmail.com"
+admin_email = "env(SMTP_USER)"
 sender_name = "Solar Management System"
 
 [auth.email.template.invite]

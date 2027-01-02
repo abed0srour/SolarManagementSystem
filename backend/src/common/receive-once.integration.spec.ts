@@ -101,6 +101,27 @@ run('receiving a purchase order', () => {
       await expect(orders.receive('u1', 'ro-2', delivery(1))).rejects.toThrow('CLOSED');
     }), 60_000);
 
+  it('refuses what was not ordered, and a serial-tracked product without its serials', () =>
+    inStore(async () => {
+      await order('ro-6');
+      await expect(orders.receive('u1', 'ro-6', { lines: [{ productId: 'nothing', quantity: 1 }] })).rejects.toThrow('not on the purchase order');
+      await prisma.product.update({ where: { id: 'p1' }, data: { trackSerials: true } });
+      await expect(orders.receive('u1', 'ro-6', delivery(2))).rejects.toThrow('serial numbers');
+      await prisma.product.update({ where: { id: 'p1' }, data: { trackSerials: false } });
+      expect(await state('ro-6')).toMatchObject({ received: 0, intoStock: 0, receipts: 0 });
+    }), 60_000);
+
+  it('filters orders by what is really owed', () =>
+    inStore(async () => {
+      await order('ro-7');
+      await order('ro-8');
+      await prisma.purchaseOrder.update({ where: { id: 'ro-7' }, data: { returnedAmount: 100 } });
+      const ids = async (paymentStatus: string) => (await orders.findAll({ paymentStatus, search: 'ro-' })).items.map((o) => o.id);
+      expect(await ids('PAID')).toContain('ro-7');
+      expect(await ids('UNPAID')).toContain('ro-8');
+      expect(await ids('UNPAID')).not.toContain('ro-7');
+    }), 60_000);
+
   it('moves between draft and sent, and can be edited, while nothing has arrived', () =>
     inStore(async () => {
       await order('ro-3');

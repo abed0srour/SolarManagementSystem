@@ -12,7 +12,7 @@ import { VALIDATION_OPTIONS } from './common/validation';
 import { QueryRulesPipe } from './common/input-rules';
 import { ResponseInterceptor } from './common/response.interceptor';
 import { isServerless } from './common/runtime';
-import { corsOrigins } from './common/cors';
+import { corsOrigins, refuseOtherPages } from './common/cors';
 import { tenantContextMiddleware } from './common/tenant-context.middleware';
 import { useSyncBodyLimit } from './sync/sync-body-limit';
 import { blockWritesWhileDownloading } from './sync/loading-guard';
@@ -41,6 +41,7 @@ export async function createApp(): Promise<NestExpressApplication> {
   // Behind the platform's proxy the caller's address is the one it forwards.
   if (isServerless()) app.set('trust proxy', 1);
   app.setGlobalPrefix('api');
+  if (process.env.DESKTOP_MODE === '1') app.use(refuseOtherPages(corsOrigins()));
   app.enableCors({ origin: corsOrigins(), credentials: true });
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   app.use(compression());

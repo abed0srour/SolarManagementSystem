@@ -126,7 +126,10 @@ export class SyncClient {
         meta: r.meta,
       });
     }
-    return [...byTx.values()];
+    // By the last change of each: a transaction that went on to touch a row another one had committed
+    // meanwhile started first but depends on it, and always has the higher last number.
+    const last = (g: Group) => g.seqs[g.seqs.length - 1];
+    return [...byTx.values()].sort((a, b) => last(a) - last(b));
   }
 
   /**
