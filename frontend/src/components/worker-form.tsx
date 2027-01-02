@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { ArrowLeft } from 'lucide-react';
 import { api, errMsg, isNotFound } from '../lib/api';
 import { invalidateCache } from '../lib/cache';
+import { todayIso } from '../lib/business-day';
 import { cn } from '../lib/utils';
 import Field from './form-field';
 import { Button } from './ui/button';
@@ -42,6 +43,10 @@ function Section({
   );
 }
 
+/** What a day is paid at; when it changes, ask from which day. */
+const payKey = (w: any) =>
+  [w.payBasis, Number(w.payBasis === 'HOURLY' ? w.hourlyRate : w.dailyRate) || 0, Number(w.lateDeductionPerHour) || 0].join('|');
+
 type Errors = Partial<Record<'name' | 'dailyRate' | 'hourlyRate', string>>;
 
 export default function WorkerForm({ workerId }: { workerId?: string }) {
@@ -59,6 +64,9 @@ export default function WorkerForm({ workerId }: { workerId?: string }) {
   const [loadError, setLoadError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
+  const [savedPay, setSavedPay] = useState<string | null>(null);
+  const today = todayIso();
+  const [payFrom, setPayFrom] = useState(today);
 
   useEffect(() => {
     if (!workerId) return;
@@ -68,6 +76,7 @@ export default function WorkerForm({ workerId }: { workerId?: string }) {
       .then((r) => {
         if (cancelled) return;
         const w = r.data;
+        setSavedPay(payKey(w));
         setForm({
           name: w.name, jobTitle: w.jobTitle ?? '', phone: w.phone ?? '', email: w.email ?? '',
           payBasis: w.payBasis, dailyRate: Number(w.dailyRate), hourlyRate: Number(w.hourlyRate),
@@ -81,6 +90,8 @@ export default function WorkerForm({ workerId }: { workerId?: string }) {
       cancelled = true;
     };
   }, [workerId]);
+
+  const payChanged = savedPay !== null && payKey(form) !== savedPay;
 
   const validate = (): Errors => {
     const next: Errors = {};
@@ -114,7 +125,7 @@ export default function WorkerForm({ workerId }: { workerId?: string }) {
         hiredOn: form.hiredOn || empty,
         notes: form.notes || empty,
       };
-      if (editing) await api.patch(`/workers/${workerId}`, payload);
+      if (editing) await api.patch(`/workers/${workerId}`, { ...payload, ...(payChanged && payFrom ? { payFrom } : {}) });
       else await api.post('/workers', payload);
       invalidateCache('workers');
       toast.success(t('common.saved'));
@@ -175,7 +186,11 @@ export default function WorkerForm({ workerId }: { workerId?: string }) {
         </Field>
       </Section>
 
-      <Section title={t('workers.sectionPay')} cols={3} note={t('workers.lateDeductionHint')}>
+      <Section
+        title={t('workers.sectionPay')}
+        cols={3}
+        note={payChanged ? `${t('workers.payFromHint')} ${t('workers.lateDeductionHint')}` : t('workers.lateDeductionHint')}
+      >
         <Field label={t('workers.payBasis')}>
           <Select value={form.payBasis} onChange={(e) => setForm({ ...form, payBasis: e.target.value })}>
             <option value="DAILY">{t('workers.daily')}</option>
@@ -229,6 +244,11 @@ export default function WorkerForm({ workerId }: { workerId?: string }) {
             <option value="MONTHLY">{t('workers.monthly')}</option>
           </Select>
         </Field>
+        {payChanged && (
+          <Field label={t('workers.payFrom')}>
+            <Input type="date" max={today} value={payFrom} onChange={(e) => setPayFrom(e.target.value)} />
+          </Field>
+        )}
       </Section>
 
       <Section title={t('common.notes')} cols={1}>

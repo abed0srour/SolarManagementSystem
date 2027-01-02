@@ -1337,6 +1337,8 @@
     "expectedHours": "Expected hours/day",
     "lateDeduction": "Late deduction / hour",
     "lateDeductionHint": "Leave at 0 to record lateness without charging for it.",
+    "payFrom": "New pay applies from",
+    "payFromHint": "Days before this date keep the old pay.",
     "payPeriod": "Pay period",
     "weekly": "Weekly",
     "monthly": "Monthly",

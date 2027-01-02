@@ -23,6 +23,8 @@ export class WorkerDto {
 
 export class UpdateWorkerDto extends WorkerDto {
   @IsOptional() @IsString() declare name: string;
+  /** The first day a change of pay applies to. */
+  @IsOptional() @IsDateText() payFrom?: string;
 }
 
 export class AttendanceDto {
