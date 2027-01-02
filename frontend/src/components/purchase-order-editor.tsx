@@ -181,7 +181,7 @@ export default function PurchaseOrderEditor({ editing }: { editing: any | null }
         <CardHeader><CardTitle>{t('common.details')}</CardTitle></CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Field label={t('common.supplier')} className="sm:col-span-2">
-            <SupplierPicker value={form.supplier} onChange={(s) => setForm({ ...form, supplier: s })} />
+            <SupplierPicker allowCreate value={form.supplier} onChange={(s) => setForm({ ...form, supplier: s })} />
           </Field>
           <Field label={t('common.warehouse')} className="sm:col-span-2">
             {warehouses.length === 1 && !editing ? (

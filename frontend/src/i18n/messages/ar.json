@@ -536,6 +536,9 @@
     "selectClient": "اختر زبونًا..."
   },
   "suppliers": {
+    "newSupplierNamed": "مورّد جديد \"{name}\"",
+    "possibleDuplicate": "موجود ضمن مورّديك:",
+    "useThisSupplier": "استخدم هذا المورّد",
     "title": "الموردون",
     "newSupplier": "مورد جديد",
     "editSupplier": "تعديل المورد",

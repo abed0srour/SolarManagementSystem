@@ -10,21 +10,49 @@ import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from './ui/dialog';
 import { Input } from './ui/input';
 
+/** What differs between adding a client and adding a supplier. */
+const KINDS = {
+  client: {
+    endpoint: '/clients',
+    cache: 'clients',
+    heading: 'clients.newClient',
+    duplicate: 'clients.possibleDuplicate',
+    useExisting: 'clients.useThisClient',
+    body: (name: string, phone: string | undefined, address: string, addressLabel: string) => ({
+      name,
+      type: 'INDIVIDUAL',
+      tier: 'RETAIL',
+      phone,
+      addresses: address ? [{ label: addressLabel, line1: address, isBilling: true, isInstallation: true }] : undefined,
+    }),
+  },
+  supplier: {
+    endpoint: '/suppliers',
+    cache: 'suppliers',
+    heading: 'suppliers.newSupplier',
+    duplicate: 'suppliers.possibleDuplicate',
+    useExisting: 'suppliers.useThisSupplier',
+    body: (name: string, phone: string | undefined, address: string) => ({ name, phone, address: address || undefined }),
+  },
+} as const;
+
 interface Props {
+  kind: keyof typeof KINDS;
   /** What was typed in the picker: a phone number or a name. */
   typed: string;
   onClose: () => void;
-  /** Receives the new client, or the existing one chosen instead. */
-  onPicked: (client: any) => void;
+  /** Receives the new record, or the existing one chosen instead. */
+  onPicked: (record: any) => void;
 }
 
 const digits = (v: string) => v.replace(/[\s()+-]/g, '');
 const plain = (v: string) => v.trim().toLowerCase();
 const looksLikePhone = (v: string) => /^[\d\s()+-]+$/.test(v) && digits(v).length >= 3;
 
-/** Add a client without leaving the order or quotation being written. */
-export default function QuickClientDialog({ typed, onClose, onPicked }: Props) {
+/** Add a client or supplier without leaving the order or quotation being written. */
+export default function QuickContactDialog({ kind, typed, onClose, onPicked }: Props) {
   const t = useTranslations();
+  const { endpoint, cache, heading, duplicate, useExisting, body } = KINDS[kind];
   const [name, setName] = useState(looksLikePhone(typed) ? '' : typed);
   const [phone, setPhone] = useState(looksLikePhone(typed) ? typed : '');
   const [address, setAddress] = useState('');
@@ -32,13 +60,13 @@ export default function QuickClientDialog({ typed, onClose, onPicked }: Props) {
   const [matches, setMatches] = useState<any[]>([]);
   const [saving, once] = useSingleFlight();
 
-  // Someone with this name or number may be a client already.
+  // Someone with this name or number may be saved already.
   useEffect(() => {
     let cancelled = false;
     const timer = setTimeout(async () => {
       const terms = [name.trim(), phone.trim()].filter(Boolean);
       try {
-        const found = await Promise.all(terms.map((search) => api.get('/clients', { params: { search, pageSize: 20 } })));
+        const found = await Promise.all(terms.map((search) => api.get(endpoint, { params: { search, pageSize: 20 } })));
         if (cancelled) return;
         const same = new Map<string, any>();
         for (const c of found.flatMap((r) => r.data.items ?? [])) {
@@ -56,10 +84,10 @@ export default function QuickClientDialog({ typed, onClose, onPicked }: Props) {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [name, phone]);
+  }, [endpoint, name, phone]);
 
-  const use = (client: any) => {
-    onPicked(client);
+  const use = (record: any) => {
+    onPicked(record);
     onClose();
   };
 
@@ -69,16 +97,8 @@ export default function QuickClientDialog({ typed, onClose, onPicked }: Props) {
       return;
     }
     try {
-      const { data } = await api.post('/clients', {
-        name: name.trim(),
-        type: 'INDIVIDUAL',
-        tier: 'RETAIL',
-        phone: phone.trim() || undefined,
-        addresses: address.trim()
-          ? [{ label: t('ui.main'), line1: address.trim(), isBilling: true, isInstallation: true }]
-          : undefined,
-      });
-      invalidateCache('clients');
+      const { data } = await api.post(endpoint, body(name.trim(), phone.trim() || undefined, address.trim(), t('ui.main')));
+      invalidateCache(cache);
       toast.success(t('common.saved'));
       use(data);
     } catch (e) {
@@ -90,7 +110,7 @@ export default function QuickClientDialog({ typed, onClose, onPicked }: Props) {
     <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{t('clients.newClient')}</DialogTitle>
+          <DialogTitle>{t(heading)}</DialogTitle>
         </DialogHeader>
         <form
           noValidate
@@ -121,7 +141,7 @@ export default function QuickClientDialog({ typed, onClose, onPicked }: Props) {
           </Field>
           {matches.length > 0 && (
             <div role="status" className="space-y-2 rounded-md border bg-muted/40 p-3">
-              <p className="text-xs font-medium">{t('clients.possibleDuplicate')}</p>
+              <p className="text-xs font-medium">{t(duplicate)}</p>
               {matches.map((c) => (
                 <div key={c.id} className="flex items-center justify-between gap-2 text-sm">
                   <span className="min-w-0 truncate">
@@ -129,7 +149,7 @@ export default function QuickClientDialog({ typed, onClose, onPicked }: Props) {
                     {c.phone && <span dir="ltr" className="ms-2 text-xs text-muted-foreground">{c.phone}</span>}
                   </span>
                   <Button type="button" size="sm" variant="outline" disabled={saving} onClick={() => use(c)}>
-                    {t('clients.useThisClient')}
+                    {t(useExisting)}
                   </Button>
                 </div>
               ))}

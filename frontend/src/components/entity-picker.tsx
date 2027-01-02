@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, fmtMoney } from '../lib/api';
 import { useLatest } from '../lib/use-latest';
 import Combobox, { ComboboxOption } from './combobox';
-import QuickClientDialog from './quick-client-dialog';
+import QuickContactDialog from './quick-contact-dialog';
 import { useTranslations } from 'next-intl';
 
 interface Props {
@@ -113,13 +113,32 @@ export function ClientPicker({ allowCreate, ...p }: Omit<Props, 'endpoint' | 'ge
         }
         {...p}
       />
-      {typed !== null && <QuickClientDialog typed={typed} onClose={() => setTyped(null)} onPicked={p.onChange} />}
+      {typed !== null && <QuickContactDialog kind="client" typed={typed} onClose={() => setTyped(null)} onPicked={p.onChange} />}
     </>
   );
 }
-export const SupplierPicker = (p: Omit<Props, 'endpoint' | 'getLabel'>) => (
-  <EntityPicker endpoint="/suppliers" getLabel={(s) => s.name} {...p} />
-);
+/** With `allowCreate`, a supplier not saved yet can be added from the list itself. */
+export function SupplierPicker({ allowCreate, ...p }: Omit<Props, 'endpoint' | 'getLabel' | 'action'> & { allowCreate?: boolean }) {
+  const t = useTranslations();
+  const [typed, setTyped] = useState<string | null>(null);
+
+  return (
+    <>
+      <EntityPicker
+        endpoint="/suppliers"
+        getLabel={(s) => s.name}
+        getSub={(s) => s.phone ?? null}
+        action={
+          allowCreate
+            ? { label: (q) => (q ? t('suppliers.newSupplierNamed', { name: q }) : t('suppliers.newSupplier')), onSelect: setTyped }
+            : undefined
+        }
+        {...p}
+      />
+      {typed !== null && <QuickContactDialog kind="supplier" typed={typed} onClose={() => setTyped(null)} onPicked={p.onChange} />}
+    </>
+  );
+}
 export const ProductPicker = (p: Omit<Props, 'endpoint' | 'getLabel'>) => {
   const t = useTranslations();
   return (

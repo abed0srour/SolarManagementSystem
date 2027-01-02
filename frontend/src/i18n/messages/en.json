@@ -536,6 +536,9 @@
     "selectClient": "Select a client..."
   },
   "suppliers": {
+    "newSupplierNamed": "New supplier \"{name}\"",
+    "possibleDuplicate": "Already in your suppliers:",
+    "useThisSupplier": "Use this supplier",
     "title": "Suppliers",
     "newSupplier": "New supplier",
     "editSupplier": "Edit supplier",
