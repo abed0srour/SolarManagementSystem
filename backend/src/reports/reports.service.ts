@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { round2 } from '../common/calc';
@@ -8,6 +9,10 @@ import { refundedMoney } from '../common/refund-cash';
 import { openOrderBalances, supplierLedger } from '../suppliers/suppliers.service';
 import { expandRevenueLines } from '../common/revenue';
 import { calcOrderProfit } from '../common/order-profit';
+
+/** A refund counts on the day it was completed; old ones have only the day they were raised. */
+const completedIn = (period: Prisma.DateTimeFilter | undefined) =>
+  period ? { OR: [{ completedAt: period }, { completedAt: null, createdAt: period }] } : {};
 
 @Injectable()
 export class ReportsService {
@@ -46,7 +51,7 @@ export class ReportsService {
     const completedRefunds = {
       deletedAt: null,
       status: 'COMPLETED' as const,
-      createdAt: period,
+      ...completedIn(period),
       invoice: { status: { not: 'CANCELLED' as const } },
     };
     const [
@@ -270,7 +275,7 @@ export class ReportsService {
      * a 10-day range look catastrophic against a full month.
      */
     const prior = priorPeriod(period);
-    const priorRefunds = { ...completedRefunds, createdAt: prior };
+    const priorRefunds = { ...completedRefunds, ...completedIn(prior) };
     const priorSaleWhere = { type: 'SALE' as const, deletedAt: null, status: { not: 'CANCELLED' as const }, issueDate: prior };
 
     const [priorAgg, priorInvoiceCount, priorExpenses, priorProfitOrders, orderStatusGroups, priorNewClientsCount] = await Promise.all([
@@ -386,7 +391,7 @@ export class ReportsService {
     const completedRefunds = {
       deletedAt: null,
       status: 'COMPLETED' as const,
-      createdAt: period,
+      ...completedIn(period),
       invoice: { status: { not: 'CANCELLED' as const } },
     };
     const [soldLines, returns] = await Promise.all([

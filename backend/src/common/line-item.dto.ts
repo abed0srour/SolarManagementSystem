@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsArray, IsBoolean, IsIn, IsNumber, IsOptional, IsString, Min, ValidateNested } from 'class-validator';
+import { IsArray, IsBoolean, IsIn, IsNumber, IsOptional, IsPositive, IsString, Min, ValidateNested } from 'class-validator';
 
 /**
  * One component inside a composite bundle.
@@ -48,7 +48,7 @@ export class LineItemDto {
   // Not @IsInt: a bundle's own quantity is normally 1, and catalogue lines are
   // still whole numbers in practice. Fractional stock is rejected downstream.
   @IsNumber()
-  @Min(0)
+  @IsPositive({ message: 'Every line needs a quantity above zero' })
   quantity: number;
 
   @IsOptional()

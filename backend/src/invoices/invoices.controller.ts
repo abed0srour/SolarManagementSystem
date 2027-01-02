@@ -1,11 +1,12 @@
 import { Body, Controller, Delete, Get, Header, Param, Post, Query, Res } from '@nestjs/common';
 import { Type } from 'class-transformer';
-import { IsArray, IsIn, IsInt, IsNumber, IsOptional, IsString, Min, ValidateNested } from 'class-validator';
+import { ArrayNotEmpty, IsArray, IsDateString, IsIn, IsNumber, IsOptional, IsPositive, IsString, Min, ValidateNested } from 'class-validator';
 import type { Response } from 'express';
 import { InvoicesService } from './invoices.service';
 import { InvoicePdfService } from './invoice-pdf.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
 import { LineItemDto } from '../common/line-item.dto';
+import { IsDateText, IsDocumentDiscount } from '../common/input-rules';
 import { DiscountType, InvoiceType } from '@prisma/client';
 
 /**
@@ -42,11 +43,11 @@ export class InvoiceDto {
   purchaseOrderId?: string;
 
   @IsOptional()
-  @IsString()
+  @IsDateText()
   issueDate?: string;
 
   @IsOptional()
-  @IsString()
+  @IsDateText()
   dueDate?: string;
 
   @IsOptional()
@@ -55,6 +56,7 @@ export class InvoiceDto {
 
   @IsOptional()
   @IsNumber()
+  @IsPositive()
   exchangeRate?: number;
 
   @IsOptional()
@@ -63,10 +65,12 @@ export class InvoiceDto {
 
   @IsOptional()
   @IsNumber()
+  @IsDocumentDiscount()
   discountValue?: number;
 
   @IsOptional()
   @IsNumber()
+  @Min(0, { message: 'Shipping cannot be negative' })
   shippingFee?: number;
 
   @IsOptional()
@@ -74,6 +78,7 @@ export class InvoiceDto {
   notes?: string;
 
   @IsArray()
+  @ArrayNotEmpty({ message: 'Add at least one line' })
   @ValidateNested({ each: true })
   @Type(() => InvoiceItemDto)
   items: InvoiceItemDto[];
@@ -88,12 +93,12 @@ class FromOrderDto {
   percent?: number;
 
   @IsOptional()
-  @IsString()
+  @IsDateText()
   dueDate?: string;
 }
 
 class InstallmentDto {
-  @IsString()
+  @IsDateString({}, { message: 'Enter a valid date' })
   dueDate: string;
 
   @IsNumber()

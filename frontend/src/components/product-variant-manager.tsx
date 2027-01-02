@@ -256,7 +256,7 @@ export default function ProductVariantManager({
     const valueArrays = activeAttrs.map((a) => a.permittedValues.map((v) => ({ name: a.name, value: v, unit: a.unit })));
     const combinations = cartesian(valueArrays);
 
-    const safeBaseSku = (baseSku.trim() || 'PRODUCT').toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    const safeBaseSku = (baseSku.trim() || 'PRODUCT').toUpperCase().replace(/[^\p{L}\p{N}_-]/gu, '');
     const cleanBaseName = baseName.trim() || 'Product';
 
     const generated: GeneratedVariant[] = combinations.map((combo) => {
@@ -267,7 +267,8 @@ export default function ProductVariantManager({
       combo.forEach((item: { name: string; value: any; unit?: string }) => {
         attrMap[item.name] = item.value;
         const valStr = String(item.value);
-        const skuPart = valStr.toUpperCase().replace(/[^A-Z0-9]/g, '');
+        // Any alphabet counts: an Arabic value must not turn every part into the same word.
+        const skuPart = valStr.toUpperCase().replace(/[^\p{L}\p{N}]/gu, '');
         skuParts.push(skuPart || 'VAL');
         nameParts.push(`${item.value}${item.unit ? ' ' + item.unit : ''}`);
       });
@@ -369,7 +370,7 @@ export default function ProductVariantManager({
           sku: v.sku.trim(),
           name: v.name.trim(),
           // Only a price changed here is sent, so a newer average cost is not undone.
-          salePrice: v.loaded && Number(v.salePrice) === v.loaded.salePrice ? undefined : Number(v.salePrice) || 0,
+          salePrice: v.loaded && Number(v.salePrice) === v.loaded.salePrice ? undefined : Number(v.salePrice) || undefined,
           costPrice:
             v.costPrice === undefined || (v.loaded && Number(v.costPrice) === v.loaded.costPrice) ? undefined : Number(v.costPrice),
           barcode: v.barcode?.trim() || undefined,

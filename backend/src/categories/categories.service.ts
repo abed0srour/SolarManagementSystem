@@ -25,6 +25,16 @@ export class CategoriesService {
   }
 
   async createCategory(userId: string, data: { name: string; description?: string }) {
+    // An archived category still holds its name, so adding it again brings it back.
+    const archived = await this.prisma.category.findFirst({ where: { name: data.name, deletedAt: { not: null } } });
+    if (archived) {
+      const restored = await this.prisma.category.update({
+        where: { id: archived.id },
+        data: { deletedAt: null, description: data.description },
+      });
+      await this.audit.log(userId, 'RESTORE', 'Category', restored.id, { name: restored.name });
+      return restored;
+    }
     const cat = await this.prisma.category.create({ data });
     await this.audit.log(userId, 'CREATE', 'Category', cat.id, { name: cat.name });
     return cat;

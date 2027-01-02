@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { AttendanceEntry, Prisma, Worker } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { editedDate } from '../common/edited-date';
 import { AuditService } from '../common/audit.service';
@@ -13,6 +13,11 @@ import type { AttendanceDto, UpdateWorkerDto, WorkerDto } from './workers.contro
  */
 function dayOnly(value: string | Date): Date {
   return new Date(new Date(value).toISOString().slice(0, 10));
+}
+
+function period(from: string, to: string) {
+  if (!from || !to) throw new BadRequestException('Choose a start and an end date');
+  return { gte: dayOnly(from), lte: dayOnly(to) };
 }
 
 @Injectable()
@@ -211,10 +216,13 @@ export class WorkersService {
   async payroll(workerId: string, from: string, to: string) {
     const worker = await this.findOne(workerId);
     const entries = await this.prisma.attendanceEntry.findMany({
-      where: { workerId, date: { gte: dayOnly(from), lte: dayOnly(to) } },
+      where: { workerId, date: period(from, to) },
       orderBy: { date: 'asc' },
     });
+    return this.payslip(worker, entries, from, to);
+  }
 
+  private payslip(worker: Worker, entries: AttendanceEntry[], from: string, to: string) {
     const dailyRate = Number(worker.dailyRate);
     const hourlyRate = Number(worker.hourlyRate);
     const latePerHour = Number(worker.lateDeductionPerHour);
@@ -275,9 +283,14 @@ export class WorkersService {
     const workers = await this.prisma.worker.findMany({
       where: { deletedAt: null, isActive: true, ...(payPeriod ? { payPeriod: payPeriod as any } : {}) },
       orderBy: { name: 'asc' },
-      select: { id: true },
     });
-    const rows = await Promise.all(workers.map((w) => this.payroll(w.id, from, to)));
+    const entries = await this.prisma.attendanceEntry.findMany({
+      where: { workerId: { in: workers.map((w) => w.id) }, date: period(from, to) },
+      orderBy: { date: 'asc' },
+    });
+    const byWorker = new Map<string, AttendanceEntry[]>();
+    for (const e of entries) byWorker.set(e.workerId, [...(byWorker.get(e.workerId) ?? []), e]);
+    const rows = workers.map((w) => this.payslip(w, byWorker.get(w.id) ?? [], from, to));
     return {
       period: { from, to },
       rows: rows.map((r) => ({ ...r.worker, ...r.totals })),

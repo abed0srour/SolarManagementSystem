@@ -6,6 +6,7 @@ import { QuotationsService } from './quotations.service';
 import { InvoicePdfService } from '../invoices/invoice-pdf.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
 import { LineItemDto } from '../common/line-item.dto';
+import { IsDateText, IsDocumentDiscount } from '../common/input-rules';
 import { DiscountType, QuotationStatus } from '@prisma/client';
 
 export class QuotationDto {
@@ -17,7 +18,7 @@ export class QuotationDto {
   status?: QuotationStatus;
 
   @IsOptional()
-  @IsString()
+  @IsDateText()
   validUntil?: string;
 
   @IsOptional()
@@ -26,6 +27,7 @@ export class QuotationDto {
 
   @IsOptional()
   @IsNumber()
+  @IsDocumentDiscount()
   discountValue?: number;
 
   @IsOptional()

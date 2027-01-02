@@ -1,11 +1,12 @@
 import { Body, Controller, Delete, Get, Header, Param, Patch, Post, Query, Res } from '@nestjs/common';
 import { Response } from 'express';
 import { Type } from 'class-transformer';
-import { IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Min, ValidateNested } from 'class-validator';
+import { ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsPositive, IsString, IsUUID, Min, ValidateNested } from 'class-validator';
 import { PurchaseOrdersService } from './purchase-orders.service';
 import { InvoicePdfService } from '../invoices/invoice-pdf.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
 import { requirePermission } from '../common/require-permission';
+import { IsDateText } from '../common/input-rules';
 import { PurchaseOrderStatus } from '@prisma/client';
 
 class PoItemDto {
@@ -33,7 +34,7 @@ export class PurchaseOrderDto {
   status?: PurchaseOrderStatus;
 
   @IsOptional()
-  @IsString()
+  @IsDateText()
   expectedDelivery?: string;
 
   @IsOptional()
@@ -42,6 +43,7 @@ export class PurchaseOrderDto {
 
   @IsOptional()
   @IsNumber()
+  @IsPositive()
   exchangeRate?: number;
 
   @IsOptional()
@@ -92,7 +94,7 @@ class ReceiveLineDto {
   serialNumbers?: string[];
 
   @IsOptional()
-  @IsString()
+  @IsDateText()
   manufactureDate?: string;
 }
 
@@ -103,6 +105,7 @@ class ReceiveDto {
   requestId?: string;
 
   @IsArray()
+  @ArrayNotEmpty({ message: 'Add at least one line' })
   @ValidateNested({ each: true })
   @Type(() => ReceiveLineDto)
   lines: ReceiveLineDto[];
@@ -139,7 +142,7 @@ class PayDto {
   notes?: string;
 
   @IsOptional()
-  @IsString()
+  @IsDateText()
   paymentDate?: string;
 }
 

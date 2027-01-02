@@ -289,6 +289,8 @@ export class SalesOrdersService {
     // paid nothing — expressible as a relation filter without raw SQL.
     if (query.paymentStatus === 'UNPAID') {
       where.invoices = { every: { OR: [{ deletedAt: { not: null } }, { status: 'CANCELLED' }, { paidAmount: { lte: 0 } }] } };
+      // A cancelled order is owed nothing.
+      where.status ??= { not: 'CANCELLED' };
     }
     if (query.clientId) where.clientId = query.clientId;
     if (query.search) {

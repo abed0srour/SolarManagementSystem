@@ -361,10 +361,14 @@ export class ProductsService {
           where: { sku, tenantId },
         });
         // A price the screen did not send stays as it is, so an average cost set since it opened survives.
-        const salePrice = Number(v.salePrice) || Number((existing ?? parent).salePrice);
+        const salePrice = Number(v.salePrice ?? (existing ?? parent).salePrice);
         const costPrice = v.costPrice !== undefined ? Number(v.costPrice) : Number((existing ?? parent).costPrice);
 
         if (existing) {
+          // A variant with the parent's own SKU would overwrite the parent.
+          if (existing.id === parent.id) {
+            throw new BadRequestException(`SKU "${sku}" belongs to the main product; give the variant its own`);
+          }
           if (existing.parentProductId && existing.parentProductId !== parent.id) {
             throw new BadRequestException(`SKU "${sku}" is already in use by another product variant`);
           }
@@ -751,7 +755,8 @@ export class ProductsService {
       productId,
       salesOrder: {
         deletedAt: null,
-        status: { not: 'CANCELLED' },
+        // A pending order has not been bought yet.
+        status: { notIn: ['PENDING', 'CANCELLED'] },
         ...(query.search
           ? { client: { name: { contains: query.search, mode: 'insensitive' as const } } }
           : {}),
@@ -792,15 +797,32 @@ export class ProductsService {
       serialsByOrder.set(u.salesOrderId, [...(serialsByOrder.get(u.salesOrderId) ?? []), u.serialNumber]);
     }
 
+    const returns = orderIds.length
+      ? await this.prisma.returnItem.findMany({
+          where: { productId, refund: { deletedAt: null, status: 'COMPLETED', invoice: { salesOrderId: { in: orderIds } } } },
+          select: { quantity: true, refund: { select: { invoice: { select: { salesOrderId: true } } } } },
+        })
+      : [];
+    const refunded = new Map<string, number>();
+    for (const r of returns) {
+      const order = r.refund.invoice!.salesOrderId!;
+      refunded.set(order, (refunded.get(order) ?? 0) + Number(r.quantity));
+    }
+
+    // Serials and refunds belong to the order, so one line of it shows them.
+    const shown = new Set<string>();
+    const first = new Set(items.filter((i) => !shown.has(i.salesOrder.id) && shown.add(i.salesOrder.id)).map((i) => i.id));
+
     return {
       items: items.map((i) => ({
         id: i.id,
+        refundedQuantity: first.has(i.id) ? (refunded.get(i.salesOrder.id) ?? 0) : 0,
         quantity: i.quantity,
         unitPrice: i.unitPrice,
         lineTotal: i.lineTotal,
         order: i.salesOrder,
         client: i.salesOrder.client,
-        serialNumbers: serialsByOrder.get(i.salesOrder.id) ?? [],
+        serialNumbers: first.has(i.id) ? (serialsByOrder.get(i.salesOrder.id) ?? []) : [],
       })),
       total: await totalPromise,
       page,

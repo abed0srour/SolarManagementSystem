@@ -32,6 +32,9 @@ const patterns = Object.keys(words)
 
 export function toArabic(text: string, depth = 0): string {
   if (Object.prototype.hasOwnProperty.call(words, text)) return words[text];
+  // A message about one line of a form arrives with the field's path in front.
+  const inLine = /^(?:\w+\.\d+\.)+/.exec(text);
+  if (inLine && Object.prototype.hasOwnProperty.call(words, text.slice(inLine[0].length))) return words[text.slice(inLine[0].length)];
   for (const { match, slots, arabic } of patterns) {
     const found = match.exec(text);
     if (!found) continue;

@@ -1,7 +1,8 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
-import { IsIn, IsNumber, IsOptional, IsString, IsUUID } from 'class-validator';
+import { IsIn, IsNumber, IsOptional, IsString, IsUUID, Min } from 'class-validator';
 import { ExpensesService } from './expenses.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
+import { IsDateText } from '../common/input-rules';
 import { ExpenseCategory, PaymentMethod } from '@prisma/client';
 
 const CATEGORIES = ['RENT', 'SALARIES', 'UTILITIES', 'TRANSPORT', 'MARKETING', 'EQUIPMENT', 'MAINTENANCE', 'OTHER'];
@@ -20,6 +21,7 @@ export class ExpenseDto {
   description: string;
 
   @IsNumber()
+  @Min(0.01, { message: 'The amount must be above zero' })
   amount: number;
 
   @IsOptional()
@@ -27,7 +29,7 @@ export class ExpenseDto {
   currency?: string;
 
   @IsOptional()
-  @IsString()
+  @IsDateText()
   expenseDate?: string;
 
   @IsOptional()

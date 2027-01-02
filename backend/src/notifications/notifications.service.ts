@@ -1,3 +1,4 @@
+import { businessDay, startOfBusinessDay } from '../common/business-day';
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { NotificationType } from '@prisma/client';
@@ -179,7 +180,8 @@ export class NotificationsService {
     const now = new Date();
     const soon = new Date(now.getTime() + 3 * 24 * 3600 * 1000);
     const expiring = await this.prisma.quotation.findMany({ relationLoadStrategy: 'join',
-      where: { status: 'SENT', validUntil: { gte: now, lte: soon } },
+      // Good until the end of its last day, so that day still counts as ahead.
+      where: { status: 'SENT', validUntil: { gte: startOfBusinessDay(businessDay(now)), lte: soon } },
       include: { client: { select: { name: true } } },
     });
     await this.syncNotifications(
@@ -193,7 +195,7 @@ export class NotificationsService {
     // Auto-expire past quotations
     if (isDesktop()) return;
     await this.prisma.quotation.updateMany({
-      where: { status: { in: ['DRAFT', 'SENT'] }, validUntil: { lt: now } },
+      where: { status: { in: ['DRAFT', 'SENT'] }, validUntil: { lt: startOfBusinessDay(businessDay(now)) } },
       data: { status: 'EXPIRED' },
     });
   }

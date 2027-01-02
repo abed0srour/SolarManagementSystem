@@ -9,6 +9,7 @@ import { join } from 'path';
 import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './common/http-exception.filter';
 import { VALIDATION_OPTIONS } from './common/validation';
+import { QueryRulesPipe } from './common/input-rules';
 import { ResponseInterceptor } from './common/response.interceptor';
 import { isServerless } from './common/runtime';
 import { corsOrigins } from './common/cors';
@@ -37,13 +38,15 @@ export async function createApp(): Promise<NestExpressApplication> {
    * Prisma extension refuses any tenant-scoped query issued outside one.
    */
   app.use(tenantContextMiddleware);
+  // Behind the platform's proxy the caller's address is the one it forwards.
+  if (isServerless()) app.set('trust proxy', 1);
   app.setGlobalPrefix('api');
   app.enableCors({ origin: corsOrigins(), credentials: true });
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   app.use(compression());
   app.use(blockWritesWhileDownloading);
   useSyncBodyLimit(app);
-  app.useGlobalPipes(new ValidationPipe(VALIDATION_OPTIONS));
+  app.useGlobalPipes(new QueryRulesPipe(), new ValidationPipe(VALIDATION_OPTIONS));
   app.useGlobalFilters(new HttpExceptionFilter());
   app.useGlobalInterceptors(new ResponseInterceptor());
 

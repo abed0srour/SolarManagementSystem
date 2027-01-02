@@ -6,6 +6,7 @@ import { ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, I
 import { SalesOrdersService } from './sales-orders.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
 import { LineItemDto } from '../common/line-item.dto';
+import { IsDateText, IsDocumentDiscount } from '../common/input-rules';
 import { DiscountType, PaymentMethod } from '@prisma/client';
 
 class VerifyTokenDto {
@@ -45,10 +46,12 @@ export class SalesOrderDto {
 
   @IsOptional()
   @IsNumber()
+  @IsDocumentDiscount()
   discountValue?: number;
 
   @IsOptional()
   @IsNumber()
+  @Min(0, { message: 'Shipping cannot be negative' })
   shippingFee?: number;
 
   @IsOptional()
@@ -161,7 +164,7 @@ class PayDto {
   notes?: string;
 
   @IsOptional()
-  @IsString()
+  @IsDateText()
   paymentDate?: string;
 }
 

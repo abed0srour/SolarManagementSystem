@@ -80,7 +80,8 @@ export class PaymentsService {
           supplier: { select: { name: true, phone: true } },
           createdBy: { select: { name: true } },
         },
-        orderBy: { paymentDate: 'desc' },
+        // Days tie, so a second key keeps rows from moving between pages.
+        orderBy: [{ paymentDate: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       })
@@ -364,6 +365,8 @@ export class PaymentsService {
     const p = await this.prisma.payment.findUnique({ where: { id } });
     if (!p) throw new NotFoundException('Payment not found');
     await this.prisma.$transaction(async (tx) => {
+      // Take the invoice's row lock first, as recording a payment does, so the two cannot interleave.
+      if (p.invoiceId) await tx.invoice.updateMany({ where: { id: p.invoiceId }, data: { paidAmount: { increment: 0 } } });
       // Only a live payment can be deleted, or its effects would be reversed twice.
       const removed = await tx.payment.updateMany({ where: { id, deletedAt: null }, data: { deletedAt: new Date() } });
       if (!removed.count) throw new BadRequestException('Payment is already deleted');

@@ -127,11 +127,32 @@ export class UsersService {
     );
     if (!tenant?.maxUsers) return;
     const used = await this.prisma.profile.count();
-    if (used >= tenant.maxUsers) {
-      throw new ForbiddenException(
-        `${tenant.name} is limited to ${tenant.maxUsers} user account(s). Contact the platform administrator to raise it.`,
-      );
-    }
+    if (used >= tenant.maxUsers) throw this.full(tenant.name, tenant.maxUsers);
+  }
+
+  private full(name: string, maxUsers: number) {
+    return new ForbiddenException(
+      `${name} is limited to ${maxUsers} user account(s). Contact the platform administrator to raise it.`,
+    );
+  }
+
+  /**
+   * Two accounts added at once can both pass the check above. Whichever comes
+   * after the last seat is taken back.
+   */
+  private async enforceSeatLimit(tenantId: string, createdId: string) {
+    const tenant = await runUnscoped(() =>
+      this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { maxUsers: true, name: true } }),
+    );
+    if (!tenant?.maxUsers) return;
+    const seated = await this.prisma.profile.findMany({
+      select: { id: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: tenant.maxUsers,
+    });
+    if (seated.some((p) => p.id === createdId)) return;
+    await this.supabase.deleteUser(createdId);
+    throw this.full(tenant.name, tenant.maxUsers);
   }
 
   async create(
@@ -164,6 +185,7 @@ export class UsersService {
       permissions: dto.permissions ?? [],
     });
 
+    await this.enforceSeatLimit(tenantId, created.id);
     await this.audit.log(actor.id, 'CREATE', 'Profile', created.id, { email, role: dto.role });
     return this.findOne(created.id);
   }

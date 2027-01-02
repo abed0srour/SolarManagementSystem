@@ -96,13 +96,23 @@ export class RefundsService {
   async createFromOrder(userId: string, role: string, dto: RefundFromOrderDto) {
     const so = await this.prisma.salesOrder.findUnique({ relationLoadStrategy: 'join',
       where: { id: dto.salesOrderId },
-      include: { invoices: { where: { deletedAt: null, status: { not: 'CANCELLED' } } } },
+      include: {
+        invoices: {
+          where: { deletedAt: null, status: { not: 'CANCELLED' } },
+          include: { items: { select: { productId: true, description: true } } },
+          orderBy: { createdAt: 'asc' },
+        },
+      },
     });
     if (!so) throw new NotFoundException('Sales order not found');
     if (so.status === 'CANCELLED') throw new BadRequestException('Cannot refund a cancelled order');
     if (so.status === 'PENDING') throw new BadRequestException('Order is not confirmed yet — cancel it instead of refunding');
 
-    const invoiceId = so.invoices[0]?.id ?? (await this.salesOrders.ensureInvoice(userId, so.id));
+    // An order can carry a deposit invoice beside the one that lists the goods.
+    const holding = so.invoices.find((inv) =>
+      dto.items.every((i) => inv.items?.some((l) => (i.productId ? l.productId === i.productId : l.description === i.description))),
+    );
+    const invoiceId = holding?.id ?? so.invoices[0]?.id ?? (await this.salesOrders.ensureInvoice(userId, so.id));
     const refund = await this.create(userId, { ...dto, invoiceId });
     // A repeated request carries on from wherever the first one stopped.
     if (!canDecideRefunds(role) || !['PENDING', 'APPROVED'].includes(refund.status)) return refund;
@@ -185,6 +195,8 @@ export class RefundsService {
     });
     if (!invoice) throw new NotFoundException('Invoice not found');
     if (invoice.type !== 'SALE') throw new BadRequestException('Refunds apply to sale invoices');
+    if (invoice.deletedAt || invoice.status === 'CANCELLED')
+      throw new BadRequestException('This invoice is cancelled, so it cannot be refunded');
     if (!invoice.clientId) throw new BadRequestException('Invoice has no client');
 
     // Validate quantities against what was invoiced (minus already returned)

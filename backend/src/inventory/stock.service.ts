@@ -76,15 +76,21 @@ export class StockService {
   }
 
   async stockOverview(query: { warehouseId?: string; lowOnly?: string; search?: string; page?: number; pageSize?: number }) {
-    const where: Prisma.ProductWhereInput = { isActive: true };
+    const where: Prisma.ProductWhereInput = { isActive: true, deletedAt: null };
     if (query.search) {
       where.OR = [
         { name: { contains: query.search, mode: 'insensitive' } },
         { sku: { contains: query.search, mode: 'insensitive' } },
       ];
     }
+    const page = Number(query.page) || 1;
+    const pageSize = Math.min(Number(query.pageSize) || 25, 200);
+    // "Low" depends on the summed stock, so only that view has to read everything.
+    const lowOnly = query.lowOnly === 'true';
+    const count = lowOnly ? 0 : await this.prisma.product.count({ where });
     const products = await this.prisma.product.findMany({ relationLoadStrategy: 'join',
       where,
+      ...(lowOnly ? {} : { skip: (page - 1) * pageSize, take: pageSize }),
       select: {
         id: true,
         sku: true,
@@ -109,6 +115,7 @@ export class StockService {
       where: {
         status: 'IN_STOCK',
         product: { isActive: true, trackSerials: true },
+        productId: { in: products.map((p) => p.id) },
         ...(query.warehouseId ? { warehouseId: query.warehouseId } : {}),
       },
       _count: { _all: true },
@@ -125,11 +132,9 @@ export class StockService {
       });
       return { ...p, stockLevels, totalQty, reserved, isLow: !p.isService && totalQty <= p.lowStockThreshold };
     });
-    // isLow depends on the summed stock levels, so filter/paginate in memory
-    const filtered = query.lowOnly === 'true' ? rows.filter((r) => r.isLow) : rows;
-    const page = Number(query.page) || 1;
-    const pageSize = Math.min(Number(query.pageSize) || 25, 200);
-    return { items: filtered.slice((page - 1) * pageSize, page * pageSize), total: filtered.length, page, pageSize };
+    if (!lowOnly) return { items: rows, total: count, page, pageSize };
+    const low = rows.filter((r) => r.isLow);
+    return { items: low.slice((page - 1) * pageSize, page * pageSize), total: low.length, page, pageSize };
   }
 
   movements(query: { productId?: string; warehouseId?: string; page?: number; pageSize?: number }) {
@@ -272,8 +277,19 @@ export class StockService {
         reason: dto.reason,
         refType: 'StockWriteOff',
       });
+      // The stock row is locked now, so what was read above is checked again.
+      if (product.trackSerials) {
+        const [level, inStock] = await Promise.all([
+          tx.stockLevel.findUnique({ where: { productId_warehouseId: { productId: dto.productId, warehouseId: dto.warehouseId } } }),
+          tx.productUnit.count({ where: { productId: dto.productId, warehouseId: dto.warehouseId, status: 'IN_STOCK' } }),
+        ]);
+        if (unbacked > Math.max(0, Number(level?.quantity ?? 0) + dto.quantity - inStock)) {
+          throw new BadRequestException('Stock changed while you were writing this off. Check it and try again.');
+        }
+      }
       for (const unit of units) {
-        await tx.productUnit.update({ where: { id: unit.id }, data: { status: 'DAMAGED' } });
+        const marked = await tx.productUnit.updateMany({ where: { id: unit.id, status: 'IN_STOCK' }, data: { status: 'DAMAGED' } });
+        if (!marked.count) throw new BadRequestException(`Not in stock in that warehouse: ${unit.serialNumber}`);
         await tx.productUnitEvent.create({
           data: { unitId: unit.id, fromStatus: 'IN_STOCK', toStatus: 'DAMAGED', note: dto.reason, refType: 'StockWriteOff', userId },
         });
@@ -745,6 +761,11 @@ export class StockService {
    * goods were never received in the system or someone is entering a serial
    * twice, and both want a human, not a quietly dropped row.
    */
+  /** The serials as they are stored, with the store's format applied. */
+  async normalised(serials: string[]) {
+    return normaliseSerials(serials, await this.settings.getSerialFormat());
+  }
+
   async addSerials(userId: string, dto: { productId: string; warehouseId: string; serialNumbers: string[] }) {
     const product = await this.prisma.product.findFirst({
       where: { id: dto.productId },
@@ -763,12 +784,18 @@ export class StockService {
     if (repeated.length)
       throw new BadRequestException(`The same serial appears more than once in this batch: ${repeated.join(', ')}`);
 
+    await this.prisma.$transaction(async (tx) => {
+    // Take the stock row's lock, so two batches cannot fill the same empty slots.
+    await tx.stockLevel.updateMany({
+      where: { productId: dto.productId, warehouseId: dto.warehouseId },
+      data: { quantity: { increment: 0 } },
+    });
     const [level, filled] = await Promise.all([
-      this.prisma.stockLevel.findFirst({
+      tx.stockLevel.findFirst({
         where: { productId: dto.productId, warehouseId: dto.warehouseId },
         include: { warehouse: { select: { name: true } } },
       }),
-      this.prisma.productUnit.count({
+      tx.productUnit.count({
         where: { productId: dto.productId, warehouseId: dto.warehouseId, status: 'IN_STOCK' },
       }),
     ]);
@@ -783,7 +810,7 @@ export class StockService {
       );
     }
 
-    const clashes = await this.prisma.productUnit.findMany({
+    const clashes = await tx.productUnit.findMany({
       where: { serialNumber: { in: serials } },
       select: { serialNumber: true },
     });
@@ -792,13 +819,14 @@ export class StockService {
         `Already recorded against another unit: ${clashes.map((c) => c.serialNumber).join(', ')}`,
       );
 
-    await this.prisma.productUnit.createMany({
+    await tx.productUnit.createMany({
       data: serials.map((serialNumber) => ({
         productId: dto.productId,
         warehouseId: dto.warehouseId,
         serialNumber,
         status: 'IN_STOCK' as const,
       })),
+    });
     });
     await this.audit.log(userId, 'CREATE', 'ProductUnit', dto.productId, {
       warehouseId: dto.warehouseId,

@@ -9,6 +9,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Min,
   MinLength,
   ValidateNested,
 } from 'class-validator';
@@ -66,6 +67,7 @@ export class ClientDto {
 
   @IsOptional()
   @IsNumber()
+  @Min(0, { message: 'The credit limit cannot be negative' })
   creditLimit?: number;
 
   @IsOptional()

@@ -23,6 +23,11 @@ export class HttpExceptionFilter implements ExceptionFilter {
       // Raised by the database when a request names another store's record.
       status = HttpStatus.BAD_REQUEST;
       message = 'A linked record was not found in your store';
+    } else if (exception instanceof Prisma.PrismaClientValidationError) {
+      // A value of the wrong kind, such as a status that does not exist.
+      status = HttpStatus.BAD_REQUEST;
+      message = 'Some of what was sent is not valid';
+      this.logger.warn(`Refused by the database client: ${request.method} ${request.url}`);
     } else if (exception instanceof Prisma.PrismaClientKnownRequestError) {
       if (exception.code === 'P2002') {
         status = HttpStatus.CONFLICT;

@@ -1,14 +1,15 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
-import { IsIn, IsNumber, IsOptional, IsString, Min, MinLength } from 'class-validator';
+import { IsDateString, IsEmail, IsIn, IsNumber, IsOptional, IsString, Max, Min, MinLength, ValidateIf } from 'class-validator';
 import { WorkersService } from './workers.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
+import { IsDateText } from '../common/input-rules';
 import { AttendanceStatus, PayBasis, PayPeriod } from '@prisma/client';
 
 export class WorkerDto {
   @IsOptional() @IsString() code?: string;
   @IsString() @MinLength(1) name: string;
   @IsOptional() @IsString() phone?: string;
-  @IsOptional() @IsString() email?: string;
+  @IsOptional() @ValidateIf((_, v) => v !== '') @IsEmail({}, { message: 'Enter a valid email address' }) email?: string;
   @IsOptional() @IsString() jobTitle?: string;
   @IsOptional() @IsIn(['DAILY', 'HOURLY']) payBasis?: PayBasis;
   @IsOptional() @IsNumber() @Min(0) dailyRate?: number;
@@ -16,7 +17,7 @@ export class WorkerDto {
   @IsOptional() @IsNumber() @Min(0) expectedHoursPerDay?: number;
   @IsOptional() @IsNumber() @Min(0) lateDeductionPerHour?: number;
   @IsOptional() @IsIn(['WEEKLY', 'MONTHLY']) payPeriod?: PayPeriod;
-  @IsOptional() @IsString() hiredOn?: string;
+  @IsOptional() @IsDateText() hiredOn?: string;
   @IsOptional() @IsString() notes?: string;
 }
 
@@ -25,12 +26,12 @@ export class UpdateWorkerDto extends WorkerDto {
 }
 
 export class AttendanceDto {
-  @IsString() date: string;
+  @IsDateString({}, { message: 'Enter a valid date' }) date: string;
   @IsOptional() @IsIn(['PRESENT', 'ABSENT', 'LEAVE', 'HOLIDAY']) status?: AttendanceStatus;
-  @IsOptional() @IsNumber() @Min(0) hoursWorked?: number;
-  @IsOptional() @IsNumber() @Min(0) lateHours?: number;
-  @IsOptional() @IsNumber() bonus?: number;
-  @IsOptional() @IsNumber() deduction?: number;
+  @IsOptional() @IsNumber() @Min(0) @Max(24, { message: 'A day has 24 hours' }) hoursWorked?: number;
+  @IsOptional() @IsNumber() @Min(0) @Max(24, { message: 'A day has 24 hours' }) lateHours?: number;
+  @IsOptional() @IsNumber() @Min(0, { message: 'A bonus or deduction cannot be negative' }) bonus?: number;
+  @IsOptional() @IsNumber() @Min(0, { message: 'A bonus or deduction cannot be negative' }) deduction?: number;
   @IsOptional() @IsString() notes?: string;
 }
 

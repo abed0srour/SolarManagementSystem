@@ -4,6 +4,7 @@ import { IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Min, IsPositive } 
 import { PaymentsService } from './payments.service';
 import { InvoicePdfService } from '../invoices/invoice-pdf.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
+import { IsDateText } from '../common/input-rules';
 import { PaymentDirection, PaymentMethod } from '@prisma/client';
 
 export class PaymentDto {
@@ -65,7 +66,7 @@ export class PaymentDto {
   exchangeRate?: number;
 
   @IsOptional()
-  @IsString()
+  @IsDateText()
   paymentDate?: string;
 
   @IsOptional()

@@ -373,7 +373,8 @@ export class SuppliersService {
       const returned = Number(po.returnedAmount ?? 0);
       const paid = Number(po.paidAmount);
       const billed = round2(total - returned);
-      const remaining = Math.max(0, round2(billed - paid));
+      // A cancelled order is owed nothing; the account total leaves it out too.
+      const remaining = po.status === 'CANCELLED' ? 0 : Math.max(0, round2(billed - paid));
       const receivedAll = po.items.length > 0 && po.items.every((i) => i.receivedQty >= i.quantity);
       return {
         ...po,

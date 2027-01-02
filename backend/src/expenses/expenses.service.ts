@@ -42,7 +42,8 @@ export class ExpensesService {
       .findMany({ relationLoadStrategy: 'join',
         where,
         include: { createdBy: { select: { name: true } } },
-        orderBy: { expenseDate: 'desc' },
+        // Days tie, so a second key keeps rows from moving between pages.
+        orderBy: [{ expenseDate: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       })

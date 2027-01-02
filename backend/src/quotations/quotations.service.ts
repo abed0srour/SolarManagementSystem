@@ -7,6 +7,7 @@ import { NumberingService } from '../common/numbering.service';
 import { calcDocTotals, calcLine } from '../common/calc';
 import { BuiltLine, buildCompositeItems, writeSubItems } from '../common/composite-items';
 import { generatePickupCode } from '../common/pickup-code';
+import { businessDay, startOfBusinessDay } from '../common/business-day';
 import { SafeDeleteResult, UsageReport, isUnused, usedBy } from '../common/safe-delete';
 import { isCustomLine } from '../sales-orders/custom-items';
 import type { QuotationDto, UpdateQuotationDto } from './quotations.controller';
@@ -97,22 +98,26 @@ export class QuotationsService {
       dto.discountValue,
     );
     const number = await this.numbering.next('QUOTATION');
-    const q = await this.prisma.quotation.create({
-      data: {
-        number,
-        clientId: dto.clientId,
-        status: dto.status ?? 'DRAFT',
-        validUntil: dto.validUntil ? new Date(dto.validUntil) : undefined,
-        discountType: dto.discountType ?? null,
-        discountValue: dto.discountValue ?? 0,
-        notes: dto.notes,
-        ...totals,
-        createdById: userId,
-        items: { create: built.map(({ _totals, _subItems, ...item }) => item) },
-      },
-      include: { items: true },
+    // The bundle parts are written after their parents, so both or neither.
+    const q = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.quotation.create({
+        data: {
+          number,
+          clientId: dto.clientId,
+          status: dto.status ?? 'DRAFT',
+          validUntil: dto.validUntil ? new Date(dto.validUntil) : undefined,
+          discountType: dto.discountType ?? null,
+          discountValue: dto.discountValue ?? 0,
+          notes: dto.notes,
+          ...totals,
+          createdById: userId,
+          items: { create: built.map(({ _totals, _subItems, ...item }) => item) },
+        },
+        include: { items: true },
+      });
+      await writeSubItems(tx.quotationItem, 'quotationId', created.id, built);
+      return created;
     });
-    await writeSubItems(this.prisma.quotationItem, 'quotationId', q.id, built);
     await this.audit.log(userId, 'CREATE', 'Quotation', q.id, { number });
     return q;
   }
@@ -139,21 +144,24 @@ export class QuotationsService {
       );
       itemsData = { deleteMany: {}, create: built.map(({ _totals, _subItems, ...item }) => item) };
     }
-    const q = await this.prisma.quotation.update({
-      where: { id },
-      data: {
-        clientId: dto.clientId,
-        status: dto.status,
-        validUntil: editedDate(dto.validUntil),
-        discountType: dto.discountType,
-        discountValue: dto.discountType === null ? 0 : dto.discountValue,
-        notes: dto.notes,
-        ...totals,
-        ...(itemsData ? { items: itemsData } : {}),
-      },
-      include: { items: true },
+    const q = await this.prisma.$transaction(async (tx) => {
+      const saved = await tx.quotation.update({
+        where: { id },
+        data: {
+          clientId: dto.clientId,
+          status: dto.status,
+          validUntil: editedDate(dto.validUntil),
+          discountType: dto.discountType,
+          discountValue: dto.discountType === null ? 0 : dto.discountValue,
+          notes: dto.notes,
+          ...totals,
+          ...(itemsData ? { items: itemsData } : {}),
+        },
+        include: { items: true },
+      });
+      if (itemsData) await writeSubItems(tx.quotationItem, 'quotationId', id, built);
+      return saved;
     });
-    if (itemsData) await writeSubItems(this.prisma.quotationItem, 'quotationId', id, built);
     await this.audit.log(userId, 'UPDATE', 'Quotation', id);
     return q;
   }
@@ -170,6 +178,9 @@ export class QuotationsService {
     if (!q) throw new NotFoundException('Quotation not found');
     if (q.status === 'CANCELLED' || q.status === 'EXPIRED')
       throw new BadRequestException(`Cannot convert a ${q.status.toLowerCase()} quotation`);
+    // The job that marks it expired runs once a day, so the date is checked here too.
+    if (q.status !== 'ACCEPTED' && q.validUntil && q.validUntil < startOfBusinessDay(businessDay(new Date())))
+      throw new BadRequestException('Cannot convert an expired quotation');
 
     const number = await this.numbering.next('SALES_ORDER');
     const order = await this.prisma.$transaction(async (tx) => {

@@ -131,19 +131,19 @@ export class PurchaseOrdersService {
     // order was raised; `expectedDelivery` is a promise, not a record of what
     // happened, so it is the wrong column to slice history by.
     Object.assign(where, dateWhere('createdAt', query.from, query.to));
-    if (query.paymentStatus === 'UNPAID') where.paidAmount = { lte: 0 };
-    else if (query.paymentStatus === 'PARTIALLY_PAID') {
+    if (query.paymentStatus) {
       /*
-       * Partial depends on what is still owed after returns (total minus
-       * returned), which the database cannot subtract inside a filter. So the
-       * cheap test narrows to orders with some money paid, and
-       * the exact rule then decides among those.
+       * What is owed depends on returns (total minus returned), which the
+       * database cannot subtract inside a filter, so the same rule the list
+       * shows decides here.
        */
       const candidates = await this.prisma.purchaseOrder.findMany({
-        where: { deletedAt: where.deletedAt, paidAmount: { gt: 0 } },
+        where: { deletedAt: where.deletedAt },
         select: { id: true, total: true, paidAmount: true, returnedAmount: true },
       });
-      where.id = { in: candidates.filter((c) => this.paymentStatus(c) === 'PARTIALLY_PAID').map((c) => c.id) };
+      where.id = { in: candidates.filter((c) => this.paymentStatus(c) === query.paymentStatus).map((c) => c.id) };
+      // A cancelled order is owed nothing.
+      if (query.paymentStatus === 'UNPAID' && !query.status) where.status = { not: 'CANCELLED' };
     }
     if (query.supplierId) where.supplierId = query.supplierId;
     if (query.search) {
@@ -395,13 +395,23 @@ export class PurchaseOrdersService {
         throw new BadRequestException(`Cannot receive against a ${locked.status} order`);
       const items = await tx.purchaseOrderItem.findMany({ where: { purchaseOrderId: id } });
       discrepancies = receiptDiscrepancies(items, dto.lines);
+      const products = await tx.product.findMany({
+        where: { id: { in: items.map((i) => i.productId) } },
+        select: { id: true, name: true, trackSerials: true, isService: true },
+      });
 
       for (const line of dto.lines) {
         const item = items.find((i) => i.productId === line.productId);
+        // Stock for something never ordered would arrive with no cost.
+        if (!item) throw new BadRequestException('One of these products is not on the purchase order');
         if (line.serialNumbers && line.serialNumbers.length !== line.quantity) {
           throw new BadRequestException(
             `Product #${line.productId}: ${line.serialNumbers.length} serials provided for ${line.quantity} units`,
           );
+        }
+        const product = products.find((p) => p.id === line.productId);
+        if (product?.trackSerials && !product.isService && !line.serialNumbers?.length) {
+          throw new BadRequestException(`Scan the serial numbers for ${product.name}`);
         }
 
         if (item) {

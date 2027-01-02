@@ -313,7 +313,7 @@ export class ProductHistoryService {
     const result = await this.stock.addSerials(userId, dto);
 
     const registered = await this.prisma.productUnit.findMany({
-      where: { productId: dto.productId, serialNumber: { in: dto.serialNumbers.map((s) => s.trim()) } },
+      where: { productId: dto.productId, serialNumber: { in: await this.stock.normalised(dto.serialNumbers) } },
       select: { id: true, status: true },
     });
 

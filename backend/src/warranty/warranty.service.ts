@@ -69,13 +69,13 @@ export class WarrantyService {
     if (dto.serialNumber) {
       const unit = await this.prisma.productUnit.findFirst({ relationLoadStrategy: 'join',
         where: { serialNumber: dto.serialNumber },
-        include: { invoice: true },
+        include: { invoice: true, salesOrder: { select: { clientId: true } } },
       });
       if (!unit) throw new NotFoundException(`Serial number ${dto.serialNumber} not found`);
       productUnitId = unit.id;
       productId = unit.productId;
       invoiceId = invoiceId ?? unit.invoiceId ?? undefined;
-      clientId = clientId ?? unit.invoice?.clientId ?? undefined;
+      clientId = clientId ?? unit.invoice?.clientId ?? unit.salesOrder?.clientId ?? undefined;
       underWarranty = unit.warrantyEndDate ? unit.warrantyEndDate >= new Date() : undefined;
     }
     if (!productId) throw new BadRequestException('Provide a serial number or a product');
@@ -108,13 +108,16 @@ export class WarrantyService {
 
   async update(userId: string, id: string, dto: { status?: string; resolution?: string; issue?: string }) {
     const closing = dto.status && ['RESOLVED', 'REPLACED', 'REJECTED'].includes(dto.status);
+    const before = await this.prisma.warrantyClaim.findUnique({ where: { id }, select: { closedAt: true } });
+    if (!before) throw new NotFoundException('Warranty claim not found');
     const claim = await this.prisma.warrantyClaim.update({
       where: { id },
       data: {
         status: dto.status as any,
         resolution: dto.resolution,
         issue: dto.issue,
-        ...(closing ? { closedAt: new Date() } : {}),
+        // The day it was first closed stays; reopening clears it.
+        ...(closing ? { closedAt: before.closedAt ?? new Date() } : dto.status ? { closedAt: null } : {}),
       },
     });
     await this.audit.log(userId, 'UPDATE', 'WarrantyClaim', id, dto);

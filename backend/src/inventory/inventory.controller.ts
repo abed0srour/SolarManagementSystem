@@ -4,6 +4,7 @@ import { ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, I
 import { StockService } from './stock.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
 import { requirePermission } from '../common/require-permission';
+import { IsDateText } from '../common/input-rules';
 
 class AdjustmentDto {
   @IsString()
@@ -102,7 +103,7 @@ class UnitUpdateDto {
   status?: any;
 
   @IsOptional()
-  @IsString()
+  @IsDateText()
   manufactureDate?: string;
 
   @IsOptional()

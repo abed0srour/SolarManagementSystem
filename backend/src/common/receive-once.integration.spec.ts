@@ -35,6 +35,8 @@ run('receiving a purchase order', () => {
     const stock = new StockService(prisma, audit, {} as never);
     orders = new PurchaseOrdersService(prisma, audit, new NumberingService(prisma), stock);
     await inStore(() => prisma.supplier.create({ data: { id: 'ro-supplier', name: 'Receiving supplier' } }));
+    // These deliveries are counted, not scanned.
+    await inStore(() => prisma.product.update({ where: { id: 'p1' }, data: { trackSerials: false } }));
   }, 600_000);
 
   afterAll(async () => {
