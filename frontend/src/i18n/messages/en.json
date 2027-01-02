@@ -2007,6 +2007,7 @@
     "SET_SUPPLIER_PRICE": "Supplier price set",
     "STATUS_CHANGE": "Status changed",
     "STOCK_ADJUSTMENT": "Stock adjusted",
+    "STOCK_MOVE_PRODUCT": "Stock moved to another product",
     "STOCK_TRANSFER": "Stock transferred",
     "STOCK_WRITE_OFF": "Stock written off",
     "SUSPEND": "Suspended",

@@ -2007,6 +2007,7 @@
     "SET_SUPPLIER_PRICE": "تحديد سعر المورد",
     "STATUS_CHANGE": "تغيير الحالة",
     "STOCK_ADJUSTMENT": "تعديل المخزون",
+    "STOCK_MOVE_PRODUCT": "نقل مخزون إلى منتج آخر",
     "STOCK_TRANSFER": "نقل مخزون",
     "STOCK_WRITE_OFF": "شطب مخزون",
     "SUSPEND": "إيقاف",
