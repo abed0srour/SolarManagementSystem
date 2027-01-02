@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, ForbiddenException, Get, Param, Post, Query } from '@nestjs/common';
-import { Type } from 'class-transformer';
-import { IsArray, IsIn, IsInt, IsNumber, IsOptional, IsString, Min, ValidateNested, IsUUID } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { IsArray, IsIn, IsInt, IsNumber, IsOptional, IsString, MaxLength, Min, ValidateNested, IsUUID } from 'class-validator';
 import { canDecideRefunds, RefundsService } from './refunds.service';
 import { AuthUser, CurrentUser } from '../auth/user.decorator';
 import { ItemCondition, RefundMethod, RefundReason } from '@prisma/client';
@@ -102,9 +102,11 @@ class CompleteDto {
   warehouseId: string;
 }
 
-class RejectDto {
+export class RejectDto {
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
+  @MaxLength(500)
   reason?: string;
 }
 

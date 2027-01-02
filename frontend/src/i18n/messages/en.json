@@ -805,6 +805,8 @@
     "refunded": "Refunded",
     "netAfterRefunds": "Net after refunds",
     "orderBefore": "Order before refund",
+    "rejectReason": "Reason for rejecting",
+    "rejectionReason": "Rejection reason: {reason}",
     "rejectConfirm": "Reject refund {number}? It cannot be approved afterwards."
   },
   "warranty": {

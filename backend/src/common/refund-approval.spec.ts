@@ -1,5 +1,7 @@
-import { RefundsController } from '../refunds/refunds.controller';
+import { ValidationPipe } from '@nestjs/common';
+import { RefundsController, RejectDto } from '../refunds/refunds.controller';
 import { RefundsService } from '../refunds/refunds.service';
+import { VALIDATION_OPTIONS } from './validation';
 
 const staff = { id: 'u1', role: 'STAFF' } as any;
 const manager = { id: 'u2', role: 'MANAGER' } as any;
@@ -73,6 +75,26 @@ describe('refunding from an order', () => {
     const { svc, dto } = refunds();
     await expect(svc.create('u2', dto(1000))).rejects.toThrow('exceeds the invoiced price (100)');
     await expect(svc.create('u2', dto(60))).resolves.toMatchObject({ totalAmount: 60 });
+  });
+});
+
+describe('rejecting a refund', () => {
+  const pipe = new ValidationPipe(VALIDATION_OPTIONS);
+  const send = (reason: string) => pipe.transform({ reason }, { type: 'body', metatype: RejectDto });
+
+  it('trims the reason and limits its length', async () => {
+    await expect(send('  Wrong item  ')).resolves.toMatchObject({ reason: 'Wrong item' });
+    await expect(send('x'.repeat(501))).rejects.toThrow();
+  });
+
+  it('keeps the reason after the notes', async () => {
+    const updateMany = jest.fn(async (_args: any) => ({ count: 1 }));
+    const prisma = {
+      refund: { findUnique: async () => ({ id: 'r1', number: 'R-1', status: 'PENDING', notes: 'Box opened' }), updateMany },
+    };
+    const svc = new RefundsService(prisma as any, { log: jest.fn() } as any, {} as any, {} as any, {} as any);
+    await svc.reject('u2', 'r1', 'Wrong item');
+    expect(updateMany.mock.calls[0][0].data).toMatchObject({ status: 'REJECTED', notes: 'Box opened\nRejected: Wrong item' });
   });
 });
 

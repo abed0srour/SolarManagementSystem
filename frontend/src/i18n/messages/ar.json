@@ -805,6 +805,8 @@
     "refunded": "المرتجع",
     "netAfterRefunds": "الصافي بعد الاسترجاع",
     "orderBefore": "الطلب قبل الاسترجاع",
+    "rejectReason": "سبب الرفض",
+    "rejectionReason": "سبب الرفض: {reason}",
     "rejectConfirm": "رفض الاسترجاع {number}؟ لا يمكن الموافقة عليه بعد ذلك."
   },
   "warranty": {

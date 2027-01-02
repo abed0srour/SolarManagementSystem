@@ -1,6 +1,5 @@
 'use client';
 import { RotateCcw as PageIcon } from 'lucide-react';
-import ConfirmDialog from '../../../components/confirm-dialog';
 import PageHeader from '../../../components/page-header';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -16,9 +15,20 @@ import Field from '../../../components/form-field';
 import { WarehousePicker } from '../../../components/entity-picker';
 import { Button } from '../../../components/ui/button';
 import { Select } from '../../../components/ui/select';
+import { Textarea } from '../../../components/ui/textarea';
 import { Badge } from '../../../components/ui/badge';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../../components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../../components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table';
+
+// The server keeps the reason at the end of the notes, after this marker.
+const REJECTED_MARK = 'Rejected: ';
+
+function splitNotes(r: any): { notes: string; reason: string } {
+  const all: string = r.notes ?? '';
+  const at = r.status === 'REJECTED' ? all.lastIndexOf(REJECTED_MARK) : -1;
+  if (at < 0 || (at > 0 && all[at - 1] !== '\n')) return { notes: all, reason: '' };
+  return { notes: all.slice(0, at).trim(), reason: all.slice(at + REJECTED_MARK.length) };
+}
 
 export default function RefundsPage() {
   const t = useTranslations();
@@ -47,11 +57,24 @@ export default function RefundsPage() {
   };
 
   const [rejectFor, setRejectFor] = useState<any>(null);
+  const [rejectReason, setRejectReason] = useState('');
 
-  const act = async (row: any, action: 'approve' | 'reject') => {
+  const approve = async (row: any) => {
     try {
-      await api.post(`/refunds/${row.id}/${action}`);
+      await api.post(`/refunds/${row.id}/approve`);
       toast.success(t('common.saved'));
+      setRefreshKey((k) => k + 1);
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
+  };
+
+  // The window stays open when this fails, so the typed reason is not lost.
+  const reject = async () => {
+    try {
+      await api.post(`/refunds/${rejectFor.id}/reject`, { reason: rejectReason.trim() });
+      toast.success(t('common.saved'));
+      setRejectFor(null);
       setRefreshKey((k) => k + 1);
     } catch (e) {
       toast.error(errMsg(e));
@@ -123,10 +146,10 @@ export default function RefundsPage() {
                 )}
                 {canDecide && r.status === 'PENDING' && (
                   <>
-                    <Button variant="ghost" size="icon" className="h-8 w-8 text-green-600" title={t('refunds.approve')} onClick={(e) => { e.stopPropagation(); return act(r, 'approve'); }}>
+                    <Button variant="ghost" size="icon" className="h-8 w-8 text-green-600" title={t('refunds.approve')} onClick={(e) => { e.stopPropagation(); return approve(r); }}>
                       <Check />
                     </Button>
-                    <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" title={t('refunds.reject')} onClick={(e) => { e.stopPropagation(); setRejectFor(r); }}>
+                    <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" title={t('refunds.reject')} onClick={(e) => { e.stopPropagation(); setRejectReason(''); setRejectFor(r); }}>
                       <X />
                     </Button>
                   </>
@@ -190,7 +213,14 @@ export default function RefundsPage() {
               <div className="flex justify-end text-sm font-bold">
                 {t('common.total')}: <span className="ms-2 tabular-nums">{fmtMoney(detailsFor.totalAmount)}</span>
               </div>
-              {detailsFor.notes && <p className="text-sm text-muted-foreground">{detailsFor.notes}</p>}
+              {splitNotes(detailsFor).notes && (
+                <p className="whitespace-pre-line text-sm text-muted-foreground">{splitNotes(detailsFor).notes}</p>
+              )}
+              {splitNotes(detailsFor).reason && (
+                <p className="whitespace-pre-line text-sm text-destructive">
+                  {t('refunds.rejectionReason', { reason: splitNotes(detailsFor).reason })}
+                </p>
+              )}
             </>
           )}
         </DialogContent>
@@ -269,12 +299,22 @@ export default function RefundsPage() {
         </DialogContent>
       </Dialog>
 
-      <ConfirmDialog
-        open={!!rejectFor}
-        onOpenChange={(v) => !v && setRejectFor(null)}
-        description={t('refunds.rejectConfirm', { number: rejectFor?.number ?? '' })}
-        onConfirm={() => act(rejectFor, 'reject')}
-      />
+      {/* Reject refund */}
+      <Dialog open={!!rejectFor} onOpenChange={(v) => !v && setRejectFor(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t('refunds.reject')} — {rejectFor?.number}</DialogTitle>
+            <DialogDescription>{t('refunds.rejectConfirm', { number: rejectFor?.number ?? '' })}</DialogDescription>
+          </DialogHeader>
+          <Field label={t('refunds.rejectReason')}>
+            <Textarea autoFocus rows={3} maxLength={500} value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} />
+          </Field>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRejectFor(null)}>{t('common.cancel')}</Button>
+            <Button variant="destructive" onClick={reject} disabled={!rejectReason.trim()}>{t('refunds.reject')}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
